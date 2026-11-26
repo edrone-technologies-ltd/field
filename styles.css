@@ -2987,3 +2987,9 @@ button.wkc{font:inherit;cursor:pointer;padding:0}
 .bap-h img{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none}
 .bap-h h3{margin:0}
 body:has(.rpk) #sheet{z-index:70}
+
+/* מכירות (sales.js) */
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.sev{align-items:flex-start;padding:9px 11px} .sev .mic{width:30px;height:30px;border-radius:9px;background:var(--card2);color:var(--muted)} .sev.muted{opacity:.8}
+.sfunnel{display:grid;grid-template-columns:repeat(6,minmax(170px,1fr));gap:10px;align-items:start;overflow-x:auto}
+.scol{background:var(--bg2);border-radius:var(--r);padding:8px;min-height:140px} .scol.over{outline:2px dashed var(--lime)} .scol .lrow{padding:9px 10px} .scol .lrow b{font-size:.9rem}

@@ -73,7 +73,7 @@ export async function renderClient(el, id) {
         <a class="cact" href="tel:${local(main.phone)}">${icon('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', 20)}<small>חיוג</small></a>
         <a class="cact wa" href="https://wa.me/${intl(main.phone)}" target="_blank" rel="noopener">${icon('M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z', 20)}<small>וואטסאפ</small></a></div>` : ''}
       ${(() => { const k = [[P.length, 'עבודות'], [S.size, 'אתרים'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })()}
-      <div id="cctc"></div>
+      <div id="cctc"></div><div id="copps"></div>
       ${[...S.values()].map(s => { const B = s.buildings || [], dn = B.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, touched = B.some(b => ((b.specs?.[0] || b.specs)?.status || 'new') !== 'new');
         return `<section class="stack csite"><div class="sh-row"><h3 class="sh">${esc(s.name)}</h3>${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}">אפיון ${dn}/${B.length}</a>` : s.slug ? `<a class="more" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}</div>
         ${s.address ? `<div class="small muted">${esc(s.address)}</div>` : ''}
@@ -85,4 +85,5 @@ export async function renderClient(el, id) {
       ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)}</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}
     </div>`;
   import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: c.id, org: c.name }));
+  import('./sales.js').then(m => m.clientOpps($('#copps'), c.id));   // מכירות — הנהלה בלבד
 }
