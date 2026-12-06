@@ -42,7 +42,10 @@ async function fetchSites() {
     await cache.set('sites', data); return data;
   } catch { return (await cache.get('sites')) || []; }
 }
-const SITE_FULL = '*,site_lead_private(lead_notes,lead_stage,lead_group,lead_owner),buildings(*,plan_images(*),specs(*))';   // כולל sites.service — מה מוצג בטופס. מידע הליד בטבלה נפרדת (db/150): RLS מחזיר רק למנהל
+// sites בלי select('*'): מ-db/184 ל-authenticated יש SELECT לפי עמודה, וכל העמודות חוץ מ-spec_margin (מרווח, שותפים בלבד דרך site_spec_margins).
+// עמודה חדשה ב-sites: להוסיף כאן וגם grant select (col) on public.sites to authenticated במיגרציה שלה.
+const SITE_COLS = 'id,slug,name,subtitle,client_id,address,lat,lng,contact_name,contact_phone,classification,access_notes,group_word,cover_path,is_active,created_at,kind,monday_lead_id,lead_stage,lead_group,visit_date,lead_owner,lead_notes,scope_text,geo_source,geo_at,geo_by,map_path,monday_spec_item_id,spec_pushed_at,spec_photos_synced,spec_facade_synced,merged_into,service,pilot_project_item,geo_query,geo_tried_at,access_auto,archived_at,archived_reason,archived_by,visit_time,visit_by,visit_dirty,visit_pushed,visit_pushed_at,visit_with';
+const SITE_FULL = SITE_COLS + ',site_lead_private(lead_notes,lead_stage,lead_group,lead_owner),buildings(*,plan_images(*),specs(*))';   // כולל sites.service — מה מוצג בטופס. מידע הליד בטבלה נפרדת (db/150): RLS מחזיר רק למנהל
 const leadPriv = x => { Object.assign(x, { lead_notes: null, lead_stage: null, lead_group: null, lead_owner: null }, [].concat(x.site_lead_private || [])[0] || {}); delete x.site_lead_private; return x; };
 const prepSite = data => { leadPriv(data); data.buildings.sort((a, b) => a.sort - b.sort);
   data.buildings.forEach(b => { b.plan_images.sort((x, y) => x.sort - y.sort); b.spec = b.specs?.[0] || b.specs || null; }); return data; };
