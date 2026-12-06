@@ -200,7 +200,7 @@ async function loadToday() {
 // שורת sales_today (db/186) נושאת url, evidence, intake_source, internal_target, deadline, site_visit_at, service, docs_missing — נקראים ישירות
 async function progress() { const r = await rpc('sales_today_progress', {}); return !r.error && !r.offline && r.data ? r.data : null; }
 const SEL185 = ',hold_from,internal_target,intake_status,intake_source,questions_sent_at,site_visit_at,docs_missing';
-const SEL = 'id,type,title,stage,stage_at,client_id,site_id,project_id,owner_id,next_action,next_action_at,deadline,deadline_text,questions_deadline,verified_at,source,seen_at,urgent,lost_reason,recontact_at,est_value,service,src,url,evidence,created_at,clients(name),owner:owner_id(full_name)';
+const SEL = 'id,type,title,stage,stage_at,client_id,site_id,project_id,owner_id,next_action,next_action_at,deadline,deadline_text,questions_deadline,verified_at,source,seen_at,urgent,lost_reason,recontact_at,est_value,service,src,url,evidence,created_at,clients!opportunities_client_id_fkey(name),owner:owner_id(full_name)';
 async function opps() {
   const go = sel => sb.from('opportunities').select(sel).order('created_at', { ascending: false }).limit(1000);
   let { data, error } = await go(SEL + SEL185);
@@ -354,7 +354,7 @@ const ctxOf = r => ({ id: r.opp_id || r.id, title: short(r.title), type: r.type 
 // פרטים לנוסח (איש קשר, אתר, הצעה אחרונה): נטען רק כשפותחים נוסח
 async function ctxFull(c) {
   const [{ data: o }, { data: q }] = await Promise.all([
-    sb.from('opportunities').select('id,title,service,contact:contact_id(name,phone,email),clients(name),sites(name)').eq('id', c.id).maybeSingle(),
+    sb.from('opportunities').select('id,title,service,contact:contact_id(name,phone,email),clients!opportunities_client_id_fkey(name),sites(name)').eq('id', c.id).maybeSingle(),
     sb.from('opp_quotes').select('doc_no,sent_at,amount_net,status').eq('opp_id', c.id).order('created_at', { ascending: false }).limit(1)]);
   return { ...c, contact: o?.contact?.name || c.contact, phone: o?.contact?.phone, email: o?.contact?.email, site: o?.sites?.name || short(o?.title || c.title), service: o?.service || c.service,
     quote_no: q?.[0]?.doc_no || '', quote_date: q?.[0]?.sent_at ? dm(day10(q[0].sent_at)) : '' };
@@ -591,7 +591,7 @@ function rejectSheet(c, done) {
   });
 }
 async function dupSheet(c, done) {
-  const { data } = await sb.from('opportunities').select('id,title,type,stage,clients(name)').neq('id', c.id).order('created_at', { ascending: false }).limit(1000);
+  const { data } = await sb.from('opportunities').select('id,title,type,stage,clients!opportunities_client_id_fkey(name)').neq('id', c.id).order('created_at', { ascending: false }).limit(1000);
   const L = data || []; let of = null;
   sheet(`${head('כפילות של…', c)}<input type="search" class="search" id="sxdq" placeholder="חיפוש ליד, מכרז או לקוח" value="${esc(first(c.title))}"><div class="list sx-dupl" id="sxdl"></div>${btns('סמן ככפילות')}`, (sh, close) => {
     const draw = () => { const qq = $('#sxdq', sh).value.trim(); const hits = L.filter(o => !qq || `${o.title} ${o.clients?.name || ''}`.includes(qq)).slice(0, 12);
@@ -727,7 +727,7 @@ async function funnelView(box, el) {
 
 // ---------- הצעות במעקב: נשלחו, אין החלטה ----------
 async function quotesView(box) {
-  const { data, error } = await sb.from('opp_quotes').select('*,opportunities!inner(id,type,title,stage,owner_id,next_action,service,clients(name),owner:owner_id(full_name))').in('status', ['sent', 'waiting']).order('sent_at', { ascending: true });
+  const { data, error } = await sb.from('opp_quotes').select('*,opportunities!inner(id,type,title,stage,owner_id,next_action,service,clients!opportunities_client_id_fkey(name),owner:owner_id(full_name))').in('status', ['sent', 'waiting']).order('sent_at', { ascending: true });
   if (error) throw error; if (!box.isConnected) return;
   const L = (data || []).filter(x => x.opportunities && !CLOSED.includes(norm(x.opportunities)));
   const rows = L.map(x => { const o = x.opportunities, n = x.sent_at ? -daysTo(x.sent_at) : null;
@@ -823,7 +823,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const back = '#/sales';
   el.innerHTML = `${embedded ? '' : `<header class="phead">${backBtn(back)}<h1>הזדמנות</h1></header>`}<div class="skel tall"></div><div class="skel"></div>`;
   const [{ data: o, error }, { data: ev }, { data: qs }, A] = await Promise.all([
-    sb.from('opportunities').select('*,clients(id,name),contact:contact_id(id,name,role,phone,email,do_not_contact),owner:owner_id(full_name),sites(id,slug,name,visit_date),projects(id,name,status_label)').eq('id', id).maybeSingle(),
+    sb.from('opportunities').select('*,clients!opportunities_client_id_fkey(id,name),contact:contact_id(id,name,role,phone,email,do_not_contact),owner:owner_id(full_name),sites(id,slug,name,visit_date),projects!opportunities_project_id_fkey(id,name,status_label)').eq('id', id).maybeSingle(),
     sb.from('opp_events').select('*,who:by(full_name)').eq('opp_id', id).order('at', { ascending: false }).limit(200),
     sb.from('opp_quotes').select('*').eq('opp_id', id).order('created_at', { ascending: false }),
     admins()]);
@@ -835,9 +835,9 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const [orderer, siteMgr, sitesRes] = await Promise.all([
     o.orderer_client_id ? sb.from('clients').select('id,name').eq('id', o.orderer_client_id).maybeSingle().then(r => r.data) : null,
     o.site_contact_id ? sb.from('contacts').select('id,name,role,phone,do_not_contact').eq('id', o.site_contact_id).maybeSingle().then(r => r.data) : null,
-    sb.from('opp_sites').select('site_id,is_primary').eq('opp_id', id).then(r => r, () => ({ error: true }))]);
+    null]);   // opp_sites: עוד לא קיימת (186 שורה 79)
   const siteIds = [...new Set([...(!sitesRes?.error && sitesRes?.data ? sitesRes.data.map(x => x.site_id) : []), o.site_id].filter(Boolean))];
-  const { data: S } = siteIds.length ? await sb.from('sites').select('id,slug,name,visit_date,city,buildings(id,name,specs(status))').in('id', siteIds) : { data: [] };
+  const { data: S } = siteIds.length ? await sb.from('sites').select('id,slug,name,visit_date,address,buildings(id,name,specs(status))').in('id', siteIds) : { data: [] };
   const ready = new Map();
   if (S?.length && navigator.onLine) await Promise.all(S.map(s => sb.rpc('spec_ready', { site: s.id }).then(r => { if (!r.error) ready.set(s.id, r.data); }, () => {})));
   if (!el.isConnected) return;
