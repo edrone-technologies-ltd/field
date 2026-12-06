@@ -78,7 +78,7 @@ const isAdmin = () => hasSales();   // שותף או איש מכירות (my_sal
 const REP_NO = new Set(['schedule_survey', 'approve_pilot', 'reject_pilot', 'open_spec', 'set_stage:handed', 'set_stage:pilot_ok', 'stage:handed', 'stage:pilot_ok']);
 const repCut = O => isRep() ? O.filter(x => !REP_NO.has(String(x.code))) : O;
 const me = () => state.user?.id;
-const wide = () => document.body.classList.contains('ws') || innerWidth >= 1100;
+const wide = () => document.body.classList.contains('ws');   // רשימה+פירוט רק במעטפת המחשב (שותפים). בלי מעטפת התוכן ברוחב 760: רשימה מלאה
 // מועד יחסי: "באיחור יומיים" / "היום" / "מחר" / "בעוד 3 ימים"
 const rel = d => { if (!d) return ''; const n = daysTo(d); return n < -1 ? `באיחור ${-n} ימים` : n === -1 ? 'באיחור יום' : n === 0 ? 'היום' : n === 1 ? 'מחר' : `בעוד ${n} ימים`; };
 const relTone = d => { if (!d) return ''; const n = daysTo(d); return n < 0 ? 'bad' : n === 0 ? 'warn' : ''; };

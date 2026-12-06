@@ -1,5 +1,5 @@
 // E-Drone שטח · נקודת כניסה: כניסה, מסגרת עם ניווט תחתון, ניתוב בין המסכים.
-import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
+import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, isLeanRep, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
 import { errText } from './lib/audit.js';
 import './lib/photo.js';   // בכל בחירת תמונה: צילום או מהגלריה
 
@@ -22,6 +22,10 @@ const TABS = [
   { k: 'inbox', t: 'הודעות', ic: 'chat', ok: () => true },
   { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true },
 ];
+// איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
+const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
+const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me']);
+const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
 const WITH_NAV = new Set(['live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
@@ -36,10 +40,10 @@ function nav(show, active = '') {
   if (!show) { n?.remove(); document.body.classList.remove('has-nav'); return; }
   if (!n) { n = document.createElement('nav'); n.id = 'tabbar'; n.className = 'tabbar'; n.setAttribute('aria-label', 'ניווט ראשי'); document.body.appendChild(n); }
   document.body.classList.add('has-nav');
-  const T = TABS.filter(t => t.ok()).map(t => `<a href="#/${t.k}" class="${t.k === active ? 'on' : ''}" ${t.k === active ? 'aria-current="page"' : ''}>${icon(t.ic, 23)}<span>${t.t}</span>${t.k === 'inbox' ? '<i class="nb" id="nb" hidden></i>' : ''}</a>`);
-  T.splice(Math.floor(T.length / 2), 0, '<button class="tabplus" id="tplus" aria-label="חדש">' + icon('plus', 24) + '</button>');
+  const T = tabs().filter(t => t.ok()).map(t => `<a href="#/${t.k}" class="${t.k === active ? 'on' : ''}" ${t.k === active ? 'aria-current="page"' : ''}>${icon(t.ic, 23)}<span>${t.t}</span>${t.k === 'inbox' ? '<i class="nb" id="nb" hidden></i>' : ''}</a>`);
+  if (!isLeanRep()) T.splice(Math.floor(T.length / 2), 0, '<button class="tabplus" id="tplus" aria-label="חדש">' + icon('plus', 24) + '</button>');   // איש מכירות: "ליד חדש" בתוך המכירות
   n.innerHTML = T.join('');
-  $('#tplus').onclick = () => { haptic('medium'); quickAdd(); };
+  $('#tplus') && ($('#tplus').onclick = () => { haptic('medium'); quickAdd(); });
   // לחיצה על הלשונית הפעילה כשכבר במסך השורש שלה = גלילה לראש (כמו באייפון)
   n.onclick = e => {
     const a = e.target.closest('a'); if (!a) return; haptic('tap');
@@ -115,25 +119,27 @@ function renderMenu() {
       can('admin') && ['#/admin', 'shield', 'הרשאות', 'צוות ותפקידים'],
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
+  const lean = isLeanRep();
+  if (lean) groups.splice(0, groups.length, ['מכירות', [['#/sales', 'activity', 'לידים'], ['#/decks', 'send', 'מצגות']]]);   // איש מכירות: רק התחום שלו
   const th = document.documentElement.dataset.theme || '';
   app.innerHTML = `<header class="phead">${backBtn('#/')}<h1>עוד</h1></header>
     <div class="stack lg">
       <div class="card prof"><span class="avatar lg">${esc(initials(p.full_name))}</span><div class="grow"><b>${esc(p.full_name)}</b><small>${esc([ROLE_HE[p.role], p.phone].filter(Boolean).join(' · '))}</small>
         ${p.is_pilot && p.pilot_license_expiry ? `<small class="${new Date(p.pilot_license_expiry) - Date.now() < 45 * 864e5 ? 'err' : ''}">רישיון מטיס ${esc(p.pilot_license_no || '')} · בתוקף עד ${new Date(p.pilot_license_expiry).toLocaleDateString('he-IL')}</small>` : ''}</div></div>
       ${groups.map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}><h3 class="sh">${g}</h3><div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
-      <section><h3 class="sh">הגדרות</h3><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
+      ${lean ? `<div class="menu"><div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div></div>` : `<section><h3 class="sh">הגדרות</h3><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
         <span class="seg">${[['', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']].map(([v, l]) => `<button data-th="${v}" aria-pressed="${th === v}">${l}</button>`).join('')}</span></div>
         <button class="lrow" id="qrow"><span class="mic">${icon('sync', 20)}</span><span class="grow"><b>סנכרון</b></span><span class="chev">${icon('chev', 18)}</span></button>
         <div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div>
         <div id="install"></div>
-      </div></section>
+      </div></section>`}
       <div class="menu"><button class="lrow danger" id="so"><span class="mic">${icon('logout', 20)}</span><span class="grow"><b>יציאה מהחשבון</b></span></button></div>
       <div class="foot" id="ver">E-Drone שטח</div>
     </div>`;
   $$('[data-th]').forEach(c => c.onclick = () => { setTheme(c.dataset.th); renderMenu(); });
   $('#so').onclick = signOut;
-  $('#qrow').onclick = async () => (await import('./lib/core.js')).showQueue();
-  installHint(); pushRow(); if (p.role !== 'admin') myRepTile();
+  $('#qrow') && ($('#qrow').onclick = async () => (await import('./lib/core.js')).showQueue());
+  installHint(); pushRow(); if (p.role !== 'admin' && !lean) myRepTile();
   caches.keys().then(k => { const v = k.find(x => x.startsWith('edrone-field-v')); const e = $('#ver'); if (v && e) e.textContent = 'E-Drone שטח · גרסה ' + v.split('-v')[1]; }).catch(() => {});
 }
 // "הדיווחים שלי" בתפריט — רק למי שדיווח. הידוע האחרון נשמר (מוצג מיד, בלי קפיצה), ומתעדכן ברקע
@@ -326,12 +332,14 @@ setTimeout(() => { try { sessionStorage.removeItem('rr:chunk'); } catch { /* */ 
 async function routeInner() {
   const app = viewEl();
   const h = location.hash.replace(/^#\/?/, '').split('/');
+  if (isLeanRep() && !REP_OK.has(h[0])) { replaceHash('#/sales', false); return routeInner(); }   // איש מכירות: מחוץ לתחום (בית, לו״ז, פרויקטים, אתר…) → הלידים
   app.scrollTop = 0;
   document.querySelectorAll('.bar,.composer,.fabs').forEach(x => x.remove());
   $('#sheet').hidden = true;
   // מסך שורש של לשונית (בלי תת-נתיב) — בלי כפתור חזרה בכותרת
-  if (h.length === 1 && TABS.some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
-  nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
+  if (h.length === 1 && tabs().some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
+  if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' ? 'menu' : h[0]);
+  else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
   const guard = m => can(m) || deny();
