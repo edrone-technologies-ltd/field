@@ -1,5 +1,5 @@
 // מודול אפיונים: אתרים ← מבנים ← טופס אפיון למבנה שלם.
-import { sb, state, can, isManager, cache, enqueue, signedUrls, pendingPhotos, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, icon, ask, dm, navButtons, sheet, replaceHash, goUp, thumbUrls , folderGrid, coverArt, coverFor, backBtn, confirmBox, isoDay, dayLabel, heAnd } from '../lib/core.js';
+import { sb, state, can, isManager, isPartner, cache, enqueue, signedUrls, pendingPhotos, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, icon, ask, dm, navButtons, sheet, replaceHash, goUp, thumbUrls , folderGrid, coverArt, coverFor, backBtn, confirmBox, isoDay, dayLabel, heAnd } from '../lib/core.js';
 import { mon } from '../lib/core.js';
 import { hideMoneyText } from '../lib/core.js';
 import { shrink } from '../lib/store.js';
@@ -108,7 +108,7 @@ export async function renderSites(el) {
       pill: vp ? vp[0] : n > 1 ? `${done}/${n}` : k === 'await_quote' ? 'בוצע' : draft || done ? 'בתהליך' : '',
       tone: vp ? vp[1] : k === 'await_quote' ? 'ok' : done || draft ? 'warn' : '' }; };
   // "איפה הוא?" — פריט שחיפשו ונמצא במקום אחר: המקום וקישור (מכירות: רק להנהלה). ליד חדש — אפשר לקבוע סיור מכאן
-  const admin = state.profile?.role === 'admin';
+  const admin = state.salesAccess === 'partner' || state.salesAccess === 'rep';   // מכירות: שותפים ואיש מכירות (my_sales_access)
   const where = (q, shown) => {
     const all = places || sites.map(s => ({ site_id: s.id, slug: s.slug, name: s.name, place: placeOf(s), ref_slug: s.slug }));
     const hits = all.filter(x => !shown.has(x.site_id) && (x.name || '').includes(q) && x.place && x.place !== 'merged').slice(0, 12);
@@ -426,7 +426,7 @@ export async function renderSite(el, slug, tab = 'b') {
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);
   el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header>
-    <div id="sctc"></div>
+    <div id="sctc"></div><div id="sbrief"></div>
     ${siteTools(s, { price: true, days: Math.ceil(days - 1e-3) })}
     <div class="kpis"><div class="kpi"><b>${done}/${n}</b><span>מבנים הושלמו</span></div><div class="kpi"><b>${days ? nf(Math.ceil(days - 1e-3)) : '—'}</b><span>ימי עבודה${days % 1 ? ` (${nf(days)} עוגל)` : ''}</span></div>
       ${(a => a ? `<div class="kpi"><b>${nf(a)}</b><span>מ״ר לפי התכנית</span></div>` : `<div class="kpi"><b>${s.buildings.length - done}</b><span>נשארו לאפיון</span></div>`)(s.buildings.reduce((t, b) => t + Number(b.facade_area_m2 || 0), 0))}</div>
@@ -437,6 +437,7 @@ export async function renderSite(el, slug, tab = 'b') {
   bindCopy(el); bindSiteTools(s, { days: Math.ceil(days - 1e-3), opts });
   import('../lib/contacts.js').then(async m => { await m.renderContacts($('#sctc'), { siteId: s.id, clientId: s.client_id, org: s.name, empty: s.contact_name || s.contact_phone ? contactCard(s.contact_name, s.contact_phone) : '' }); const c = $('#sctc'); if (c) bindCopy(c); });
   import('../lib/audit.js').then(m => m.signature($('#sig'), { site_id: s.id }));
+  siteBrief($('#sbrief'), s);
   $$('.tabs button', el).forEach(b => b.onclick = () => replaceHash(`#/site/${slug}${b.dataset.t === 'c' ? '/chat' : ''}`));
   const body = $('#tabbody');
   if (tab === 'c') { const { renderWorkChat } = await import('./chat.js'); return renderWorkChat(body, { site: s }); }   // "לפני ביצוע" של האתר (db/133)
@@ -456,6 +457,38 @@ export async function renderSite(el, slug, tab = 'b') {
   $('#addb').onclick = async () => { const n = await ask('שם המבנה', { placeholder: 'למשל: בניין B, אגף מזרחי', ok: 'הוספת מבנה' }); if (!n || $('#addb').disabled) return; $('#addb').disabled = true;
     const { data, error } = await sb.rpc('add_building', { s: s.id, n }); if (error) { $('#addb').disabled = false; return toast(errText(error, 'המבנה לא נוסף — נסו שוב')); } location.hash = `#/b/${slug}/${data}`; };
   $$('[data-b]', body).forEach(b => b.onclick = () => location.hash = `#/b/${slug}/${b.dataset.b}`);
+}
+
+// ---------- הערות לאפיון (db/188 site_briefs, אביחי 07/12) ----------
+// נתונים יבשים מהאתר (ומ-lead_notes כשמותר: מנהלים) + הערות המבקש. בלי opportunities (תפעול והסוקר לא קוראים).
+// מי קורא הערות — RLS (שותפים, ops_manager, הסוקר, הכותב). 0 שורות או טבלה שעוד לא קיימת → בלי שורת הערות, בלי הודעת שגיאה
+const noteLine = (t, k) => (String(t || '').match(new RegExp('^' + k + ':\\s*(.+)$', 'm')) || [])[1]?.trim() || '';
+async function siteBrief(box, s) {
+  if (!box) return;
+  const [cl, B] = await Promise.all([
+    s.client_id ? sb.from('clients').select('name').eq('id', s.client_id).maybeSingle().then(r => r.data?.name || '', () => '') : '',
+    navigator.onLine ? sb.from('site_briefs').select('id,site_id,opp_id,body,by,by_name,at').eq('site_id', s.id).order('at', { ascending: false }).then(r => r.error ? [] : r.data || [], () => []) : []]);
+  if (!box.isConnected) return;
+  const ln = s.lead_notes || '', kc = noteLine(ln, 'איש קשר').split(' · ');
+  const phone = s.contact_phone || kc.find(x => /\d{6}/.test(x)) || '', raw = String(phone).replace(/\D/g, '');
+  const cn = s.contact_name || (kc[0] && !/\d{6}/.test(kc[0]) ? kc[0] : '');
+  const D = [['לקוח', cl], ['איש קשר', (cn || phone) && [cn && esc(cn), phone && `<a class="sbtel" href="tel:+972${raw.replace(/^0/, '')}"><bdi dir="ltr">${esc(phone)}</bdi></a>`].filter(Boolean).join(' · '), true],
+    ['כתובת', s.address || noteLine(ln, 'כתובת')], ['שירות', s.service || noteLine(ln, 'שירות')], ['היקף', noMoney(s.scope_text || noteLine(ln, 'היקף'))],
+    ['שטח משוער', noteLine(ln, 'שטח משוער')]].filter(x => x[1]);
+  // נתונים יבשים לבד: רק באתר ליד (שלפני סיור). באתר רגיל החלון מופיע רק כשיש הערות
+  if (!B.length && !(s.kind === 'lead' && D.length)) { box.innerHTML = ''; return; }
+  const when = x => x.at ? dm(isoDay(new Date(x.at))) : '';
+  const note = x => `<div class="lrow kv"><span class="grow"><small>${esc([x.by_name, when(x)].filter(Boolean).join(' · '))}</small><div class="pre">${esc(noMoney(x.body) || '')}</div></span></div>`;
+  box.innerHTML = `<section class="sbrief"><h3 class="sh">הערות לאפיון${isPartner() ? `<button type="button" class="chip sm" id="sbadd">+ הערה</button>` : ''}</h3><div class="menu">
+    ${D.length ? `<div class="lrow"><dl class="sbd">${D.map(([k, v, h]) => `<dt>${k}</dt><dd>${h ? v : esc(v)}</dd>`).join('')}</dl></div>` : ''}
+    ${B.length ? note(B[0]) : ''}</div>
+    ${B.length > 1 ? `<details class="fold"><summary><span class="sh">גרסאות קודמות (${B.length - 1})</span></summary><div class="menu">${B.slice(1).map(note).join('')}</div></details>` : ''}</section>`;
+  $('#sbadd', box) && ($('#sbadd', box).onclick = async () => {
+    const v = await ask('הערות לאפיון', { multiline: true, value: B[0]?.body || '', ok: 'שמירה' }); if (!v || !v.trim()) return;
+    const { data, error } = await sb.rpc('site_brief_add', { p_site: s.id, p_body: v.trim() });
+    if (error) return toast(errText(error, 'לא נשמר'), 2600, 'error');
+    if (data?.ok === false) return toast((data.missing || []).map(m => m.label || m.code).join(', ') || 'לא נשמר', 2400, 'error');
+    toast(data?.dup ? 'אין שינוי' : 'נשמר', 1400, 'success'); siteBrief(box, s); });
 }
 
 // ---------- טופס אפיון ----------

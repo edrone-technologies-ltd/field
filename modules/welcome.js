@@ -196,7 +196,7 @@ export async function maybeWelcome() {
   if (!state.profile || document.querySelector('.wl,.tourfs') || ls('edrone-onb-skip')) return;   // edrone-onb-skip = משתמשי QA
   try { if (sessionStorage.getItem('edrone-wl-skip')) return; } catch { /* */ }
   if (isStandalone()) ls('edrone-installed', '1');
-  if (state.profile.role === 'partner') return;
+  if (['partner', 'sales'].includes(state.profile.role)) return;   // שותף חיצוני / איש מכירות: בלי זרימת השטח
   if (!state.profile.welcomed_at && !ls('edrone-welcomed')) {
     // מי שכבר השתמש באפליקציה לפני ההשקה (12.10.2026) לא מקבל "ברוך הבא" — רק "מה חדש"
     if (state.profile.last_seen_at && state.profile.last_seen_at < '2026-10-12') { ls('edrone-welcomed', '1'); sb.rpc('mark_welcomed').then(() => {}, () => {}); }

@@ -2,10 +2,18 @@
 // "הצג" פותח את המצגת ישירות עם ?i=1 — צפייה פנימית, לא נספרת כצפיית לקוח.
 // נתונים: dg_decks / dg_deck_link_summary / dg_deck_sessions (שכבת הדיגיטל, edrone-digital/db/d001). אירועים נקלטים ב-edge function track.
 // הקישור נשלח ע"י השותף בעצמו (העתקה / וואטסאפ) — האפליקציה לא שולחת כלום ללקוח.
-import { sb, state, $, $$, esc, backBtn, icon, sheet, toast, timeAgo } from '../lib/core.js';
+import { sb, state, hasSales, $, $$, esc, backBtn, icon, sheet, toast, timeAgo } from '../lib/core.js';
 
 const SITE = 'https://edrone.pages.dev';
 const url = l => `${SITE}/p/${l.deck_slug}/?r=${l.token}`;
+// נוסח אחד לשליחת מצגת (מסך המצגות וכרטיס הליד)
+export const deckUrl = url;
+export const deckMsg = l => `שלום ${(l.recipient_name || '').trim().split(/\s+/)[0] || ''}, מצורפת המצגת של E-Drone:\n${url(l)}`;
+// וואטסאפ: לטלפון ישראלי מנורמל (972…), ובלי טלפון — wa.me/?text= (בוחרים איש קשר בוואטסאפ)
+const waDigits = p => { let d = String(p || '').replace(/\D/g, ''); if (!d) return ''; if (d.startsWith('00')) d = d.slice(2); if (d.startsWith('0')) d = '972' + d.slice(1); return d.length >= 11 && d.length <= 15 ? d : ''; };
+export const waHref = (msg, phone) => `https://wa.me/${waDigits(phone)}?text=${encodeURIComponent(msg)}`;
+export const deckStatus = l => status(l);
+const DECKS_SEL = 'slug,title,client,slides,archived_at';
 const dur = s => { s = Math.round(s || 0); if (s < 60) return `${s} שנ׳`; const m = Math.floor(s / 60); return m < 60 ? `${m}:${String(s % 60).padStart(2, '0')} דק׳` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שע׳`; };
 const when = iso => new Date(iso).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const ltr = t => `<bdi dir="ltr">${t}</bdi>`;
@@ -47,12 +55,13 @@ function row(l) {
 }
 
 export async function renderDecks(el, linkId = '') {
-  if (state.profile.role !== 'admin') { el.innerHTML = '<div class="empty-line">לשותפים בלבד</div>'; return; }
+  // שותפים ואיש מכירות (my_sales_access). איש מכירות: השרת מחזיר רק את המצגות שמותרות לו ורק את הקישורים שלו — בלי סינון כאן
+  if (!hasSales()) { el.innerHTML = `<header class="phead">${backBtn('#/menu')}</header><div class="empty-line">שותפים בלבד</div>`; return; }
   css();
   const head = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">מצגות</h1><button class="btn primary" id="dk-new" style="min-height:44px">${icon('plus', 18)} קישור לנמען</button></header>`;
   el.innerHTML = head + '<div class="skel tall"></div>';
   const [{ data: D, error }, { data: L }] = await Promise.all([
-    sb.from('dg_decks').select('slug,title,client,slides,archived_at').is('archived_at', null).order('created_at', { ascending: false }),
+    sb.from('dg_decks').select(DECKS_SEL).is('archived_at', null).order('created_at', { ascending: false }),
     sb.from('dg_deck_link_summary').select('*').order('created_at', { ascending: false })]);
   if (error) { el.innerHTML = head + '<div class="empty-line">הנתונים לא נטענו — נסו שוב</div>'; return; }
   const decks = D || [], links = L || [];
@@ -91,21 +100,49 @@ async function newLink(decks, slug, done) {
       const name = $('#dk-n', s).value.trim(); if (!name) return toast('למי הקישור?');
       const go = $('#dk-go', s); if (go.disabled) return; go.disabled = true;
       const lead = (leads || []).find(x => x.name === $('#dk-lead', s).value.trim());
-      const { data, error } = await sb.rpc('dg_create_link', { p_deck: deck, p_name: name, p_org: $('#dk-o', s).value.trim() || null, p_lead: lead?.monday_lead_id || null, p_internal: internal });
+      const { data, error } = await sb.rpc('dg_create_link', { p_deck: deck, p_name: name, p_org: $('#dk-o', s).value.trim() || null, p_lead: lead?.monday_lead_id || null, p_internal: internal, p_opp: null });
       if (error) { go.disabled = false; return toast('הקישור לא נוצר — נסו שוב'); }
       close(); done && done(); setTimeout(() => share(data), 220);
     };
   });
 }
 
-// שליחה: העתקה או וואטסאפ — השותף שולח בעצמו
-function share(l) {
-  const u = url(l), first = (l.recipient_name || '').split(' ')[0];
-  const msg = `שלום ${first}, מצורפת המצגת של E-Drone:\n${u}`;
+// שליחה: וואטסאפ (לטלפון אם ידוע), העתקה או שיתוף — השולח שולח בעצמו, האפליקציה לא שולחת
+export function share(l, phone = '') {
+  const u = url(l), msg = deckMsg(l), canShare = typeof navigator.share === 'function';
   sheet(`<h3>הקישור של ${esc(l.recipient_name)}</h3><span class="dk-link">${esc(u)}</span>
-    <div class="row"><button class="btn ghost grow" id="dk-cp">${icon('file', 18)} העתקה</button><a class="btn primary grow" id="dk-wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${icon('send', 18)} וואטסאפ</a></div>`, (s, close) => {
-    $('#dk-cp', s).onclick = async () => { try { await navigator.clipboard.writeText(u); toast('הועתק'); close(); } catch { toast('לא הועתק — סמנו את הקישור'); } };
+    <a class="btn primary" id="dk-wa" style="min-height:48px" href="${esc(waHref(msg, phone))}" target="_blank" rel="noopener">${icon('send', 18)} וואטסאפ${waDigits(phone) ? ` ל-<bdi dir="ltr">${esc(phone)}</bdi>` : ''}</a>
+    <div class="row"><button class="btn ghost grow" id="dk-cp">${icon('file', 18)} העתקה</button>${canShare ? `<button class="btn ghost grow" id="dk-sh2">שיתוף</button>` : ''}</div>`, (s, close) => {
+    $('#dk-cp', s).onclick = async () => { try { await navigator.clipboard.writeText(msg); toast('הועתק'); close(); } catch { toast('לא הועתק — סמנו את הקישור'); } };
     $('#dk-wa', s).onclick = () => setTimeout(close, 300);
+    $('#dk-sh2', s) && ($('#dk-sh2', s).onclick = async () => { try { await navigator.share({ text: msg }); close(); } catch { /* בוטל */ } });
+  });
+}
+
+// "שלח מצגת" מכרטיס הליד: בחירת מצגת (השרת מחזיר רק את המותרות), נמען, ארגון וטלפון ממולאים מראש.
+// הקישור נוצר בשרת (dg_create_link) ומשויך לליד ב-p_opp (dg_deck_links.opp_id, db/188). onSent(link) = רישום ביומן הליד
+export async function sendDeck({ oppId, name = '', org = '', phone = '', onSent } = {}) {
+  const { data: D, error } = await sb.from('dg_decks').select(DECKS_SEL).is('archived_at', null).order('created_at', { ascending: false });
+  if (error) return toast('המצגות לא נטענו — נסו שוב');
+  const decks = D || []; if (!decks.length) return toast('אין מצגת זמינה');
+  let deck = decks[0].slug;
+  sheet(`<h3>שלח מצגת</h3>
+    ${decks.length > 1 ? `<div class="field">מצגת<div class="chips">${decks.map(d => `<button type="button" class="chip" data-d="${esc(d.slug)}" aria-pressed="${d.slug === deck}">${esc(d.title)}</button>`).join('')}</div></div>` : `<div class="small muted">${esc(decks[0].title)}</div>`}
+    <label class="field">שם הנמען<input id="sd-n" autocomplete="off" value="${esc(name)}"></label>
+    <label class="field">ארגון<input id="sd-o" autocomplete="off" value="${esc(org)}"></label>
+    <label class="field">טלפון<input id="sd-p" type="tel" dir="ltr" autocomplete="off" value="${esc(phone)}"></label>
+    <div class="row"><button class="btn ghost grow" data-close>ביטול</button><button class="btn primary grow" id="sd-go">יצירת קישור</button></div>`, (s, close) => {
+    $$('[data-d]', s).forEach(c => c.onclick = () => { deck = c.dataset.d; $$('[data-d]', s).forEach(x => x.setAttribute('aria-pressed', x === c)); });
+    $('#sd-go', s).onclick = async () => {
+      const n = $('#sd-n', s).value.trim(), o = $('#sd-o', s).value.trim(), ph = $('#sd-p', s).value.trim();
+      if (!n) return toast('למי המצגת?');
+      if (!navigator.onLine) return toast('יצירת קישור דורשת קליטה', 2400, 'error');
+      const go = $('#sd-go', s); if (go.disabled) return; go.disabled = true;
+      const { data, error: e } = await sb.rpc('dg_create_link', { p_deck: deck, p_name: n, p_org: o || null, p_contact: ph || null, p_lead: null, p_opp: oppId || null, p_internal: false });
+      if (e || !data) { go.disabled = false; return toast('הקישור לא נוצר — נסו שוב'); }
+      const l = { ...data, deck_title: decks.find(d => d.slug === deck)?.title || '' };
+      close(); onSent && onSent(l); setTimeout(() => share(l, ph), 220);
+    };
   });
 }
 

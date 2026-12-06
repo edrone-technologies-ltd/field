@@ -2,7 +2,7 @@
 import { sb, state, $, $$, esc, toast, ROLE_HE, FIELD_HE, initials, sheet, icon, leadMark, confirmBox, replaceHash, timeAgo } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 
-const ROLES = ['admin', 'ops_manager', 'surveyor', 'crew_lead', 'crew', 'partner'];
+const ROLES = ['admin', 'ops_manager', 'surveyor', 'crew_lead', 'crew', 'partner', 'sales'];
 export async function renderAdmin(el) {
   el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">הרשאות</h1></header><div id="ad"><div class="skel"></div></div>`;
   const [{ data: people }, { data: mods }, { data: rm }, { data: sites }, { data: sm }, { data: logs }] = await Promise.all([

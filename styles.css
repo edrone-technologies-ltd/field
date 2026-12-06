@@ -3177,3 +3177,29 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-dupl .lrow.sx-on{border-color:var(--lime)}
 .sx-more{display:block;inline-size:100%;min-block-size:44px;margin-block-start:8px;border:1px dashed var(--line,#ddd);border-radius:12px;background:transparent;color:var(--muted,#666);font:inherit;font-weight:600;cursor:pointer}
 .sx-un{display:flex;gap:6px;align-items:center;margin-block-start:6px;font-size:13px;color:var(--warn,#a15c00)}
+/* מכירות · היום מקוצר (אביחי 06/12): פס מונים + שורה קומפקטית (.sx-r) */
+.sx-cnt{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;padding-block-end:2px}
+.sx-cnt::-webkit-scrollbar{display:none}
+.sx-cnt:empty{display:none}
+.sx-ct{flex:1 0 auto;min-inline-size:72px;min-block-size:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.sx-ct b{font-size:1.25rem;font-weight:800;line-height:1.1}
+.sx-ct small{font-size:.76rem;color:var(--muted);white-space:nowrap}
+.sx-ct.bad b{color:var(--bad)} .sx-ct.warn b{color:var(--warn)} .sx-ct.blue b{color:var(--blue)}
+.sx-ct[aria-pressed="true"]{background:var(--ink);border-color:var(--ink)}
+.sx-ct[aria-pressed="true"] b,.sx-ct[aria-pressed="true"] small{color:var(--bg)}
+.sx-r{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:center;padding:10px 12px;cursor:pointer}
+.sx-r>.sx-dot{grid-row:1;grid-column:1}
+.sx-r>.sx-name{grid-row:1;grid-column:2;font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-r>.sx-when{grid-row:1;grid-column:3;justify-self:end}
+.sx-r>.sx-rt{grid-row:2;grid-column:2;font-size:.82rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-inline-size:0}
+.sx-r>.sx-opt{grid-row:2;grid-column:3;justify-self:end;min-block-size:44px;max-inline-size:52vw;overflow:hidden;text-overflow:ellipsis}
+.sx-r .sx-rt .sx-tag{margin-inline-end:4px}
+.sx-rows:has(.sx-r){display:flex;flex-direction:column;gap:6px}
+.sx-split .sx-cnt{margin-inline:0;padding-inline:0}
+.sx-split .sx-r{padding:10px 12px}
+.sx-split .sx-r>.sx-opt{min-block-size:36px;max-inline-size:220px}
+@media (min-width:1100px){body.ws .sx-today .sx-cnt{margin-inline:0;padding-inline:0}}
+.sx-dk{display:contents}
+.sbrief{margin-block:12px}.sbrief .sh{display:flex;align-items:center;gap:8px}.sbrief .sh .chip{margin-inline-start:auto}.sbrief .fold{margin-block-start:8px}
+.sbd{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;width:100%}.sbd dt{color:var(--muted);font-size:.86rem}.sbd dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.sbtel{color:inherit;font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:44px;line-height:44px;margin-block:-12px}

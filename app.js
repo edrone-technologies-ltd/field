@@ -1,5 +1,5 @@
 // E-Drone שטח · נקודת כניסה: כניסה, מסגרת עם ניווט תחתון, ניתוב בין המסכים.
-import { sb, state, loadMe, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
+import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
 import { errText } from './lib/audit.js';
 import './lib/photo.js';   // בכל בחירת תמונה: צילום או מהגלריה
 
@@ -23,7 +23,7 @@ const TABS = [
   { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true },
 ];
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'opp']);
+const WITH_NAV = new Set(['live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -90,7 +90,7 @@ function renderMenu() {
       p.role !== 'admin' && myRepKnown() && ['#/myreports', 'bug', 'הדיווחים שלי', 'בעיות באפליקציה ששלחתי'],   // רק כשיש (שותפים: דיווחי תקלות)
     ]],
     ['שטח', [
-      state.profile.role !== 'crew' && ['#/weather', 'sun', 'מזג אוויר וטיסה', 'לכל אתר ולכל מקום — רוח, משבים, גשם, Kp'],   // עובד שטח: התחזית בכרטיס היום
+      !['crew', 'sales'].includes(state.profile.role) && ['#/weather', 'sun', 'מזג אוויר וטיסה', 'לכל אתר ולכל מקום — רוח, משבים, גשם, Kp'],   // עובד שטח: התחזית בכרטיס היום
       ['#/kb', 'book', 'מרכז ידע', 'הדרכות וסרטוני תפעול'],
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       isManager() && ['#/reports', 'photo', 'ימי שטח שבוצעו', 'סיכום היום ותמונות לכל פרויקט'],
@@ -104,10 +104,11 @@ function renderMenu() {
       isManager() && ['#/attendance', 'team', 'נוכחות צוות', can('finance') ? 'אישורים וייצוא לשכר' : 'אישורים ושעות'],
       isManager() && ['#/staff', 'users', 'עובדים', can('finance') ? 'פרטים, שכר ומסמכים' : 'פרטים ומסמכים'],
       isManager() && ['#/compliance', 'shield', 'תוקף ותעודות', 'רישיונות, תעודות, ביטוח וטיפולים'],
-      state.profile.role === 'admin' && ['#/sales', 'activity', 'מכירות', 'לידים, מכרזים ומענקים'],
+      hasSales() && ['#/sales', 'activity', 'מכירות', 'לידים, הצעות ולקוחות'],   // שותפים ואיש מכירות (my_sales_access), לא כל admin
+      isPartner() && ['#/bids', 'report', 'מכרזים ומענקים', 'מכרזים, מענקים ומועדי הגשה'],
       isManager() && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח והיסטוריית עבודות'],
       (can('finance') || state.profile.role === 'admin') && ['#/costs', 'cash', 'עלויות', 'עלות לכל יום שטח ולפרויקט'],
-      state.profile.role === 'admin' && ['#/decks', 'send', 'מצגות', 'מי פתח, מתי ובאילו שקפים'],
+      hasSales() && ['#/decks', 'send', 'מצגות', 'מי פתח, מתי ובאילו שקפים'],   // איש מכירות: המצגות שהשרת מתיר לו
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
       state.profile.role === 'admin' && ['#/onboarding/launch', 'activity', 'השקה', 'מי נכנס, התקין והפעיל התראות'],
       state.profile.role === 'admin' && ['#/admin/reports', 'bug', 'דיווחי תקלות', 'מה דווח מהאפליקציה'],
@@ -330,13 +331,16 @@ async function routeInner() {
   $('#sheet').hidden = true;
   // מסך שורש של לשונית (בלי תת-נתיב) — בלי כפתור חזרה בכותרת
   if (h.length === 1 && TABS.some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
-  nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'opp'].includes(h[0]) ? 'menu' : h[0]);
+  nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
   const guard = m => can(m) || deny();
   const MGR = { attendance: 1, dispatch: 1, clients: 1, client: 1, staff: 1, files: 1 };   // client-report: הבדיקה במודול (מנהל או ראש צוות)
   if (MGR[h[0]] && !isManager()) return deny();
-  if (['activity', 'decks', 'sales', 'opp'].includes(h[0]) && state.profile.role !== 'admin') return deny();   // מכירות — הנהלה בלבד (אביחי 26/11)   // admin = שלושת השותפים
+  if (h[0] === 'activity' && state.profile.role !== 'admin') return deny();
+  if (['sales', 'opp'].includes(h[0]) && !hasSales()) return deny();   // מכירות: שותפים ואיש מכירות (db/188 my_sales_access). admin שאינו שותף לא נכנס
+  // מצגות: אותו שער, בתוך המודול (decks.js) — admin שאינו שותף מקבל "שותפים בלבד"
+  if (h[0] === 'bids' && !isPartner()) return deny();   // מכרזים ומענקים: שותפים בלבד
   const home = () => import('./modules/home.js');
   switch (h[0]) {
     case '': return (await home()).renderHome(app);
@@ -366,7 +370,9 @@ async function routeInner() {
       await (await import('./modules/news.js')).renderRequests(app); if (h[1] === 'new') $('#rn')?.click(); return;
     case 'myreports': return (await import('./modules/appreports.js')).renderMyReports(app, h[1]);   // הדיווחים שלי (#/myreports/<id> = לפתוח דיווח)
     case 'weather': return (await import('./modules/weather.js')).renderWeather(app, h[1] || '');
-    case 'sales': return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today');
+    case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
+      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today');
+    case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);
     case 'client': return (await import('./modules/clients.js')).renderClient(app, h[1]);
@@ -419,6 +425,7 @@ async function boot(how = 'open') {
   try { const t = localStorage.getItem('edrone-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
   if (!(await loadMe())) return renderLogin(popOutMsg());
   if (!state.profile.is_active) return forceOut();
+  await loadSalesAccess().catch(() => {});
   await wsSync().catch(e => console.error(e));
   WIDE.addEventListener('change', () => wsSync().then(() => route(NOANIM)).catch(() => {}));
   addEventListener('hashchange', route);
