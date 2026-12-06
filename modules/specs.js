@@ -115,7 +115,7 @@ export async function renderSites(el) {
     if (!hits.length) return '';
     return `<section class="stack"><div class="sh-row"><h3 class="sh">איפה הוא?</h3><span class="count">${hits.length}</span></div><div class="list">${hits.map(x => {
       const merged = x.ref_slug && x.ref_slug !== x.slug, s = sites.find(y => y.id === x.site_id);
-      const href = IN_SPECS.includes(x.place) || !SALES_PLACE.has(x.place) ? '#/site/' + (x.ref_slug || x.slug) : admin ? '#/sales' : '';
+      const href = IN_SPECS.includes(x.place) || !SALES_PLACE.has(x.place) ? '#/site/' + (x.ref_slug || x.slug) : admin ? (x.place === 'quotes' ? '#/sales/quotes' : '#/sales/funnel') : '';
       const sv = x.place === 'new' && canPlanVisit() && s && !merged;
       const sub = (merged ? 'אוחד לאתר אחר · ' : '') + (PLACE[x.place] || '');
       return `<${href ? `a href="${esc(href)}"` : 'div'} class="item"><span class="t"><b>${esc(x.name)}</b><small>${esc(sub)}</small></span>${sv ? `<button class="chip" type="button" data-svw="${esc(s.slug)}">קביעת סיור</button>` : href ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</${href ? 'a' : 'div'}>`; }).join('')}</div></section>`;
