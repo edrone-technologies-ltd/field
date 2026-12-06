@@ -63,64 +63,79 @@ async function prefetchSites(slugs) {
   } catch { /* בלי קליטה — נשאר מה שיש */ }
 }
 
-// ---------- רשימת אפיונים: כל ליד ממאנדי + אתרים מרובי מבנים ----------
+// ---------- רשימת אפיונים: רק "לסיור ואפיון" ו"ממתין להצעה" ----------
+// המקום של כל אתר נקבע בשרת מעובדות באפליקציה (spec_place, db/183) — לא מהקבוצה במאנדי. כל פריט במקום אחד:
+// הצעה שנשלחה ← מכירות · הצעות במעקב; פרויקט פתוח ← תפעול; הסתיים ← פרויקטים; סגור ← ארכיון; ליד בלי סיור ← לידים חדשים.
+// אפיון ריק לא מוצג (ולא נמחק). מה שלא כאן נמצא בחיפוש: "איפה הוא?" מראה את המקום עם קישור.
+const PLACE = { survey: 'לסיור ואפיון', await_quote: 'ממתין להצעה', new: 'מכירות · לידים חדשים', quotes: 'מכירות · הצעות במעקב',
+  await_client: 'מכירות · ממתין להחלטת לקוח', hold: 'מכירות · בהמתנה', archive: 'מכירות · ארכיון', project: 'תפעול · פרויקטים',
+  finished: 'פרויקטים · הסתיימו', idle: 'אתר בלי פעילות פתוחה' };
+const IN_SPECS = ['survey', 'await_quote'];
+const SALES_PLACE = new Set(['new', 'quotes', 'await_client', 'hold', 'archive']);
+async function fetchPlaces() {
+  try { const { data, error } = await sb.rpc('spec_places'); if (error) throw error; await cache.set('spec_places', data); return data || []; }
+  catch { return (await cache.get('spec_places')) || null; }   // null = אין מהשרת ואין מטמון → חישוב מקומי חלקי
+}
 export async function renderSites(el) {
   el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1>אפיונים</h1></header>
     <input type="search" class="search" id="sq" placeholder="חיפוש ליד, לקוח או אתר"><div id="sl" class="stack lg"><div class="skel"></div><div class="skel"></div></div>`;
-  const sites = await fetchSites();
-  const urls = await signedUrls('plans', sites.map(s => s.cover_path).filter(Boolean));
-  const st = s => { const n = s.buildings.length, done = s.buildings.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, draft = s.buildings.some(b => (b.specs?.[0] || b.specs)?.status === 'draft'); return { n, done, draft }; };
-  const row = s => { const { n, done, draft } = st(s); const lead = s.kind === 'lead';
-    const sub = lead ? [s.visit_date ? 'סיור ' + dm(s.visit_date) : null, s.contact_name, s.lead_owner].filter(Boolean).join(' · ') : `${n} מבנים · ${done} הושלמו`;
-    return `<button class="item" data-s="${esc(s.slug)}" data-one="${lead && n === 1 ? s.buildings[0].id : ''}" data-q="${esc(s.name + ' ' + (s.contact_name || ''))}">${s.cover_path ? `<img src="${esc(urls[s.cover_path])}" alt="">` : ''}
-      <span class="t"><b>${esc(s.name)}</b><small>${esc(sub)}</small>${!lead ? `<span class="progress"><i style="width:${n ? Math.round(done / n * 100) : 0}%"></i></span>` : ''}</span>
-      ${lead ? (done === n && n ? '<span class="pill ok">בוצע</span>' : draft || done ? '<span class="pill warn">בתהליך</span>' : `<span class="chev">${icon('chev', 18)}</span>`) : `<span class="pill ${done === n && n ? 'ok' : done ? 'warn' : ''}">${done}/${n}</span>`}</button>`; };
-  // תיקייה לכל אתר/ליד, בשלוש קבוצות ברורות במקום שלבי מאנדי: לסיור · הושלם · ארכיון (סגור)
-  // השלב נקבע מהעובדות באפליקציה קודם (מה אופיין, האם יש פרויקט), ורק אחר כך מהקבוצה במאנדי. null = לא מוצג
-  const closedP = x => x.monday_group === 'group_mm5052gw' || /^הסתיים|שולם/.test(x.status_label || '') || x.closed_summary;
-  // לידים שאוחדו לאתר (merged_into) — השלב שלהם במאנדי שייך לאתר. למשל נמל אשדוד: פיילוט בוצע, הליד ממתין להחלטת הלקוח
-  const leadsOf = new Map(); sites.filter(x => x.merged_into).forEach(x => leadsOf.set(x.merged_into, [...(leadsOf.get(x.merged_into) || []), x]));
-  const STAGE = s => {
-    if (s.merged_into) return null;                                    // ליד ששויך לאתר קיים — מוצג רק האתר
-    if (s.archived_at) return 'arch';                                  // הועבר לארכיון ידנית (147)
-    if ([s, ...(leadsOf.get(s.id) || [])].some(x => /^פיילוט בוצע/.test(x.lead_stage || ''))) return 'pilot';   // לפני "הפרויקט הסתיים": הפיילוט נסגר, העסקה לא
-    const { n, done } = st(s), P = s.projects || [];
-    if (P.length && P.every(closedP)) return 'arch';                  // כל הפרויקטים באתר הסתיימו
-    if (!n) return P.length ? 'arch' : null;                           // אתר פרויקט בלי מבנים — אין מה לאפיין
-    if (s.kind !== 'lead') return done === n || (done && (P.length || s.monday_spec_item_id)) ? 'done' : 'open';
-    const g = s.lead_group || '';
-    if (/הצעה נשלחה|לא אושרה|הומרו/.test(g)) return 'arch';
-    if (done === n || /אפיון בוצע|קבלן משנה|פיילוט/.test(g)) return 'done';
-    return /לידים חדשים/.test(g) && !s.visit_date && !draft(s) ? 'new' : 'open'; };   // ליד חדש בלי סיור — לא "לסיור" עדיין
-  const draft = s => s.buildings.some(b => (b.specs?.[0] || b.specs)?.status === 'draft');
-  const GROUPS = [['open', 'לסיור ואפיון'], ['done', 'אפיון הושלם'], ['pilot', 'פיילוט בוצע · ממתין להחלטת לקוח'], ['new', 'לידים חדשים'], ['arch', 'ארכיון']];
+  let [sites, places] = await Promise.all([fetchSites(), fetchPlaces()]);
+  let urls = await signedUrls('plans', sites.map(s => s.cover_path).filter(Boolean));
+  const spec = b => b.specs?.[0] || b.specs;
+  const st = s => { const n = s.buildings.length, done = s.buildings.filter(b => spec(b)?.status === 'done').length, draft = s.buildings.some(b => spec(b)?.status === 'draft'); return { n, done, draft }; };
+  const draft = s => s.buildings.some(b => spec(b)?.status === 'draft');
+  // לפני מיגרציה 183 / בלי קליטה ובלי מטמון: רק העובדות שיש בטלפון (בלי הזדמנויות והצעות). אפיון שלא התחיל = לא מוצג
+  const closedP = x => x.monday_group === 'group_mm5052gw' || /^הסתיים|שולם|פיילוט הסתיים/.test(x.status_label || '') || x.closed_summary;
+  const local = s => { const { n, done, draft } = st(s), P = s.projects || [];
+    if (s.archived_at) return 'archive'; if (P.some(x => !closedP(x))) return 'project'; if (P.length) return 'finished';
+    if (n && done === n) return 'await_quote'; if (draft || done || s.visit_date) return 'survey'; return s.kind === 'lead' ? 'new' : 'idle'; };
+  let P = new Map((places || []).map(x => [x.site_id, x]));
+  const placeOf = s => s.merged_into ? 'merged' : places ? P.get(s.id)?.place || null : local(s);
+  const GROUPS = [['survey', 'לסיור ואפיון'], ['await_quote', 'ממתין להצעה']];
   // תאריך הסיור כתווית: היום / מחר / עבר בלי אפיון
   const today = new Date().toLocaleDateString('en-CA'), tmrw = new Date(Date.now() + 864e5).toLocaleDateString('en-CA');
   const visitPill = d => !d ? null : d === today ? ['סיור היום', 'ok'] : d === tmrw ? ['סיור מחר', 'ok'] : d < today ? ['סיור עבר', 'warn'] : ['סיור ' + dm(d), ''];
   const folder = (s, k) => { const { n, done, draft } = st(s), lead = s.kind === 'lead';
-    const vp = k === 'open' && lead && !done && !draft ? visitPill(s.visit_date) : null;
+    const vp = k === 'survey' && lead && !done && !draft ? visitPill(s.visit_date) : null;
     // בתהליך → ישר לטופס; הושלם → סיכום האתר
     // אפיון שעוד לא התחיל: לחיצה פותחת קודם "קביעת תאריך / לאפיין עכשיו" (דיווח טל 01/11)
-    const plan = canPlanVisit() && (k === 'open' || k === 'new') && notStarted(s);
+    const plan = canPlanVisit() && k === 'survey' && notStarted(s);
     return { href: lead && n === 1 && !done ? `#/b/${s.slug}/${s.buildings[0].id}` : '#/site/' + s.slug, data: plan ? `data-sv="${esc(s.slug)}"` : '', img: coverFor(s, s.cover_path && urls[s.cover_path]), title: s.name,
       sub: lead ? [s.contact_name, s.service].filter(Boolean).join(' · ') : `${n} מבנים`,
-      pill: k === 'pilot' ? 'ממתין ללקוח' : vp ? vp[0] : n > 1 ? `${done}/${n}` : (done === n && n) || k === 'done' ? 'בוצע' : draft || done ? 'בתהליך' : '',
-      tone: k === 'pilot' ? '' : vp ? vp[1] : (done === n && n) || k === 'done' ? 'ok' : done || draft ? 'warn' : '' }; };
+      pill: vp ? vp[0] : n > 1 ? `${done}/${n}` : k === 'await_quote' ? 'בוצע' : draft || done ? 'בתהליך' : '',
+      tone: vp ? vp[1] : k === 'await_quote' ? 'ok' : done || draft ? 'warn' : '' }; };
+  // "איפה הוא?" — פריט שחיפשו ונמצא במקום אחר: המקום וקישור (מכירות: רק להנהלה). ליד חדש — אפשר לקבוע סיור מכאן
+  const admin = state.profile?.role === 'admin';
+  const where = (q, shown) => {
+    const all = places || sites.map(s => ({ site_id: s.id, slug: s.slug, name: s.name, place: placeOf(s), ref_slug: s.slug }));
+    const hits = all.filter(x => !shown.has(x.site_id) && (x.name || '').includes(q) && x.place && x.place !== 'merged').slice(0, 12);
+    if (!hits.length) return '';
+    return `<section class="stack"><div class="sh-row"><h3 class="sh">איפה הוא?</h3><span class="count">${hits.length}</span></div><div class="list">${hits.map(x => {
+      const merged = x.ref_slug && x.ref_slug !== x.slug, s = sites.find(y => y.id === x.site_id);
+      const href = IN_SPECS.includes(x.place) || !SALES_PLACE.has(x.place) ? '#/site/' + (x.ref_slug || x.slug) : admin ? '#/sales' : '';
+      const sv = x.place === 'new' && canPlanVisit() && s && !merged;
+      const sub = (merged ? 'אוחד לאתר אחר · ' : '') + (PLACE[x.place] || '');
+      return `<${href ? `a href="${esc(href)}"` : 'div'} class="item"><span class="t"><b>${esc(x.name)}</b><small>${esc(sub)}</small></span>${sv ? `<button class="chip" type="button" data-svw="${esc(s.slug)}">קביעת סיור</button>` : href ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</${href ? 'a' : 'div'}>`; }).join('')}</div></section>`;
+  };
   const draw = q => {
     const list = sites.filter(s => !q || (s.name + ' ' + (s.contact_name || '')).includes(q));
-    $('#sl').innerHTML = GROUPS.map(([k, t]) => { const g = list.filter(s => STAGE(s) === k); if (!g.length) return '';
+    const shown = new Set();
+    const html = GROUPS.map(([k, t]) => { const g = list.filter(s => placeOf(s) === k); g.forEach(s => shown.add(s.id)); if (!g.length) return '';
       // לסיור: בתהליך קודם, אחר כך לפי תאריך הסיור הקרוב (סיורים שעברו בסוף הרשימה של המתוזמנים)
-      if (k === 'open') { const key = s => draft(s) ? '0' : !s.visit_date ? '3' : s.visit_date >= today ? '1' + s.visit_date : '2' + s.visit_date; g.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0); }
-      const body = folderGrid(g.map(x => folder(x, k)));
-      return (k === 'arch' || k === 'new') && !q ? `<details class="fold"><summary><span class="sh">${t}</span><span class="count">${g.length}</span></summary>${body}</details>`
-        : `<section class="stack"><div class="sh-row"><h3 class="sh">${t}</h3><span class="count">${g.length}</span></div>${body}</section>`; }).join('')
-      || `<div class="empty-line">לא נמצא</div>`;
-    $$('[data-sv]', $('#sl')).forEach(a => a.onclick = e => { e.preventDefault(); const s = sites.find(x => x.slug === a.dataset.sv); if (s) visitSheet(s, a.getAttribute('href'), () => { cache.set('sites', sites); draw($('#sq').value.trim()); }); });
+      if (k === 'survey') { const key = s => draft(s) ? '0' : !s.visit_date ? '3' : s.visit_date >= today ? '1' + s.visit_date : '2' + s.visit_date; g.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0); }
+      return `<section class="stack"><div class="sh-row"><h3 class="sh">${t}</h3><span class="count">${g.length}</span></div>${folderGrid(g.map(x => folder(x, k)))}</section>`; }).join('');
+    $('#sl').innerHTML = (html + (q ? where(q, shown) : '')) || `<div class="empty-line">${q ? 'לא נמצא' : 'אין אפיונים פתוחים'}</div>`;
+    // אחרי קביעת סיור המקום והטופס השתנו בשרת (ensure_spec) — טוענים שוב את שניהם
+    const plan = (slug, href) => { const s = sites.find(x => x.slug === slug); if (s) visitSheet(s, href, async () => { cache.set('sites', sites); draw($('#sq').value.trim());
+      if (!navigator.onLine) return; [sites, places] = await Promise.all([fetchSites(), fetchPlaces()]); P = new Map((places || []).map(x => [x.site_id, x]));
+      urls = await signedUrls('plans', sites.map(x => x.cover_path).filter(Boolean)); draw($('#sq').value.trim()); }); };
+    $$('[data-sv]', $('#sl')).forEach(a => a.onclick = e => { e.preventDefault(); plan(a.dataset.sv, a.getAttribute('href')); });
+    $$('[data-svw]', $('#sl')).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); plan(b.dataset.svw, '#/site/' + b.dataset.svw); });
   };
   $('#sq').oninput = e => draw(e.target.value.trim());
   draw('');
   // הקרובים לסיור קודם (עם תאריך סיור), עד 15
-  const near = sites.filter(s => s.kind === 'lead' && STAGE(s) === 'open').sort((a, b) => (a.visit_date || '9') < (b.visit_date || '9') ? -1 : 1).slice(0, 15);
+  const near = sites.filter(s => s.kind === 'lead' && placeOf(s) === 'survey').sort((a, b) => (a.visit_date || '9') < (b.visit_date || '9') ? -1 : 1).slice(0, 15);
   setTimeout(() => prefetchSites(near.map(s => s.slug)), 1200);
 }
 
@@ -152,7 +167,11 @@ async function visitSheet(s, href, after) {
   const withOf = () => s.visit_with?.length ? s.visit_with : s.visit_by ? [s.visit_by] : [];
   const names = ids => heAnd(ids.map(first).filter(Boolean));
   const when = () => [dayLabel(s.visit_date), HM(s.visit_time), names(withOf())].filter(Boolean).join(' · ');
-  const now = close => { close(); location.hash = href; };
+  // לאפיין עכשיו: ליד בלי טופס (monday-sync כבר לא יוצר טופס ריק לכל ליד, db/183) — הטופס נפתח כאן, ואז ישר אליו
+  const now = async close => { close();
+    if (s.buildings?.length || !navigator.onLine) { location.hash = href; return; }
+    const { data: b, error } = await sb.rpc('ensure_spec', { site: s.id });
+    location.hash = !error && b ? `#/b/${s.slug}/${b}` : href; };
   // שלב 1: שתי אפשרויות (או התאריך שנקבע + שינוי)
   const choose = () => sheet(`<h3>${esc(s.name)}</h3>
     ${s.visit_date ? `<div class="svwhen"><span class="mic">${icon('clipboard', 19)}</span><span class="grow"><small>סיור אפיון</small><b>${esc(when())}</b></span><button class="chip" type="button" id="svch">שינוי</button></div>`
@@ -184,6 +203,7 @@ async function visitSheet(s, href, after) {
         const { error } = await sb.rpc('set_spec_visit', hasVW ? { s: s.id, d, t, us } : { s: s.id, d, t, u: us[0] || null });
         if (error) { btn.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב'), 4000); }
         const before = withOf(), told = us.filter(u => u !== me && !before.includes(u));   // השרת מודיע רק למי שנוסף
+        if (d) await sb.rpc('ensure_spec', { site: s.id }).then(() => {}, () => {});   // סיור ← טופס מוכן (לפני 183 אין פונקציה — מתעלמים)
         Object.assign(s, { visit_date: d, visit_time: t, visit_with: hasVW ? us : us.slice(0, 1), visit_by: us[0] || null }); close(); after?.();
         toast(!d ? 'התאריך הוסר' : told.length ? `נקבע · ${names(told)} ${told.length > 1 ? 'קיבלו' : 'קיבל'} הודעה` : 'נקבע · מופיע בלוח השיבוץ', 2400, 'success');
       };

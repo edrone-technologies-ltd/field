@@ -269,7 +269,9 @@ export async function renderOpp(el, id) {
   $$('#oown [data-a]').forEach(b => b.onclick = () => b.dataset.a !== o.owner_id && upd({ owner_id: b.dataset.a }, 'האחראי עודכן'));
   $('#onext').onclick = () => editNext(o, upd);
   $('#oorg').onclick = () => pickOrg(o, upd);
-  $('#ospec') && ($('#ospec').onclick = async () => { const { error } = await sb.rpc('opp_to_spec', { o: id }); if (error) return toast(errText(error, 'לא נפתח')); toast('נפתח אפיון', 1400, 'success'); re(); });
+  // ליד ממאנדי שכבר יש לו אתר — opp_to_spec לא יוצר טופס, ו-monday-sync כבר לא יוצר טופס ריק לכל ליד (db/183): ensure_spec משלים
+  $('#ospec') && ($('#ospec').onclick = async () => { const { data: s, error } = await sb.rpc('opp_to_spec', { o: id }); if (error) return toast(errText(error, 'לא נפתח'));
+    if (s) await sb.rpc('ensure_spec', { site: s }).then(() => {}, () => {}); toast('נפתח אפיון', 1400, 'success'); re(); });
   $('#owon') && ($('#owon').onclick = async () => { if (await confirmBox('נסגר — לפתוח פרויקט בתפעול?', { body: 'הפרויקט נכנס לשיבוץ, ונפתח גם בלוח הפרויקטים במאנדי (בשביל החשבוניות)', ok: 'צור פרויקט' })) createProject(o, 'פרויקט'); });
   $('#opilot') && ($('#opilot').onclick = async () => { if (await confirmBox('פיילוט מאושר — לפתוח פרויקט פיילוט?', { body: 'סוג התקשרות: פיילוט', ok: 'פתח פיילוט' })) createProject(o, 'פיילוט'); });
   $('#opdone') && ($('#opdone').onclick = async () => { const { error } = await sb.rpc('opp_pilot_done', { o: id }); if (error) return toast(errText(error, 'לא נשמר')); re(); });
