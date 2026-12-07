@@ -24,7 +24,7 @@ export async function renderDispatch(el, start, o = {}) {
   if (start === 'm' || start === 'y') return rangeView(el, start, location.hash.split('/')[3] || '', o);   // #/dispatch/m/2026-11 · #/dispatch/y/2026
   start = sunday(start || isoDay());
   const days = [0, 1, 2, 3, 4, 5].map(i => addDays(start, i)), end = days.at(-1), nowWk = start <= isoDay() && isoDay() <= addDays(start, 6), anchor = nowWk ? isoDay() : start;
-  el.innerHTML = `<header class="phead"><a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${start}">${icon('star', 16)} הקוסם</a></header>
+  el.innerHTML = `<header class="phead">${o.title ? '' : `<a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a>`}<h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${start}">${icon('star', 16)} הקוסם</a></header>
     ${rangeBar('w', nowWk)}
     <div class="monthbar"><button id="wp" aria-label="שבוע קודם">${icon('back', 18)}</button><b>${dm(start)} – ${dm(end)}</b><button id="wn" aria-label="שבוע הבא">${icon('chev', 18)}</button></div>
     <div id="db"><div class="skel tall"></div></div>`;
@@ -229,7 +229,7 @@ async function rangeView(el, mode, arg, o) {
   const isNow = arg === (mode === 'm' ? t.slice(0, 7) : t.slice(0, 4)), anchor = isNow ? t : mode === 'm' ? arg + '-01' : arg + '-01-01';
   const shift = n => mode === 'y' ? String(+arg + n) : isoDay(new Date(+arg.slice(0, 4), +arg.slice(5, 7) - 1 + n, 1, 12)).slice(0, 7);
   const unit = mode === 'm' ? 'חודש' : 'שנה', label = mode === 'm' ? `${MONTHS[+arg.slice(5, 7) - 1]} ${mono(arg.slice(0, 4))}` : mono(arg);
-  el.innerHTML = `<header class="phead"><a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${sunday(anchor)}">${icon('star', 16)} הקוסם</a></header>
+  el.innerHTML = `<header class="phead">${o.title ? '' : `<a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a>`}<h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${sunday(anchor)}">${icon('star', 16)} הקוסם</a></header>
     ${rangeBar(mode, isNow)}
     <div class="monthbar"><button id="rp" aria-label="${unit} קודם">${icon('back', 18)}</button><b>${label}</b><button id="rn" aria-label="${unit} הבא">${icon('chev', 18)}</button></div>
     <div id="db"><div class="skel tall"></div></div>`;

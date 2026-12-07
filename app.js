@@ -99,7 +99,7 @@ function renderMenu() {
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       isManager() && ['#/reports', 'photo', 'ימי שטח שבוצעו', 'סיכום היום ותמונות לכל פרויקט'],
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
-      can('purchase') && ['#/purchase', 'cart', 'רכש ומלאי', 'בקשת רכש'],
+      can('purchase') && ['#/purchase', 'cart', 'מלאי ורכש', 'ספירה, פריטים ובקשות'],
     ]],
     ['ניהול', [
       isManager() && ['#/live', 'map', 'מגדל פיקוח', 'כל השטח עכשיו — מפה, צוותים והתראות'],
@@ -120,13 +120,19 @@ function renderMenu() {
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.splice(0, groups.length, ['מכירות', [['#/sales', 'activity', 'לידים'], ['#/decks', 'send', 'מצגות']]]);   // איש מכירות: רק התחום שלו
+  if (lean) groups.length = 0;   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן רק פרופיל, התראות, יציאה וגרסה
+  // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
+  const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/equipment', '#/purchase']);
+  const more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
+  if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
+  const moreOpen = (() => { try { return localStorage.getItem('edrone-menu-more') === '1'; } catch { return false; } })();
   const th = document.documentElement.dataset.theme || '';
   app.innerHTML = `<header class="phead">${backBtn('#/')}<h1>עוד</h1></header>
     <div class="stack lg">
       <div class="card prof"><span class="avatar lg">${esc(initials(p.full_name))}</span><div class="grow"><b>${esc(p.full_name)}</b><small>${esc([ROLE_HE[p.role], p.phone].filter(Boolean).join(' · '))}</small>
         ${p.is_pilot && p.pilot_license_expiry ? `<small class="${new Date(p.pilot_license_expiry) - Date.now() < 45 * 864e5 ? 'err' : ''}">רישיון מטיס ${esc(p.pilot_license_no || '')} · בתוקף עד ${new Date(p.pilot_license_expiry).toLocaleDateString('he-IL')}</small>` : ''}</div></div>
-      ${groups.map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}><h3 class="sh">${g}</h3><div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
+      ${groups.filter(([, rows]) => rows.length).map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}><h3 class="sh">${g}</h3><div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
+      ${more.length ? `<details class="mmore" id="g-more"${moreOpen ? ' open' : ''}><summary><h3 class="sh grow">ניהול ועוד <small class="muted num">${more.length}</small></h3><span class="chev">${icon('chev', 18)}</span></summary><div class="mgrid">${more.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></details>` : ''}
       ${lean ? `<div class="menu"><div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div></div>` : `<section><h3 class="sh">הגדרות</h3><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
         <span class="seg">${[['', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']].map(([v, l]) => `<button data-th="${v}" aria-pressed="${th === v}">${l}</button>`).join('')}</span></div>
         <button class="lrow" id="qrow"><span class="mic">${icon('sync', 20)}</span><span class="grow"><b>סנכרון</b></span><span class="chev">${icon('chev', 18)}</span></button>
@@ -137,6 +143,7 @@ function renderMenu() {
       <div class="foot" id="ver">E-Drone שטח</div>
     </div>`;
   $$('[data-th]').forEach(c => c.onclick = () => { setTheme(c.dataset.th); renderMenu(); });
+  $('#g-more') && $('#g-more').addEventListener('toggle', e => { try { localStorage.setItem('edrone-menu-more', e.target.open ? '1' : '0'); } catch { /* */ } });
   $('#so').onclick = signOut;
   $('#qrow') && ($('#qrow').onclick = async () => (await import('./lib/core.js')).showQueue());
   installHint(); pushRow(); if (p.role !== 'admin' && !lean) myRepTile();

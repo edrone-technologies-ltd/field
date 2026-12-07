@@ -16,7 +16,7 @@ const errMsg = e => ERR[(e?.message || '').trim()] || (/fetch|network|load faile
 
 export async function renderPurchase(el) {
   let mine = new Set();
-  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">רכש ומלאי</h1><button class="hbtn" id="padd" aria-label="בקשת רכש">${icon('plus', 20)}</button></header>
+  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">מלאי ורכש</h1><button class="hbtn" id="padd" aria-label="בקשת רכש">${icon('plus', 20)}</button></header>
     <div id="pb" class="stack lg"><div class="skel"></div></div>`;
   const [{ data: reqs }, { data: cat }] = await Promise.all([
     sb.from('purchase_requests').select('id,title,requested_by,project_id,needed_by,notes,status,monday_item_id,monday_stage,decided_at,decision_note,need_at,created_at,updated_at, purchase_lines(name,qty,unit), profiles:requested_by(full_name), projects(name)').order('created_at', { ascending: false }).limit(40),
