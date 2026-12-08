@@ -3204,3 +3204,50 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sbd{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;width:100%}.sbd dt{color:var(--muted);font-size:.86rem}.sbd dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
 .sbtel{color:inherit;font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:44px;line-height:44px;margin-block:-12px}
 .mmore summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;min-height:44px}.mmore summary::-webkit-details-marker{display:none}.mmore summary .sh{margin:0}.mmore summary .chev{display:grid;place-items:center;transform:rotate(-90deg);transition:transform .18s var(--ease)}.mmore[open] summary .chev{transform:rotate(90deg)}.mmore .mgrid{margin-block-start:6px}
+/* מכירות v2 (08/12): הלידים שלי, תיעוד שיחה, כרטיס מקוצר, טופס ליד */
+.sx-cnt3 .sx-ct{flex:1 1 0;min-inline-size:0}
+.sx-cnt3 .sx-ct small{white-space:normal;text-align:center;line-height:1.2}
+.sx-cnt3 .sx-ct:not(.bad):not(.blue):not(.warn) b{color:var(--faint)}
+.sx-mr .sx-rt .sx-tag{margin-inline-end:2px}
+.sx-shut{margin-block-start:14px}
+.sx-alt{display:block;inline-size:100%;min-block-size:44px;margin-block-start:12px;border:0;background:transparent;color:var(--bad);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.sx-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.sx-two .sx-opt{inline-size:100%;min-block-size:48px;white-space:normal;line-height:1.2}
+.sx-opt[aria-disabled="true"]{background:var(--card2);border-color:var(--card2);color:var(--muted);font-weight:600}
+.sx-why2{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:.8rem;color:var(--muted);justify-content:flex-end}
+.sx-why2 svg{flex:none}
+.sx-more2{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.sx-more2 .sx-opt{min-height:40px;font-size:.84rem}
+.sx-z .sx-ln:first-of-type{border-top:0}
+.sx-z .fmeta{margin-inline-start:auto}
+.sx-tel{display:inline-block;margin-top:2px;font-size:.86rem;color:var(--blue);text-decoration:none;min-height:24px}
+.sx-evn{display:block;margin-top:2px;color:var(--muted);font-size:.78rem}
+.sx-ev b{font-weight:700}
+.sx-v2 .sx-meta .sx-tag{font-size:.72rem}
+/* מכירות v2 · חלק ב: ליד לקריאה בלבד (193) ושיחה פנימית בכרטיס (195) */
+.sx-roln{display:flex;align-items:center;gap:8px;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--card2);color:var(--muted);font-weight:600;font-size:.9rem}
+.sx-roln svg{flex:none}
+.sx-chat .sx-more{margin-block:2px 4px;min-block-size:40px}
+.sx-cm .sx-d{line-height:1.35}
+.sx-cmb{display:block;margin-top:2px;color:var(--ink);font-size:.92rem;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
+.sx-cm.pend{opacity:.75}
+.sx-cm.tagged .sx-cmb{background:color-mix(in srgb,var(--blue) 10%,transparent);border-radius:8px;padding:2px 6px;margin-inline-start:-6px}
+.sx-at{color:var(--blue);font-weight:700}
+.sx-chc{position:relative;display:flex;gap:8px;align-items:flex-end;padding:8px 0 10px;border-top:1px solid var(--line)}
+.sx-chc .sx-ta{min-height:44px;max-height:160px;resize:none;flex:1;min-width:0}
+.sx-chc .mpop{inset-inline:0;bottom:100%}
+.sx-send{background:var(--lime);border-color:transparent;color:var(--lime-ink)}
+.sx-send:disabled{opacity:.5}
+.sx-ro2{justify-content:flex-start;margin:4px 0 10px}
+.svneed{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.84rem;color:var(--warn);font-weight:600}
+.svneed[hidden]{display:none}
+.sbchat .sbopp{font-size:.74rem;color:var(--faint);margin-top:6px}
+
+.lf-g{display:flex;flex-direction:column;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.lf-g:first-of-type{border-top:0}
+.lf-k{display:flex;align-items:center;gap:8px;font:800 .8rem var(--f-display);color:var(--muted);letter-spacing:.04em}
+.lf-pick{margin-inline-start:auto;min-height:36px}
+.lf-lead{display:flex;flex-direction:column;gap:10px}
+.lf-lead[hidden]{display:none}
+.lf-help{font-size:.78rem;color:var(--muted);margin-top:-4px}
+#lfs{margin-top:4px}

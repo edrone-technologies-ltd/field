@@ -386,7 +386,7 @@ async function routeInner() {
     case 'myreports': return (await import('./modules/appreports.js')).renderMyReports(app, h[1]);   // הדיווחים שלי (#/myreports/<id> = לפתוח דיווח)
     case 'weather': return (await import('./modules/weather.js')).renderWeather(app, h[1] || '');
     case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
-      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today');
+      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'mine');
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);

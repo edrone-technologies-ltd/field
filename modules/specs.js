@@ -160,6 +160,8 @@ async function busyOn(d) {
   (w || []).forEach(x => [x.crew_lead_id, ...(x.work_day_crew || []).map(c => c.user_id)].forEach(u => u && !m.has(u) && m.set(u, 'ביום שטח')));
   return m;
 }
+// db/194: "סיור אפיון: חובה לבחור סוקר" (hint visit_by_required) → הנוסח של המסך, לא ההודעה הגולמית
+const visitByErr = e => !!e && (e.hint === 'visit_by_required' || /חובה לבחור סוקר|visit_by_required/.test(String(e.message || '')));
 async function visitSheet(s, href, after) {
   const T = await surveyors(), me = state.profile?.id;
   // שם פרטי; כששניים חולקים אותו שם פרטי — גם האות הראשונה של שם המשפחה ("נועה כ׳")
@@ -189,28 +191,31 @@ async function visitSheet(s, href, after) {
     sheet(`<h3>קביעת תאריך אפיון</h3><div class="small muted">${esc(s.name)}</div>
       <div class="row"><label class="field grow">תאריך<input type="date" id="svd" min="${t0}" value="${esc(s.visit_date && s.visit_date >= t0 ? s.visit_date : '')}"></label>
         <label class="field grow">שעה<input type="time" id="svt" step="900" value="${esc(HM(s.visit_time))}"></label></div>
-      ${T.length ? `<div class="field"><span>מי מאפיין <span class="muted">· אפשר כמה · לא חובה</span></span><div class="chips" id="svw" role="group">${T.map(u => `<button type="button" class="chip" data-u="${esc(u.id)}" aria-pressed="${picks.includes(u.id)}"><span>${esc(label(u))}</span><small class="why"></small></button>`).join('')}</div></div>` : ''}
+      ${T.length ? `<div class="field"><span>מי יוצא לסיור <span class="muted">· אפשר כמה</span></span><div class="chips" id="svw" role="group">${T.map(u => `<button type="button" class="chip" data-u="${esc(u.id)}" aria-pressed="${picks.includes(u.id)}"><span>${esc(label(u))}</span><small class="why"></small></button>`).join('')}</div></div>` : ''}
+      <small class="svneed" id="svneed" hidden>${icon('alert', 13)}<span>בחר מי יוצא לסיור</span></small>
       <div class="row-btns">${s.visit_date ? '<button class="btn ghost" type="button" id="svrm">הסרת התאריך</button>' : '<button class="btn ghost" data-close>ביטול</button>'}<button class="btn primary" type="button" id="svok">שמירה</button></div>`, (sh, close) => {
+      // תאריך בלי סוקר = לא נשמר (השרת דוחה מ-194). הכפתור מושבת וההסבר גלוי
+      const gate = () => { const need = !!$('#svd', sh).value && !picks.length; $('#svok', sh).disabled = need; $('#svneed', sh).hidden = !need; };
       const hint = async () => { const d = $('#svd', sh).value; $$('.why', sh).forEach(x => x.textContent = ''); if (!d) return;
         const m = await busyOn(d).catch(() => new Map()); if ($('#svd', sh)?.value !== d) return;
         $$('[data-u]', sh).forEach(c => { const w = m.get(c.dataset.u); $('.why', c).textContent = w ? ' · ' + w : ''; }); };
-      $('#svd', sh).onchange = hint; hint();
+      $('#svd', sh).onchange = () => { hint(); gate(); }; $('#svd', sh).oninput = gate; hint(); gate();
       $$('[data-u]', sh).forEach(c => c.onclick = () => { const u = c.dataset.u;
         if (picks.includes(u)) picks = picks.filter(x => x !== u); else if (picks.length >= 4) return toast('עד 4 מאפיינים לסיור'); else picks.push(u);
-        c.setAttribute('aria-pressed', picks.includes(u)); });
+        c.setAttribute('aria-pressed', picks.includes(u)); gate(); });
       const save = async (d, btn) => {
         if (!navigator.onLine) return toast('קביעת תאריך דורשת קליטה');
         if (btn.disabled) return; btn.disabled = true;
         const t = d ? $('#svt', sh).value || null : null, us = d ? [...picks] : [];
         // לפני מיגרציה 165 — הגרסה עם מאפיין אחד
         const { error } = await sb.rpc('set_spec_visit', hasVW ? { s: s.id, d, t, us } : { s: s.id, d, t, u: us[0] || null });
-        if (error) { btn.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב'), 4000); }
+        if (error) { btn.disabled = false; if (visitByErr(error)) { gate(); return toast('בחר מי יוצא לסיור', 3000, 'error'); } return toast(errText(error, 'לא נשמר — נסו שוב'), 4000); }
         const before = withOf(), told = us.filter(u => u !== me && !before.includes(u));   // השרת מודיע רק למי שנוסף
         if (d) await sb.rpc('ensure_spec', { site: s.id }).then(() => {}, () => {});   // סיור ← טופס מוכן (לפני 183 אין פונקציה — מתעלמים)
         Object.assign(s, { visit_date: d, visit_time: t, visit_with: hasVW ? us : us.slice(0, 1), visit_by: us[0] || null }); close(); after?.();
         toast(!d ? 'התאריך הוסר' : told.length ? `נקבע · ${names(told)} ${told.length > 1 ? 'קיבלו' : 'קיבל'} הודעה` : 'נקבע · מופיע בלוח השיבוץ', 2400, 'success');
       };
-      $('#svok', sh).onclick = e => { const d = $('#svd', sh).value; if (!d) return toast('בחרו תאריך');
+      $('#svok', sh).onclick = e => { const d = $('#svd', sh).value; if (!d) return toast('בחרו תאריך'); if (!picks.length) return gate();
         if (new Date(d + 'T12:00').getDay() === 6) return toast('לא עובדים בשבת'); save(d, e.currentTarget); };
       const rm = $('#svrm', sh); if (rm) rm.onclick = () => save(null, rm);   // הפיך — קובעים שוב באותו מקום
     }, { back: choose });
@@ -465,9 +470,14 @@ export async function renderSite(el, slug, tab = 'b') {
 const noteLine = (t, k) => (String(t || '').match(new RegExp('^' + k + ':\\s*(.+)$', 'm')) || [])[1]?.trim() || '';
 async function siteBrief(box, s) {
   if (!box) return;
-  const [cl, B] = await Promise.all([
+  // db/195 site_chat: הערות לאפיון (kind=brief) + השיחה הפנימית של הליד/ים (kind=msg), רק מה שמותר לי. שרת בלי 195 → site_briefs כמו קודם
+  const briefs = () => sb.from('site_briefs').select('id,site_id,opp_id,body,by,by_name,at').eq('site_id', s.id).order('at', { ascending: false }).then(r => r.error ? [] : r.data || [], () => []);
+  const [cl, SC] = await Promise.all([
     s.client_id ? sb.from('clients').select('name').eq('id', s.client_id).maybeSingle().then(r => r.data?.name || '', () => '') : '',
-    navigator.onLine ? sb.from('site_briefs').select('id,site_id,opp_id,body,by,by_name,at').eq('site_id', s.id).order('at', { ascending: false }).then(r => r.error ? [] : r.data || [], () => []) : []]);
+    !navigator.onLine ? null : sb.rpc('site_chat', { p_site: s.id }).then(r => r.error ? null : r.data || [], () => null)]);
+  const B = SC ? SC.filter(x => x.kind === 'brief').map(x => ({ id: x.id, opp_id: x.opp_id, body: x.body, by: x.author_id, by_name: x.author_name, at: x.created_at })).reverse()
+    : navigator.onLine ? await briefs() : [];
+  const C = (SC || []).filter(x => x.kind === 'msg');
   if (!box.isConnected) return;
   const ln = s.lead_notes || '', kc = noteLine(ln, 'איש קשר').split(' · ');
   const phone = s.contact_phone || kc.find(x => /\d{6}/.test(x)) || '', raw = String(phone).replace(/\D/g, '');
@@ -476,13 +486,16 @@ async function siteBrief(box, s) {
     ['כתובת', s.address || noteLine(ln, 'כתובת')], ['שירות', s.service || noteLine(ln, 'שירות')], ['היקף', noMoney(s.scope_text || noteLine(ln, 'היקף'))],
     ['שטח משוער', noteLine(ln, 'שטח משוער')]].filter(x => x[1]);
   // נתונים יבשים לבד: רק באתר ליד (שלפני סיור). באתר רגיל החלון מופיע רק כשיש הערות
-  if (!B.length && !(s.kind === 'lead' && D.length)) { box.innerHTML = ''; return; }
+  if (!B.length && !C.length && !(s.kind === 'lead' && D.length)) { box.innerHTML = ''; return; }
   const when = x => x.at ? dm(isoDay(new Date(x.at))) : '';
   const note = x => `<div class="lrow kv"><span class="grow"><small>${esc([x.by_name, when(x)].filter(Boolean).join(' · '))}</small><div class="pre">${esc(noMoney(x.body) || '')}</div></span></div>`;
   box.innerHTML = `<section class="sbrief"><h3 class="sh">הערות לאפיון${isPartner() ? `<button type="button" class="chip sm" id="sbadd">+ הערה</button>` : ''}</h3><div class="menu">
     ${D.length ? `<div class="lrow"><dl class="sbd">${D.map(([k, v, h]) => `<dt>${k}</dt><dd>${h ? v : esc(v)}</dd>`).join('')}</dl></div>` : ''}
     ${B.length ? note(B[0]) : ''}</div>
-    ${B.length > 1 ? `<details class="fold"><summary><span class="sh">גרסאות קודמות (${B.length - 1})</span></summary><div class="menu">${B.slice(1).map(note).join('')}</div></details>` : ''}</section>`;
+    ${B.length > 1 ? `<details class="fold"><summary><span class="sh">גרסאות קודמות (${B.length - 1})</span></summary><div class="menu">${B.slice(1).map(note).join('')}</div></details>` : ''}
+    ${C.length ? `<details class="fold sbchat"><summary><span class="sh">שיחה מהמכירות (${C.length})</span></summary><div class="menu">${C.map((x, i) => {
+      const many = new Set(C.map(y => y.opp_id)).size > 1, head = many && (i === 0 || C[i - 1].opp_id !== x.opp_id) ? `<div class="sbopp">${esc(String(x.opp_title || '').split(':')[0])}</div>` : '';
+      return `${head}<div class="lrow kv"><span class="grow"><small>${esc([x.author_name, x.created_at ? dm(isoDay(new Date(x.created_at))) : ''].filter(Boolean).join(' · '))}${x.created_at ? ` · <bdi dir="ltr" class="mono">${esc(new Date(x.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }))}</bdi>` : ''}</small><div class="pre" dir="auto">${esc(noMoney(x.body) || '')}</div></span></div>`; }).join('')}</div></details>` : ''}</section>`;
   $('#sbadd', box) && ($('#sbadd', box).onclick = async () => {
     const v = await ask('הערות לאפיון', { multiline: true, value: B[0]?.body || '', ok: 'שמירה' }); if (!v || !v.trim()) return;
     const { data, error } = await sb.rpc('site_brief_add', { p_site: s.id, p_body: v.trim() });
