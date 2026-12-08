@@ -43,10 +43,25 @@ export async function load() {
     M ? q(sb.from('sites').select('id,slug,kind,monday_lead_id,merged_into,buildings(id,specs(status))').or('kind.eq.lead,merged_into.is.null')) : [],
   ]);
   if (visits && vsites) visits.forEach(v => v.href = visitHref(v, vsites));
-  const data = { projects, reports, visits, drones, team, wdays, sync, pushErr, inbox, shiftReq };
+  const asks = M ? await surveyAsks().catch(() => null) : [];
+  const data = { projects, reports, visits, drones, team, wdays, sync, pushErr, inbox, shiftReq, asks };
   if (projects) await cache.set('home2', data); else Object.assign(data, (await cache.get('home2')) || {});
   await overlayDays(data.wdays, !projects || state.storedN > n0).catch(() => {});
   return data;
+}
+// 203: בקשות לסיור אפיון מהמכירות (opp_act request_survey → משימה "לתאם סיור אפיון", auto_key survey:<ליד>, db/194) שעוד פתוחות,
+// עם השדות שהמוכר מילא ("מתי נוח ללקוח", "תנאי גישה" — נשמרים כהערות לאפיון של האתר, site_briefs). מנהל תפעול קובע מועד וסוקר
+const SV_LBL = [['מתי נוח ללקוח', 'נוח ללקוח'], ['תנאי גישה', 'גישה']];
+async function surveyAsks() {
+  const { data: T, error } = await sb.from('tasks').select('id,site_id,due,sites(slug,name)').like('auto_key', 'survey:%').not('status', 'in', '(done,dropped)').limit(50);
+  if (error) return null;
+  const ids = [...new Set((T || []).map(t => t.site_id).filter(Boolean))];
+  const { data: B } = ids.length ? await sb.from('site_briefs').select('site_id,body,at').in('site_id', ids).order('at', { ascending: false }) : { data: [] };
+  return (T || []).filter(t => t.sites?.slug).map(t => {
+    const lines = (B || []).filter(b => b.site_id === t.site_id).flatMap(b => String(b.body || '').split('\n'));
+    const info = SV_LBL.map(([k, l]) => { const x = lines.find(y => y.startsWith(k + ':')); return x ? `${l}: ${x.slice(k.length + 1).trim()}` : ''; }).filter(Boolean).join(' · ');
+    return { name: t.sites.name || 'אתר', href: '#/site/' + t.sites.slug, info, due: t.due };
+  });
 }
 // מה שנעשה בטלפון ועוד לא הגיע לשרת (או שהשרת לא נקרא — בלי קליטה) מוחל על הימים: יציאה/הגעה/סגירה, אישור הגעה,
 // "לא אגיע". כך הבית לא מציע "פתיחת היום" ליום שכבר עבדו בו. מקור: התור (לפי הסדר) + היום השמור בטלפון (today.js)
@@ -128,6 +143,10 @@ export function alerts(d) {
   const nd = (d.visits || []).filter(v => !v.visit_date), lead = vHref;
   if (nd.length) out.push({ tone: '', ic: 'calendar', title: nd.length > 1 ? `${nd.length} סיורי אפיון בלי תאריך` : `סיור אפיון בלי תאריך · ${nd[0].lead_name}`, sub: nd.length > 1 ? nd.map(v => v.lead_name).join(' · ') : nd[0].owner || '',
     ...(nd.length > 1 ? { list: nd.map(v => ({ href: lead(v), t: v.lead_name, s: v.owner || '' })) } : { href: lead(nd[0]) }) });
+  const sva = d.asks || [];
+  if (sva.length) out.push({ tone: 'warn', ic: 'calendar', title: sva.length > 1 ? `${sva.length} בקשות לסיור אפיון` : `בקשה לסיור אפיון · ${sva[0].name}`,
+    sub: sva.length > 1 ? sva.map(a => a.name).join(' · ') : sva[0].info || 'לקבוע מועד וסוקר',
+    ...(sva.length > 1 ? { list: sva.map(a => ({ href: a.href, t: a.name, s: a.info })) } : { href: sva[0].href }) });
   const rank = { bad: 0, warn: 1, '': 2 };
   return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
 }

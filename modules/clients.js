@@ -1,52 +1,164 @@
-// תיק לקוח: לקוח (ישות משלמת, מסונכרן מתיק הלקוחות במאנדי) ← אתרים ← פרויקטים. היסטוריית עבודות לכל אתר, אנשי קשר, וקבוצת האם.
-import { sb, can, isManager, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, isoDay } from '../lib/core.js';
+// תיק לקוח (db/202, 202b): ארבע רמות — קבוצה (clients.kind=group) ← חברה / ישות משפטית (company, המזמין) ← אתר (sites.client_id)
+// ← מקבל שירות באתר (sites.end_client_id → kind=end_client). כרטיס קבוצה מרכז הכל: חברות, אתרים, לידים / הצעות, עבודות, ואנשי קשר מכל הרמות
+// עם תג רמה. אנשי קשר של הקבוצה (כספים, תיאום) מוצגים גם בכל חברה שתחתיה. פרטי הארגון נערכים כאן (שותפים, client_save).
+// תפעול: בלי כסף ובלי אנשי קשר מסחריים (RLS). לקוח שאוחד לאתר (archived_at) לא ברשימה; הכרטיס שלו מפנה לאתר.
+import { sb, isManager, isPartner, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, isoDay, sheet, toast } from '../lib/core.js';
 import { hideMoneyText } from '../lib/core.js';
+import { errText } from '../lib/audit.js';
 // כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים
 const noMoney = t => hideMoneyText(t) || null;   // core.js — אותו כלל בכל האפליקציה
-const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,buildings(id,specs(status))';
+const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,client_id,end_client_id,buildings(id,specs(status))';
 const intl = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? d : d.replace(/^0/, '972'); };
 const local = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? '0' + d.slice(3) : d; };
+// sector_values() בשרת (198) — אותה רשימה
+export const SECTORS = ['מסחר וקניונים', 'משרדים', 'תעשייה', 'לוגיסטיקה', 'מוסדות ציבור', 'בריאות', 'מגורים', 'מלונאות ותיירות', 'תשתיות ואנרגיה', 'ביטחון', 'אחר'];
+const KINDS = [['group', 'קבוצה'], ['company', 'חברה'], ['end_client', 'מקבל שירות']];
+const kindName = k => (KINDS.find(x => x[0] === (k || 'company')) || [])[1];
 
 const ARCH = 'group_mm5052gw';
 const range = p => { const f = p.actual_from || p.planned_from, t = p.actual_to || p.planned_to; return f ? (t && t !== f ? `${dm(f)}–${dm(t)}` : dm(f)) : ''; };
 const yr = p => (p.actual_from || p.planned_from || '').slice(0, 4);
-const tel = p => String(p || '').replace(/\D/g, '');
 const works = n => n === 1 ? 'עבודה אחת' : `${n} עבודות`;
+const webHref = w => /^https?:\/\//i.test(w) ? w : 'https://' + w;
+const n1 = (n, one, many) => n === 1 ? one : `${n} ${many}`;
+
+// עץ: קבוצה ← חברות (רשימה שטוחה, ≈150 שורות)
+export function tree(all) {
+  const by = new Map(all.map(c => [c.id, c])), kids = new Map();
+  all.forEach(c => { if (c.parent_id && by.has(c.parent_id)) { if (!kids.has(c.parent_id)) kids.set(c.parent_id, []); kids.get(c.parent_id).push(c); } });
+  const down = id => (kids.get(id) || []).flatMap(k => [k.id, ...down(k.id)]);
+  const up = id => { const out = []; let p = by.get(id)?.parent_id; while (p && by.has(p) && out.length < 4) { out.push(by.get(p)); p = by.get(p).parent_id; } return out; };
+  return { by, kids, down, up, root: id => up(id).at(-1) || by.get(id) };
+}
 
 export async function renderClients(el) {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">אין לך גישה למסך הזה</div>'; return; }
   el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1>לקוחות</h1></header><div class="skel tall"></div>`;
-  const { data } = await sb.from('clients').select('id,name,grp,monday_group,projects(id,monday_group,status_label,closed_summary,planned_from,actual_from),sites(id)').neq('monday_group', 'group_mm56d34v').order('name');
-  const C = (data || []).filter(c => (c.projects || []).length || (c.sites || []).length);
-  const groups = new Map(); C.forEach(c => { const k = c.grp || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); });
+  const { data } = await sb.from('clients').select('id,name,grp,kind,parent_id,monday_group,archived_at,projects(id,monday_group,status_label,closed_summary,planned_from,actual_from),sites(id),opportunities!opportunities_client_id_fkey(id)').neq('monday_group', 'group_mm56d34v').is('archived_at', null).order('name');
+  const A = data || [], T = tree(A);
+  const used = c => (c.projects || []).length || (c.sites || []).length || (c.opportunities || []).length || T.kids.has(c.id) || c.kind === 'group';
+  const C = A.filter(c => used(c) || T.up(c.id).length);   // קבוצה: כל החברות שתחתיה, גם בלי עבודות
+  // מקטע = הקבוצה; אחרת grp (קבוצה ממאנדי שעוד לא קושרה); מקבלי שירות בנפרד; אחרת "חברות"
+  const groups = new Map();
+  C.forEach(c => { const r = T.root(c.id), k = c.kind === 'end_client' ? 'end' : r.kind === 'group' ? 'id:' + r.id : c.grp ? 'grp:' + c.grp : '';
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); });
   const today = new Date().toLocaleDateString('en-CA');
   const row = c => { const ps = c.projects || [], ds = ps.map(p => p.actual_from || p.planned_from).filter(Boolean).sort();
-    const next = ds.find(d => d >= today), last = ds.filter(d => d < today).at(-1), live = ps.filter(isOpenProject).length;
-    const meta = [next ? `הבאה ${dm(next)}` : last ? `אחרונה ${dm(last)}` : '', ps.length ? works(ps.length) : ''].filter(Boolean).join(' · ');
-    return `<a class="lrow" href="#/client/${c.id}" data-n="${esc(c.name)}"><span class="grow"><b>${esc(c.name)}</b>${meta ? `<small>${meta}</small>` : ''}</span>${live ? `<span class="pill ok">${live === 1 ? 'פעיל' : live + ' פעילות'}</span>` : ''}<span class="chev">${icon('chev', 18)}</span></a>`; };
-  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">לקוחות</h1><span class="count">${C.length}</span></header>
-    <div class="stack lg"><input type="search" class="search" id="cq" placeholder="חיפוש לקוח">
-      ${[...groups.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1)).map(([g, cs]) => `<section class="stack cgrp">${g ? `<h3 class="sh">קבוצת ${esc(g)}</h3>` : (groups.size > 1 ? '<h3 class="sh">לקוחות</h3>' : '')}<div class="list">${cs.map(row).join('')}</div></section>`).join('')
+    const next = ds.find(d => d >= today), last = ds.filter(d => d < today).at(-1), live = ps.filter(isOpenProject).length, nk = T.down(c.id).length;
+    const meta = [c.kind === 'group' ? 'קבוצה' : '', nk ? n1(nk, 'חברה אחת', 'חברות') : '', (c.sites || []).length ? n1(c.sites.length, 'אתר אחד', 'אתרים') : '', next ? `הבאה ${dm(next)}` : last ? `אחרונה ${dm(last)}` : '', ps.length ? works(ps.length) : '', (c.opportunities || []).length ? n1(c.opportunities.length, 'ליד אחד', 'לידים') : ''].filter(Boolean).join(' · ');
+    return `<a class="lrow${T.up(c.id).length ? ' cl-sub' : ''}" href="#/client/${c.id}" data-n="${esc(c.name)}"><span class="grow"><b>${esc(c.name)}</b>${meta ? `<small>${meta}</small>` : ''}</span>${live ? `<span class="pill ok">${live === 1 ? 'פעיל' : live + ' פעילות'}</span>` : ''}<span class="chev">${icon('chev', 18)}</span></a>`; };
+  const label = k => k.startsWith('id:') ? T.by.get(k.slice(3))?.name || '' : k === 'end' ? 'מקבלי שירות באתרים' : k ? 'קבוצת ' + k.slice(4) : 'חברות';
+  const head = k => k.startsWith('id:') ? `<h3 class="sh"><a href="#/client/${k.slice(3)}">${esc(label(k))}</a></h3>` : k || groups.size > 1 ? `<h3 class="sh">${esc(label(k))}</h3>` : '';
+  const order = k => (k.startsWith('id:') ? 0 : k.startsWith('grp:') ? 1 : k === 'end' ? 3 : 2);
+  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">לקוחות</h1><span class="count">${C.length}</span>${isPartner() ? `<button class="chip sm" id="cnew" type="button">${icon('plus', 14)} ארגון</button>` : ''}</header>
+    <div class="stack lg"><input type="search" class="search" id="cq" placeholder="חיפוש קבוצה, חברה או לקוח">
+      ${[...groups.entries()].sort((a, b) => order(a[0]) - order(b[0]) || label(a[0]).localeCompare(label(b[0]), 'he')).map(([k, cs]) => `<section class="stack cgrp" data-g="${esc(label(k))}">${head(k)}<div class="list">${cs.sort((x, y) => T.up(x.id).length - T.up(y.id).length || x.name.localeCompare(y.name, 'he')).map(row).join('')}</div></section>`).join('')
         || '<div class="empty-line">אין לקוחות</div>'}</div>`;
-  $('#cq').oninput = e => { const q = e.target.value.trim(); $$('[data-n]', el).forEach(a => a.hidden = q && !a.dataset.n.includes(q)); $$('.cgrp', el).forEach(g => g.hidden = !$$('[data-n]:not([hidden])', g).length); };
+  $('#cq').oninput = e => { const q = e.target.value.trim();
+    $$('.cgrp', el).forEach(g => { const gm = q && g.dataset.g.includes(q); $$('[data-n]', g).forEach(a => a.hidden = q && !gm && !a.dataset.n.includes(q)); g.hidden = !$$('[data-n]:not([hidden])', g).length; }); };
+  $('#cnew') && ($('#cnew').onclick = () => clientSheet({}, A, id => { location.hash = '#/client/' + id; }));
+}
+
+// עריכת פרטי ארגון (שותפים). c = {} → חדש. parent0 = קבוצה מוצעת. השרת אוכף: רק קבוצה היא אם, קבוצה לא תחת קבוצה
+export function clientSheet(c, all, onSaved, parent0 = null, kind0 = null) {
+  let kind = c.kind || kind0 || 'company';
+  const groupsOf = () => all.filter(x => (x.kind === 'group') && x.id !== c.id).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const par = c.id ? c.parent_id : parent0;
+  sheet(`<h3>${c.id ? 'פרטי הארגון' : 'ארגון חדש'}</h3>
+    <label class="field">שם<input id="kn" value="${esc(c.name || '')}" autocomplete="off"></label>
+    <div class="field"><span>סוג</span><div class="chips" id="kk">${KINDS.map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</div>
+      <small class="muted" id="kkh"></small></div>
+    <label class="field" id="kpw">קבוצה<select id="kp"><option value="">בלי קבוצה</option>${groupsOf().map(x => `<option value="${x.id}"${x.id === par ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <div class="row"><label class="field grow">ח״פ<input id="kh" inputmode="numeric" dir="ltr" value="${esc(c.hp || '')}"></label>
+      <label class="field grow">סקטור<select id="ks"><option value="">לא מסווג</option>${SECTORS.map(x => `<option${x === c.sector ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div>
+    <label class="field">אתר אינטרנט<input id="kw" type="url" inputmode="url" dir="ltr" value="${esc(c.website || '')}" placeholder="example.co.il"></label>
+    <label class="field">הערות<textarea id="kt" rows="3">${esc(c.notes || '')}</textarea></label>
+    <div id="kdup"></div>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="kok">שמירה</button></div>`, (s, close) => {
+    const HELP = { group: 'מעל כמה חברות (למשל קבוצת עזריאלי). אנשי כספים ותיאום שלה מוצגים בכל חברה ואתר תחתיה', company: 'הישות שמוציאה הזמנת עבודה ומקבלת חשבונית', end_client: 'מי שמקבל את השירות באתר כשהוא לא המזמין (למשל בסיס)' };
+    const paint = () => { $$('#kk [data-k]', s).forEach(b => b.setAttribute('aria-pressed', b.dataset.k === kind)); $('#kkh', s).textContent = HELP[kind]; $('#kpw', s).hidden = kind === 'group'; };
+    $$('#kk [data-k]', s).forEach(b => b.onclick = () => { kind = b.dataset.k; paint(); }); paint();
+    const save = async force => {
+      const b = $('#kok', s); if (b.disabled) return;
+      if (!navigator.onLine) return toast('דורש קליטה', 2400, 'error');
+      const p = { name: $('#kn', s).value.trim(), kind, parent_id: kind === 'group' ? null : $('#kp', s).value || null, hp: $('#kh', s).value.trim(), sector: $('#ks', s).value, website: $('#kw', s).value.trim(), notes: $('#kt', s).value.trim() };
+      if (!p.name) return toast('חסר שם');
+      if (c.id) p.id = c.id; if (force) p.force = true;
+      b.disabled = true; const { data, error } = await sb.rpc('client_save', { p }); b.disabled = false;
+      if (error) return toast(errText(error, 'לא נשמר'), 2600, 'error');
+      if (data?.dup) { $('#kdup', s).innerHTML = `<div class="ct-dup"><b>כבר קיים: ${esc(data.dup.name)}</b><div class="row-btns"><a class="btn sm" href="#/client/${data.dup.id}" id="kgo">לפתוח אותו</a><button class="btn ghost sm" id="kf">לשמור בכל זאת</button></div></div>`;
+        $('#kgo', s).onclick = close; $('#kf', s).onclick = () => save(true); return; }
+      if (data?.ok === false) return toast((data.missing || []).map(m => m.label).join(', ') || 'לא נשמר', 2600, 'error');
+      close(); toast('נשמר', 1200, 'success'); onSaved && onSaved(data.id);
+    };
+    $('#kok', s).onclick = () => save(false);
+  });
+}
+
+// חברה תחת הקבוצה: קיימת (בלי קבוצה) עוברת לכאן, שם חדש = חברה חדשה. השרת אוכף
+function addChildSheet(c, all, onSaved) {
+  const opts = all.filter(x => x.id !== c.id && x.kind !== 'group' && !x.parent_id).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  sheet(`<h3>חברה ב${esc(c.name)}</h3><label class="field">שם החברה<input id="an" list="anl" autocomplete="off"><datalist id="anl">${opts.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist></label>
+    <small class="muted">חברה קיימת עוברת לקבוצה. שם חדש: נפתחת חברה (ח״פ אפשר אחר כך)</small>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="aok">שמירה</button></div>`, (s, close) => {
+    $('#aok', s).onclick = async () => { const n = $('#an', s).value.trim(); if (!n) return;
+      const ex = opts.find(x => x.name.trim() === n);
+      const { data, error } = await sb.rpc('client_save', { p: ex ? { id: ex.id, parent_id: c.id } : { name: n, kind: 'company', parent_id: c.id } });
+      if (error) return toast(errText(error, 'לא נשמר'), 2600, 'error');
+      if (data?.dup) return toast(`כבר קיים: ${data.dup.name} — בחרו אותו מהרשימה`, 2800, 'error');
+      if (data?.ok === false) return toast((data.missing || []).map(m => m.label).join(', ') || 'לא נשמר', 2600, 'error');
+      close(); toast('נשמר', 1200, 'success'); onSaved(); };
+  });
+}
+
+// אתר: הבעלים / המפעיל (sites.client_id), מקבל השירות (end_client_id) ואנשי הקשר של שניהם. שותפים משנים את מקבל השירות
+async function siteSheet(s, names, onChange) {
+  const CT = await import('../lib/contacts.js');
+  const end = s.end_client_id ? { id: s.end_client_id, name: names[s.end_client_id] || '' } : null;
+  sheet(`<h3>${esc(s.name)}</h3>
+    <div class="cl-facts">${s.client_id ? `<span>בעלים / מפעיל: <a href="#/client/${s.client_id}">${esc(names[s.client_id] || '')}</a></span>` : ''}${s.address ? `<span>${esc(s.address)}</span>` : ''}</div>
+    <div class="sx-ln cl-end"><span class="grow">${end ? `<a href="#/client/${end.id}"><b>${esc(end.name)}</b></a><small>מקבל השירות באתר</small>` : '<span class="muted">מקבל שירות: המזמין עצמו</span>'}</span>
+      ${isPartner() ? `<button class="chip sm" id="sen" type="button">${end ? 'החלפה' : 'הוספה'}</button>` : ''}</div>
+    <div id="sef" hidden><label class="field">מקבל השירות<input id="sei" placeholder="למשל: בסיס, רשות, דייר" autocomplete="off"></label></div>
+    <div id="sct"></div>
+    <div class="row-btns">${s.slug ? `<a class="btn ghost" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}<button class="btn ghost" data-close>סגירה</button></div>`, (sh, close) => {
+    const tags = { ['s:' + s.id]: 'אתר', ...(end ? { [end.id]: 'מקבל שירות' } : {}) };
+    CT.renderContacts($('#sct', sh), { siteId: s.id, clientIds: end ? [end.id] : null, siteIds: [s.id], names: { ...names, ['s:' + s.id]: s.name }, org: end?.name || names[s.client_id] || '', tags, title: 'אנשי קשר באתר' });
+    $('#sen', sh) && ($('#sen', sh).onclick = () => { $('#sef', sh).hidden = false; const inp = $('#sei', sh); inp.focus();
+      CT.orgField(inp, { kinds: ['end_client', 'company'], add: 'end_client', onPick: async x => { if (!x?.client) return;
+        const { error } = await sb.rpc('site_org_save', { p_site: s.id, p: { end_client_id: x.client.id } });
+        if (error) return toast(errText(error, 'לא נשמר'), 2600, 'error'); close(); toast('נשמר', 1200, 'success'); onChange && onChange(); } }); });
+  });
 }
 
 export async function renderClient(el, id) {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">אין לך גישה למסך הזה</div>'; return; }
   el.innerHTML = `<header class="phead">${backBtn('#/clients')}<h1>תיק לקוח</h1></header><div class="skel tall"></div>`;
-  const { data: c } = await sb.from('clients').select('*').eq('id', id).maybeSingle();
+  const [{ data: c }, { data: all }] = await Promise.all([sb.from('clients').select('*').eq('id', id).maybeSingle(), sb.from('clients').select('id,name,parent_id,grp,kind').is('archived_at', null).order('name').limit(3000)]);
   if (!c) { el.innerHTML = `<header class="phead">${backBtn('#/clients')}<h1>תיק לקוח</h1></header><div class="empty-line">הלקוח לא נמצא</div>`; return; }
+  // לקוח שאוחד לאתר: לא נמחק — הפניה לאתר ולחברה שלו
+  if (c.archived_at) {
+    const { data: ms } = c.merged_site_id ? await sb.from('sites').select('id,slug,name,client_id').eq('id', c.merged_site_id).maybeSingle() : { data: null };
+    el.innerHTML = `<header class="phead">${backBtn('#/clients')}<h1 class="grow">${esc(c.name)}</h1></header><div class="card stack tight"><b>${esc(c.archived_reason || 'בארכיון')}</b>
+      ${ms ? `<div class="row-btns">${ms.client_id ? `<a class="btn" href="#/client/${ms.client_id}">לחברה של האתר</a>` : ''}${ms.slug ? `<a class="btn ghost" href="#/site/${esc(ms.slug)}">לאתר</a>` : ''}</div>` : ''}</div>`;
+    return;
+  }
+  const A = all || [], T = tree(A), ids = [id, ...T.down(id)], kids = T.kids.get(id) || [], ups = T.up(id);
+  const names = Object.fromEntries(A.map(x => [x.id, x.name])); names[id] = c.name;
+  const isGroup = c.kind === 'group';
   const [{ data: ps }, { data: sites }, { data: sib }] = await Promise.all([
-    sb.from('projects').select('id,name,site_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(status)').eq('client_id', id),
-    sb.from('sites').select(SITE_SEL).eq('client_id', id).eq('is_active', true).is('merged_into', null),
-    c.grp ? sb.from('clients').select('id,name').eq('grp', c.grp).neq('id', id).order('name') : Promise.resolve({ data: [] })]);
+    sb.from('projects').select('id,name,site_id,client_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(status)').in('client_id', ids),
+    sb.from('sites').select(SITE_SEL).or(`client_id.in.(${ids.join(',')}),end_client_id.eq.${id}`).eq('is_active', true).is('merged_into', null),
+    c.grp && !c.parent_id && !kids.length ? sb.from('clients').select('id,name').eq('grp', c.grp).neq('id', id).is('archived_at', null).order('name') : Promise.resolve({ data: [] })]);
   const P = (ps || []).sort((a, b) => ((b.actual_from || b.planned_from || '') > (a.actual_from || a.planned_from || '') ? 1 : -1));
-  // אתרים: מהלקוח עצמו + אתרים של הפרויקטים שלו; פרויקט בלי אתר — תחת "בלי אתר"
+  // אתרים: של הארגון / החברות שתחתיו / שהוא מקבל בהם שירות + אתרים של הפרויקטים; פרויקט בלי אתר — תחת "בלי אתר"
   const S = new Map((sites || []).map(s => [s.id, { ...s, projects: [] }]));
   const noSite = [];
   for (const p of P) { if (p.site_id && !S.has(p.site_id)) S.set(p.site_id, { id: p.site_id, name: '', projects: [] }); (p.site_id ? S.get(p.site_id).projects : noSite).push(p); }
   const missing = [...S.values()].filter(s => !s.name).map(s => s.id);
   if (missing.length) { const { data: ms } = await sb.from('sites').select(SITE_SEL).in('id', missing); (ms || []).forEach(m => Object.assign(S.get(m.id), m)); }
+  const endIds = [...new Set([...S.values()].map(s => s.end_client_id).filter(x => x && !ids.includes(x)))];
+  if (endIds.some(x => !names[x])) { const { data: en } = await sb.from('clients').select('id,name').in('id', endIds); (en || []).forEach(x => { names[x.id] = x.name; }); }
   // היסטוריה: דוחות ביקור + החתמות של כל העבודות — ציר זמן אחד
   const pids = P.map(p => p.id), pname = new Map(P.map(p => [p.id, p.name]));
   const [{ data: vs }, { data: sg }] = pids.length ? await Promise.all([
@@ -58,32 +170,43 @@ export async function renderClient(el, id) {
     ...P.filter(p => p.actual_from || p.planned_from).map(p => ({ d: p.actual_from || p.planned_from, t: isOpenProject(p) ? 'עבודה מתוכננת' : 'עבודה', s: p.name, href: `#/p/${p.id}` }))]
     .sort((a, b) => (a.d < b.d ? 1 : -1));
   const rates = [...(vs || []), ...(sg || [])].map(x => x.rating).filter(Boolean), avg = rates.length ? rates.reduce((t, x) => t + x, 0) / rates.length : 0;
-  // איש קשר ראשי לפעולה בלחיצה: איש קשר פעיל של הלקוח, אחרת איש הקשר מהאתר
-  const { data: cts } = await sb.from('contacts').select('name,phone,role').eq('client_id', id).eq('active', true).not('phone', 'is', null).limit(1);
-  const main = cts?.[0] || [...S.values()].filter(s => s.contact_phone).map(s => ({ name: s.contact_name, phone: s.contact_phone, role: s.name }))[0];
   const days = p => Math.max(Number(p.field_days_actual || 0), (p.work_days || []).filter(w => w.status === 'done').length);
-  const prow = p => `<a class="lrow" href="#/p/${p.id}"><span class="grow"><b>${esc(p.name)}</b><small>${[range(p), days(p) ? `${days(p)} ימי שטח` : ''].filter(Boolean).join(' · ')}</small></span><span class="pill ${p.monday_group === ARCH ? '' : String(p.status_label || '').startsWith('הסתיים') || p.status_label === 'שולם ✓' ? 'ok' : 'lime'}">${p.monday_group === ARCH ? 'ארכיון' : esc(stLabel(p.status_label))}</span></a>`;
+  const who = cid => ids.length > 1 && cid && cid !== id ? names[cid] : '';
+  const prow = p => `<a class="lrow" href="#/p/${p.id}"><span class="grow"><b>${esc(p.name)}</b><small>${[who(p.client_id), range(p), days(p) ? `${days(p)} ימי שטח` : ''].filter(Boolean).map(esc).join(' · ')}</small></span><span class="pill ${p.monday_group === ARCH ? '' : String(p.status_label || '').startsWith('הסתיים') || p.status_label === 'שולם ✓' ? 'ok' : 'lime'}">${p.monday_group === ARCH ? 'ארכיון' : esc(stLabel(p.status_label))}</span></a>`;
   const active = P.filter(isOpenProject);
   const years = [...new Set(P.map(yr).filter(Boolean))];
-  el.innerHTML = `<header class="phead">${backBtn('#/clients')}<h1 class="grow">${esc(c.name)}</h1></header>
+  const crumbs = ups.length ? `<div class="cl-up">${ups[0].kind === 'group' ? 'בקבוצה' : 'חלק מ'}: ${ups.slice().reverse().map(u => `<a href="#/client/${u.id}">${esc(u.name)}</a>`).join(' ‹ ')}</div>` : '';
+  const facts = [`<span class="pill">${kindName(c.kind)}</span>`, c.hp ? `<span>ח״פ <bdi dir="ltr">${esc(c.hp)}</bdi></span>` : '', c.sector ? `<span>${esc(c.sector)}</span>` : '', c.website ? `<a href="${esc(webHref(c.website))}" target="_blank" rel="noopener"><bdi dir="ltr">${esc(c.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</bdi></a>` : ''].filter(Boolean);
+  const siteRow = s => { const B = s.buildings || [], dn = B.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, touched = B.some(b => ((b.specs?.[0] || b.specs)?.status || 'new') !== 'new');
+    const en = s.end_client_id && s.end_client_id !== id ? names[s.end_client_id] : '', own = s.client_id && s.client_id !== id ? names[s.client_id] : '';
+    return `<section class="stack csite"><div class="sh-row"><button type="button" class="sh cl-sbtn" data-site="${s.id}">${esc(s.name)}</button>${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}">אפיון ${dn}/${B.length}</a>` : ''}</div>
+      ${own || en || s.address ? `<div class="small muted">${[own, en ? 'מקבל שירות: ' + en : '', s.address].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
+      ${s.contact_phone ? `<div class="row csct"><span class="grow small"><b>${esc(s.contact_name || '')}</b> <bdi dir="ltr" class="muted">${esc(local(s.contact_phone))}</bdi></span><a class="chip sm" href="tel:${local(s.contact_phone)}">חיוג</a><a class="chip sm" href="https://wa.me/${intl(s.contact_phone)}" target="_blank" rel="noopener">וואטסאפ</a></div>` : ''}
+      ${s.lat ? navButtons(s.lat, s.lng, s.address || s.name) : ''}
+      ${s.projects.length ? `<div class="list">${s.projects.map(prow).join('')}</div>` : ''}</section>`; };
+  el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : '#/clients')}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button>' : ''}</header>
     <div class="stack lg">
-      ${c.grp || c.hp || noMoney(c.notes) ? `<div class="card stack tight">${c.grp ? `<small class="muted">קבוצת ${esc(c.grp)}</small>` : ''}${c.hp ? `<small>ח.פ <bdi dir="ltr">${esc(c.hp)}</bdi></small>` : ''}
-        ${noMoney(c.notes) ? `<small class="muted clamp3">${esc(noMoney(c.notes))}</small>` : ''}</div>` : ''}
-      ${main ? `<div class="c360 card"><span class="grow"><small class="muted">${esc(main.role || 'איש קשר')}</small><b>${esc(main.name || '')}</b></span>
-        <a class="cact" href="tel:${local(main.phone)}">${icon('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', 20)}<small>חיוג</small></a>
-        <a class="cact wa" href="https://wa.me/${intl(main.phone)}" target="_blank" rel="noopener">${icon('M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z', 20)}<small>וואטסאפ</small></a></div>` : ''}
-      ${(() => { const k = [[P.length, 'עבודות'], [S.size, 'אתרים'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })()}
-      <div id="cctc"></div><div id="copps"></div>
-      ${[...S.values()].map(s => { const B = s.buildings || [], dn = B.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, touched = B.some(b => ((b.specs?.[0] || b.specs)?.status || 'new') !== 'new');
-        return `<section class="stack csite"><div class="sh-row"><h3 class="sh">${esc(s.name)}</h3>${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}">אפיון ${dn}/${B.length}</a>` : s.slug ? `<a class="more" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}</div>
-        ${s.address ? `<div class="small muted">${esc(s.address)}</div>` : ''}
-        ${s.contact_phone ? `<div class="row csct"><span class="grow small"><b>${esc(s.contact_name || '')}</b> <bdi dir="ltr" class="muted">${esc(local(s.contact_phone))}</bdi></span><a class="chip sm" href="tel:${local(s.contact_phone)}">חיוג</a><a class="chip sm" href="https://wa.me/${intl(s.contact_phone)}" target="_blank" rel="noopener">וואטסאפ</a></div>` : ''}
-        ${s.lat ? navButtons(s.lat, s.lng, s.address || s.name) : ''}
-        ${s.projects.length ? `<div class="list">${s.projects.map(prow).join('')}</div>` : '<div class="empty-line">אין עבודות</div>'}</section>`; }).join('')}
+      <div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div>
+        ${noMoney(c.notes) ? `<small class="muted clamp3">${esc(noMoney(c.notes))}</small>` : ''}</div>
+      ${(() => { const k = [[ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })()}
+      ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
+        ${kids.length ? `<div class="list">${kids.map(k => { const ns = (sites || []).filter(s => s.client_id === k.id).length; return `<a class="lrow" href="#/client/${k.id}"><span class="grow"><b>${esc(k.name)}</b><small>${[kindName(k.kind), ns ? n1(ns, 'אתר אחד', 'אתרים') : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>` : '<div class="empty-line">עוד אין חברות</div>'}</section>` : ''}
+      <div id="copps"></div><div id="cctc"></div>
+      ${S.size ? `<h3 class="sh">אתרים</h3>` : ''}
+      ${[...S.values()].map(siteRow).join('')}
       ${noSite.length ? `<section class="stack"><h3 class="sh">עבודות בלי אתר</h3><div class="list">${noSite.map(prow).join('')}</div></section>` : ''}
       ${H.length > 2 || (vs || []).length || (sg || []).length ? `<details class="fold"${H.length <= 6 ? ' open' : ''}><summary><span class="sh">היסטוריה</span><span class="count">${H.length}</span></summary><div class="list ctl">${H.map(h => `<a class="lrow" href="${h.href}"><span class="cdt">${dm(h.d)}${years.length > 1 ? `<small>${h.d.slice(0, 4)}</small>` : ''}</span><span class="grow"><b>${esc(h.t)}</b><small>${esc(h.s || '')}</small></span>${h.r ? `<span class="muted small">${'★'.repeat(h.r)}</span>` : ''}</a>`).join('')}</div></details>` : ''}
-      ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)}</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}
+      ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)} (ממאנדי)</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}
     </div>`;
-  import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: c.id, org: c.name }));
-  import('./sales.js').then(m => m.clientOpps($('#copps'), c.id));   // מכירות — הנהלה בלבד
+  const re = () => renderClient(el, id);
+  $('#cedit') && ($('#cedit').onclick = () => clientSheet(c, A, re));
+  $('#ckid') && ($('#ckid').onclick = () => addChildSheet(c, A, re));
+  $$('[data-site]', el).forEach(b => b.onclick = () => siteSheet(S.get(b.dataset.site), names, re));
+  // אנשי קשר מכל הרמות, עם תג: הקבוצה (גם בכרטיס חברה שתחתיה), החברות, האתרים ומקבלי השירות
+  const siteIds = [...S.keys()], sn = Object.fromEntries([...S.values()].map(s => ['s:' + s.id, s.name]));
+  const grp = ups.find(u => u.kind === 'group');
+  const tags = { ...Object.fromEntries(ids.map(x => [x, x === id ? kindName(c.kind) : kindName(T.by.get(x)?.kind)])), ...(grp ? { [grp.id]: 'קבוצה' } : {}),
+    ...Object.fromEntries(siteIds.map(x => ['s:' + x, 'אתר'])), ...Object.fromEntries(endIds.map(x => [x, 'מקבל שירות'])) };
+  import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: id, clientIds: [...ids, ...(grp ? [grp.id] : []), ...endIds], siteIds, names: { ...names, ...sn }, org: c.name, tags }));
+  import('./sales.js').then(m => m.clientOpps($('#copps'), ids, names, siteIds));   // מכירות — שותפים / נציג (RLS)
 }

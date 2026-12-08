@@ -3277,6 +3277,69 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-r>.sx-opw>.sx-opt{min-block-size:44px;white-space:nowrap}
 .sx-clsb{position:relative;font:inherit;font-size:.74rem;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer}
 .sx-clsb::after{content:"";position:absolute;inset-block:-12px;inset-inline:-4px}
+/* 203: הורדת סרבול — כרטיס: עד 3 כפתורים + "עוד…"; שדה "מה הצעד הבא"; פס 4 מונים (הלידים שלי + הצעות) */
+.sx-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.sx-acts>.sx-opt{flex:1 1 30%;min-inline-size:0;min-block-size:48px;white-space:normal;line-height:1.2;padding-inline:10px}
+.sx-acts>.sx-mo{flex:0 0 auto;font-weight:600;color:var(--muted)}
+.sx-nxe{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.sx-nxe>.sx-in{flex:1 1 100%;margin:0}
+.sx-nxe>.sx-pick{flex:1 1 auto;margin:0}
+.sx-nxe>.sx-opt{flex:none}
+.sx-cnt4 .sx-ct{flex:1 1 0;min-inline-size:0}
+.sx-cnt4 .sx-ct small{white-space:normal;text-align:center;line-height:1.2}
+.sx-cnt4 .sx-ct:not(.bad):not(.blue):not(.warn) b{color:var(--faint)}
+.sx-r2>.sx-rt{grid-column:2/4}
+.sx-r2>.sx-opw{grid-row:3;grid-column:2/4}
+.sx-ct b.sx-of{font-size:1.02rem;white-space:nowrap}
+.sx-bkh{margin-block:4px 0}.sx-bkh h3{margin:0}
 
 /* גרסה תקועה בטלפון: כפתור עדכון קבוע מעל הסרגל התחתון */
 .vstuck{position:fixed;bottom:calc(92px + var(--safe-b));left:50%;transform:translateX(-50%);z-index:40;background:var(--lime);color:#111;border:0;border-radius:999px;padding:12px 20px;font:inherit;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;max-width:90vw}
+/* 202: אנשי קשר ותיק לקוח / חברה */
+.ct-ib{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;flex:none;color:var(--ink);background:transparent;cursor:pointer;text-decoration:none}
+.ct-ib.wa{color:var(--ok)}
+.ctc{gap:8px}
+.ctc .grow{min-width:0}
+.ctc .grow b,.ctc .grow small{overflow-wrap:anywhere}
+.ct-num{display:block;color:var(--muted);font-size:.78rem}
+.ct-grp{display:flex;flex-direction:column;gap:6px}
+.ct-grp+.ct-grp{margin-top:6px}
+.ct-gh{font-size:.74rem;font-weight:700;color:var(--muted);padding-inline:2px}
+.ct-lay{flex-wrap:wrap}
+.ct-dup{border:1px solid var(--warn);background:var(--warnbg);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.ct-dup small{color:var(--muted)}
+.ct-dup .row-btns{margin-top:6px}
+.ct-pick .lrow{width:100%;text-align:start;font:inherit;background:transparent;border:0;cursor:pointer;color:inherit}
+.ct-pick .lrow.sx-on b{color:var(--lime)}
+.sx-who{display:flex;align-items:center;gap:6px;background:transparent;border:0;padding:6px 0;font:inherit;font-size:.84rem;color:var(--muted);cursor:pointer;text-align:start;min-height:44px;max-width:100%}
+.sx-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sx-who svg{flex:none;color:var(--lime)}
+.sx-who[disabled]{cursor:default}
+.sx-unv{font-size:.72rem;color:var(--warn);border:1px solid var(--warn);border-radius:999px;padding:1px 7px;white-space:nowrap}
+.sx-add{border-top:1px solid var(--line);padding-inline:0}
+.sx-ln small a{text-decoration:underline;text-underline-offset:2px}
+.cl-up{font-size:.82rem;color:var(--muted)}
+.cl-up a{color:var(--ink);font-weight:600}
+.cl-facts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.84rem}
+.cl-facts a{color:var(--lime)}
+.lrow.cl-sub2{padding-inline-start:28px}
+.cgrp h3.sh a{color:inherit;text-decoration:none}
+.cgrp h3.sh a::after{content:" ‹";color:var(--muted)}
+/* 202b: ארבע רמות — הצעות ארגון, תפקידים בליד חדש, אתר בכרטיס */
+.org-sug{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-top:-4px;overflow:hidden;max-height:320px;overflow-y:auto}
+.org-sug .lrow{width:100%;text-align:start;font:inherit;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;cursor:pointer;color:inherit;min-height:48px}
+.org-sug .lrow .grow{min-width:0}
+.org-sug .lrow b,.org-sug .lrow small{overflow-wrap:anywhere}
+.org-sug .addrow{border:0;padding-inline:12px;min-height:48px;text-align:start}
+.org-sug .addrow b{margin-inline-start:4px;overflow-wrap:anywhere}
+.lf-org{display:block;margin-top:-4px}
+.lf-role{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+.lf-role .addrow{padding-inline:0;border:0;min-height:44px}
+.lf-fin{display:flex;align-items:center;gap:8px;font-size:.88rem;min-height:44px}
+.lf-fin .grow{min-width:0;overflow-wrap:anywhere}
+.lf-role .row{gap:8px;flex-wrap:wrap}
+.lf-role .row .field{min-width:140px}
+.cl-sbtn{background:transparent;border:0;padding:0;font:inherit;font-weight:800;color:inherit;cursor:pointer;text-align:start;min-height:44px}
+.cl-sbtn::after{content:" ‹";color:var(--muted);font-weight:400}
+.cl-end{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.lrow.cl-sub{padding-inline-start:22px}
