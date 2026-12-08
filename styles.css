@@ -3251,3 +3251,13 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .lf-lead[hidden]{display:none}
 .lf-help{font-size:.78rem;color:var(--muted);margin-top:-4px}
 #lfs{margin-top:4px}
+/* מכירות · בנק לידים (db/196): מונים, חיפוש, מתג קיבוץ, קבוצות מקופלות */
+.sx-bkg{padding:8px 14px 4px}
+.sx-bkg[open] summary{margin-bottom:0}
+.sx-bkg summary .count{font-variant-numeric:tabular-nums;color:var(--muted)}
+.sx-bkg .sx-rows{display:flex;flex-direction:column;gap:0}
+.sx-bkg .sx-bk{border:0;border-block-start:1px solid var(--line);border-radius:0;background:transparent;padding-inline:0}
+.sx-bk{box-shadow:none}
+.sx-bank .sx-cnt3 .sx-ct:not(.bad):not(.blue):not(.warn) b{color:var(--ink)}
+.sx-bk .sx-rt .sx-n{font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate}
+.sx-bank input.search{margin:0}
