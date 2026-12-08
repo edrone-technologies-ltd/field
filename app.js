@@ -466,6 +466,27 @@ if ('serviceWorker' in navigator) {
     else location.reload();
   });
   navigator.serviceWorker.register('sw.js').then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
+  // גרסה תקועה: אם בשרת יש גרסה חדשה והטלפון עדיין על ישנה אחרי דקה — כפתור "עדכן עכשיו" (מנקה את הגרסה השמורה וטוען מחדש)
+  let lastChk = 0;
+  const stuckChk = async () => {
+    if (document.visibilityState !== 'visible' || Date.now() - lastChk < 10 * 6e4 || !navigator.onLine) return; lastChk = Date.now();
+    try {
+      const remote = ((await (await fetch('sw.js?x=' + Date.now(), { cache: 'no-store' })).text()).match(/VERSION = '([^']+)'/) || [])[1];
+      const ctl = navigator.serviceWorker.controller; if (!remote || !ctl) return;
+      const mine = await new Promise(ok => { const t = setTimeout(() => ok(''), 2500);
+        navigator.serviceWorker.addEventListener('message', function h(e) { if (e.data?.ver) { clearTimeout(t); navigator.serviceWorker.removeEventListener('message', h); ok(e.data.ver); } });
+        ctl.postMessage('ver'); });
+      if (mine === remote) return;
+      await new Promise(ok => setTimeout(ok, 60e3));
+      if (navigator.serviceWorker.controller !== ctl || document.getElementById('vstuck')) return;
+      const b = document.createElement('button'); b.id = 'vstuck'; b.type = 'button'; b.className = 'vstuck'; b.textContent = 'יש גרסה חדשה · לחץ לעדכון';
+      b.onclick = async () => { b.disabled = true; b.textContent = 'מעדכן…';
+        try { await Promise.all((await navigator.serviceWorker.getRegistrations()).map(x => x.unregister())); await Promise.all((await caches.keys()).filter(k => k.startsWith('edrone-field-v')).map(k => caches.delete(k))); } catch { /* */ }
+        location.reload(); };
+      document.body.appendChild(b);
+    } catch { /* */ }
+  };
+  setTimeout(stuckChk, 15e3); document.addEventListener('visibilitychange', stuckChk);
 }
 // ---------- כותרת מתכווצת: כשהכותרת הגדולה יוצאת מהמסך — סרגל עליון דק עם השם (וחץ חזרה) ----------
 const ct = document.createElement('div'); ct.id = 'ctitle'; ct.className = 'ctitle'; ct.setAttribute('aria-hidden', 'true');
