@@ -3259,5 +3259,14 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-bkg .sx-bk{border:0;border-block-start:1px solid var(--line);border-radius:0;background:transparent;padding-inline:0}
 .sx-bk{box-shadow:none}
 .sx-bank .sx-cnt3 .sx-ct:not(.bad):not(.blue):not(.warn) b{color:var(--ink)}
+.sx-r.sx-bk>.sx-rt{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.5}   /* בנק: תת-כותרת נשברת לשורה, לא נחתכת ב-390 */
 .sx-bk .sx-rt .sx-n{font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate}
 .sx-bank input.search{margin:0}
+/* סיווג ליד (db/198): אזור + סקטור בתפריט נפתח */
+.sx-cls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-block:2px 4px}
+.sx-cls.ro{display:flex;flex-wrap:wrap;gap:6px}
+.sx-cls-f{display:flex;flex-direction:column;gap:4px;min-inline-size:0;font-size:.78rem;color:var(--muted)}
+.sx-cls-f select{min-block-size:44px;font-size:16px;padding-block:8px;padding-inline:12px;border-radius:12px;inline-size:100%}
+.sx-cls-sh{grid-template-columns:1fr;margin-block:12px}
+.sx-clsb{position:relative;font:inherit;font-size:.74rem;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.sx-clsb::after{content:"";position:absolute;inset-block:-12px;inset-inline:-4px}

@@ -523,7 +523,7 @@ async function bankPull(id, rep, nm, after) {
   if (r.error) return toast(errText(r.error, 'לא נמשך'), 3000, 'error');
   if (!r.data?.ok) return toast({ not_in_bank: 'הליד כבר לא בבנק', not_rep: 'איש המכירות לא פעיל' }[r.data?.reason] || 'לא נמשך', 2800, 'error');
   haptic?.();
-  toast(`נמשך ל${nm}`, 5000, 'success');
+  toast(`נמשך ל${nm}`, 8000, 'success');   // 8 שניות ל"בטל"
   const u = document.createElement('button'); u.type = 'button'; u.className = 'undo'; u.textContent = 'בטל';
   u.onclick = async () => { const b = await rpc('lead_bank_return', { p_opp: id, p_rep: r.data.rep }); if (b.error || !b.data?.ok) return toast(errText(b.error, 'לא בוטל'), 2600, 'error'); toast('הוחזר לבנק', 1600); after?.(); };
   $('#toast')?.append(u);
@@ -560,10 +560,11 @@ async function bankView(box, again) {
     const sub = [x.client_name && short(x.client_name) !== short(x.title) ? short(x.client_name) : '', [site, city].filter(Boolean).join(', ')].filter(Boolean);
     return `<div class="sx-w sx-r sx-bk" data-id="${x.id}" tabindex="0"><i class="sx-dot ${x.has_quote ? 'ok' : visOf({ type: 'lead', stage: x.stage })[0] === 'new' ? 'blue' : ''}"></i>
       <a class="sx-name" href="#/opp/${x.id}">${esc(short(x.title))}</a><span class="sx-when">${esc(ago(x.age_days))}</span>
-      <small class="sx-rt">${visTag(x)}${x.has_quote ? ' ' + tag('יש הצעה', 'ok') : ''}${x.est_value != null ? ' ' + amt(x.est_value) : ''}${sub.length ? ' · ' + sub.map(esc).join(' · ') : ''}</small>
+      <small class="sx-rt"><button type="button" class="sx-tag sx-clsb" data-cl aria-label="סיווג">${esc([REGIONS.includes(x.region) ? x.region : 'אזור?', x.sector || 'סקטור?'].join(' · '))}</button> ${visTag(x)}${x.has_quote && visOf({ type: 'lead', stage: x.stage })[0] !== 'quote' ? ' ' + tag('יש הצעה', 'ok') : ''}${x.est_value != null ? ' ' + amt(x.est_value) : ''}${sub.length ? ' · ' + sub.map(esc).join(' · ') : ''}</small>
       <button type="button" class="sx-opt go" data-pull>משוך ל${esc(nm)}</button></div>`; };
   const draw = () => {
     const rp = rep(), nm = first(rp?.full_name) || 'איש המכירות', cap = rp?.cap ?? 10, act = rp?.active_n ?? 0;
+    if (rp) F.brep = rp.rep_id;   // הבחירה נשמרת: אחרי משיכת הליד האחרון של איש מכירות — נשארים עליו (בנק ריק), לא קופצים לאחר
     $$('#bkrep [data-r]').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === rp?.rep_id));
     $$('#bkg [data-g]').forEach(b => b.setAttribute('aria-pressed', b.dataset.g === F.bg));
     const mine = L.filter(x => !rp || x.bank_rep === rp.rep_id);
@@ -585,12 +586,75 @@ async function bankView(box, again) {
       + (solo.length ? (multi.length ? grp('חברות עם ליד אחד', solo.map(g => g[1][0]), true) : `<div class="sx-rows">${solo.map(g => rowHtml(g[1][0], nm)).join('')}</div>`) : '');
     $$('#bklist [data-pull]').forEach(b => b.onclick = async e => { e.stopPropagation(); b.disabled = true;
       await bankPull(b.closest('[data-id]').dataset.id, rp?.rep_id, nm, () => bankView(box, again)); if (b.isConnected) b.disabled = false; });
+    $$('#bklist [data-cl]').forEach(b => b.onclick = e => { e.stopPropagation(); const x = L.find(y => y.id === b.closest('[data-id]').dataset.id); if (x) clsSheet(x, () => bankView(box, again)); });
     $$('#bklist .sx-bk').forEach(w => w.onclick = e => { if (!e.target.closest('a,button')) w.querySelector('a.sx-name')?.click(); });
   };
   $$('#bkrep [data-r]').forEach(b => b.onclick = () => { F.brep = b.dataset.r; draw(); });
   $$('#bkg [data-g]').forEach(b => b.onclick = () => { F.bg = b.dataset.g; draw(); });
   $('#bkq').oninput = e => { F.bq = e.target.value; draw(); };
   draw();
+}
+
+// ---------- סיווג ליד (db/198): אזור + סקטור מתפריט נפתח, רשימות סגורות מהשרת ----------
+// שותף: שני תפריטים בכרטיס ובגיליון מהבנק. איש מכירות: לקריאה בלבד בליד שלו. כל שינוי = אירוע בציר הזמן
+const SECTORS0 = ['מסחר וקניונים', 'משרדים', 'תעשייה', 'לוגיסטיקה', 'מוסדות ציבור', 'בריאות', 'מגורים', 'מלונאות ותיירות', 'תשתיות ואנרגיה', 'ביטחון', 'אחר'];
+let CLS_OPT = null;
+async function clsOptions() {
+  if (CLS_OPT) return CLS_OPT;
+  const r = await rpc('opp_class_options', {});
+  CLS_OPT = !r.error && r.data?.sectors ? r.data : { regions: REGIONS, sectors: SECTORS0 };
+  return CLS_OPT;
+}
+const clsSel = (k, label, opts, cur, none, dis) => `<label class="sx-cls-f"><span>${label}</span><select data-cls="${k}"${dis ? ` disabled title="${esc(dis)}"` : ''}>
+  <option value="">${none}</option>${opts.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+async function clsSave(id, k, v) {
+  if (!navigator.onLine) { toast('שינוי סיווג דורש קליטה', 2400, 'error'); return null; }
+  const r = await rpc('opp_set_class', { p_opp: id, p_region: k === 'region' ? v : null, p_sector: k === 'sector' ? v : null });
+  if (r.nofn) { toast(NA, 2600); return null; }
+  if (r.error) { toast(errText(r.error, 'לא נשמר'), 3000, 'error'); return null; }
+  if (r.data?.ok === false) { toast(r.data.missing?.[0]?.label || 'לא נשמר', 2800, 'error'); return null; }
+  if (r.data?.changed) toast('הסיווג נשמר', 1400, 'success');
+  return r.data;
+}
+// אזור: "" = אוטומטי (מחושב מקואורדינטות / עיר). בחירה מפורשת = ידני, גם אם זה אותו ערך
+const autoLbl = c => c.region_manual ? 'אוטומטי' : `אוטומטי (${c.region || 'לא ידוע'})`;
+// בכרטיס: נטען אחרי הציור (כמו המצגות והצ'אט). בלי שרת מעודכן — לא מוצג
+async function oppClass(box, id, after) {
+  if (!box || !navigator.onLine) return;
+  const [r, O] = await Promise.all([rpc('opp_class', { p_opp: id }), isPartner() ? clsOptions() : null]);
+  if (!box.isConnected || r.error || !r.data) return;
+  const c = r.data;
+  if (!isPartner()) {
+    const t = [c.region, c.sector || c.org_type].filter(Boolean);
+    box.innerHTML = t.length ? `<div class="sx-cls ro">${t.map(x => tag(x)).join(' ')}</div>` : '';
+    return;
+  }
+  box.innerHTML = `<div class="sx-cls">${clsSel('region', 'אזור', O.regions, c.region_manual ? c.region : '', autoLbl(c))}${clsSel('sector', 'סקטור', O.sectors, c.sector, 'לא מסווג', c.has_client ? '' : 'קודם לשייך ארגון')}</div>`;
+  $$('[data-cls]', box).forEach(s => s.onchange = async () => { s.disabled = true; const d = await clsSave(id, s.dataset.cls, s.value); s.disabled = false;
+    if (d?.changed) after?.(); else if (!d) oppClass(box, id, after); });
+}
+// מהבנק: גיליון עם אותם שני תפריטים
+async function clsSheet(x, after) {
+  if (!navigator.onLine) return toast('שינוי סיווג דורש קליטה', 2400, 'error');
+  const [O, r0] = await Promise.all([clsOptions(), rpc('opp_class', { p_opp: x.id })]);
+  if (r0.nofn) return toast(NA, 2600);
+  if (r0.error || !r0.data) return toast(errText(r0.error, 'לא נטען'), 2600, 'error');
+  const c = r0.data, rg0 = c.region_manual ? c.region : '';
+  sheet(`<h3>סיווג</h3><div class="sx-subh">${esc(short(x.title))}</div>
+    <div class="sx-cls sx-cls-sh">${clsSel('region', 'אזור', O.regions, rg0, autoLbl(c))}${clsSel('sector', 'סקטור', O.sectors, c.sector, 'לא מסווג', c.has_client ? '' : 'קודם לשייך ארגון')}</div>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="clok">שמור</button></div>`, (sh, close) => {
+    $('#clok', sh).onclick = async () => {
+      const rg = $('[data-cls=region]', sh).value, sc = $('[data-cls=sector]', sh).value, b = $('#clok', sh);
+      const p = { p_opp: x.id, p_region: rg !== rg0 ? rg : null, p_sector: c.has_client && sc !== (c.sector || '') ? sc : null };
+      if (p.p_region === null && p.p_sector === null) return close();
+      if (!navigator.onLine) return toast('שינוי סיווג דורש קליטה', 2400, 'error');
+      b.disabled = true; const r = await rpc('opp_set_class', p); b.disabled = false;
+      if (r.nofn) return toast(NA, 2600);
+      if (r.error) return toast(errText(r.error, 'לא נשמר'), 3000, 'error');
+      if (r.data?.ok === false) return toast(r.data.missing?.[0]?.label || 'לא נשמר', 2800, 'error');
+      close(); toast('הסיווג נשמר', 1400, 'success'); after?.();
+    };
+  });
 }
 
 // ---------- הקשר לפעולה (מהשורה או מהכרטיס) ----------
@@ -1414,7 +1478,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${o.evidence ? `<div class="small pre"><b>ראיה:</b> ${esc(o.evidence)}</div>` : ''}${srcRows.map(([k, l]) => `<div class="small pre"><b>${l}:</b> ${esc(sval(SRC[k]))}</div>`).join('')}</details>`;
     const pill = `<span class="pill ${visTone(vk) || (vk === 'won' ? 'ok' : '')}">${esc(vl)}</span>${/^pilot_/.test(s) ? ' ' + tag('פיילוט', 'vio') : ''}`;
     return `<div class="sx sx-card sx-v2">${embedded ? `<div class="sx-ph">${pill}<span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${pill}</header>`}
-      ${head1}${hero}${tools}${tl}${z4}${z5}${z6}</div>`;
+      ${head1}${hero}${tools}<div id="oclass"></div>${tl}${z4}${z5}${z6}</div>`;
   };
   if (lead) el.innerHTML = cardV2(); else el.innerHTML = `<div class="sx sx-card">${embedded ? `<div class="sx-ph"><span class="pill ${stTone(o)}">${esc(stName(o))}</span><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span><span class="pill ${stTone(o)}">${esc(stName(o))}</span></header>`}
     <div class="sx-ttl"><span class="grow"><h1>${esc(short(o.title))}</h1><div class="sx-meta">${typeTag(o.type)}${dnc ? DNC_CHIP() : ''}${sub.map(x => `<span>${esc(x)}</span>`).join('')}</div></span>${av(o.owner?.full_name, 'lg')}</div>
@@ -1465,7 +1529,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obpull', el) && ($('#obpull', el).onclick = () => bankPull(id, o.bank_rep, bankNm, after));
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
-  if (lead) { oppDecks($('#odecks', el), id); oppChat($('#ochat', el), id); }
+  if (lead) { oppDecks($('#odecks', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
   $('#oorg', el) && ($('#oorg', el).onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : pickOrg(o, upd, re)));
   $('#ospec', el) && ($('#ospec', el).onclick = async () => { const { data: sid, error: e } = await sb.rpc('opp_to_spec', { o: id }); if (e) return toast(errText(e, 'לא נפתח'));
     if (sid) await sb.rpc('ensure_spec', { site: sid }).then(() => {}, () => {}); toast('נפתח אפיון', 1400, 'success'); re(); });
