@@ -652,17 +652,18 @@ export async function renderProject(el, id, tab = 'o') {
     const workday = (d, fri) => { const g = new Date(d + 'T12:00').getDay(); return g !== 6 && (g !== 5 || fri); };
     const endOf = (st, n) => { let d = st, k = 0; for (let g = 0; g < 90; g++) { if (workday(d, false) && ++k >= n) return d; const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + 1); d = isoDay(x); } return d; };
     let start = pre.start || (() => { const d = new Date(Date.now() + 864e5); while ([5, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return isoDay(d); })();
-    // שיבוץ מחדש: אותו צוות, רחפן ושעות כמו בימים שכבר מתוכננים. ראש צוות ברירת מחדל = ראש צוות לפי תפקיד
+    // שיבוץ מחדש: אותו צוות, רחפן ושעות כמו בימים שכבר מתוכננים. שיבוץ ראשון: ראש צוות ריק עד שבוחרים (E2E v172: ברירת מחדל
+    // "הראשון לפי תפקיד" שיבצה אדם אמיתי בלי שבחרו בו) — בוחרים ברשימה, בצוות מוכן או בלחיצה כפולה על אדם
     const prev = D.days.filter(d => d.status === 'planned' && d.day >= isoDay()).sort((a, b) => a.day < b.day ? -1 : 1)[0];
     const leads = [...D.team].sort((a, b) => (b.role === 'crew_lead') - (a.role === 'crew_lead'));   // אביחי 12/10: כל אחד מהצוות יכול להיות ראש צוות
-    const leadDef = prev?.crew_lead_id || leads[0]?.id, crewDef = new Set((prev?.work_day_crew || []).map(c => c.user_id).filter(u => u !== prev.crew_lead_id));
+    const leadDef = prev?.crew_lead_id || '', crewDef = new Set((prev?.work_day_crew || []).map(c => c.user_id).filter(u => u !== prev.crew_lead_id));
     const droneDef = D.drones.find(x => x.id === prev?.drone_id && x.health !== 'grounded')?.id;
     const dTag = x => x.health === 'grounded' ? ' — מקורקע' : x.health === 'warning' ? ' — במעקב' : '';
     sheet(`<h3>שיבוץ ימי שטח</h3>
       <div id="spl" class="pulses"></div>
       <input type="hidden" id="sn" value="${pre.n || maxDay}"><div class="small muted" id="snn"></div>
       ${(teams || []).length ? `<div class="field">צוות<div class="chips">${teams.map(t => `<button type="button" class="chip" data-team="${t.id}" aria-pressed="false">${esc(t.name)}</button>`).join('')}</div></div>` : ''}
-      <label class="field">ראש צוות<select id="sl">${leads.map(x => `<option value="${x.id}" data-n="${esc(x.full_name)}" ${x.id === leadDef ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select></label>
+      <label class="field">ראש צוות<select id="sl"><option value="" data-n="בחרו ראש צוות" ${leadDef ? '' : 'selected'}>בחרו ראש צוות</option>${leads.map(x => `<option value="${x.id}" data-n="${esc(x.full_name)}" ${x.id === leadDef ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select></label>
       <div class="field">צוות<div class="chips">${D.team.map(x => `<button class="chip" data-u="${x.id}" aria-pressed="${crewDef.has(x.id)}"><span>${esc(x.full_name)}</span><small class="why"></small></button>`).join('')}</div></div>
       <label class="field">רחפן<select id="sdr"><option value="">בלי רחפן</option>${D.drones.map(x => `<option value="${x.id}" data-n="${esc(x.name)}" data-w="${dTag(x)}" ${x.health === 'grounded' ? 'disabled' : x.id === droneDef ? 'selected' : ''}>${esc(x.name)}${dTag(x)}</option>`).join('')}</select></label>
       ${dtPickHtml('sdt', 'work')}
@@ -693,8 +694,8 @@ export async function renderProject(el, id, tab = 'o') {
         const first = k => v => avs.map(x => x[k]?.(v) || '').find(Boolean) || '';
         const av = { person: first('person'), drone: first('drone') }; av.warn = u => av.person(u) ? '' : first('warn')(u); av.droneWarn = v => av.drone(v) ? '' : first('droneWarn')(v);
         $$('[data-u]', s).forEach(c => { const why = av.person(c.dataset.u), wn = av.warn?.(c.dataset.u) || ''; c.disabled = !!why; if (why) c.setAttribute('aria-pressed', 'false'); $('.why', c).textContent = why || wn; c.classList.toggle('cwarn', !why && !!wn); });
-        const sl = $('#sl', s); [...sl.options].forEach(o => { const why = av.person(o.value), wn = av.warn?.(o.value) || ''; o.disabled = !!why; o.textContent = o.dataset.n + (why ? ' — ' + why : wn ? ' · ⚠ ' + wn : ''); });
-        if (sl.selectedOptions[0]?.disabled) { const ok = [...sl.options].find(o => !o.disabled); if (ok) sl.value = ok.value; }
+        const sl = $('#sl', s); [...sl.options].forEach(o => { if (!o.value) return; const why = av.person(o.value), wn = av.warn?.(o.value) || ''; o.disabled = !!why; o.textContent = o.dataset.n + (why ? ' — ' + why : wn ? ' · ⚠ ' + wn : ''); });
+        if (sl.selectedOptions[0]?.disabled) sl.value = '';   // ראש הצוות שנבחר לא פנוי: חוזרים לריק, לא מחליפים לאדם אחר בשקט
         markLead();
         const dr = $('#sdr', s); [...dr.options].forEach(o => { if (!o.value) return; const why = av.drone(o.value), wn = av.droneWarn?.(o.value) || ''; o.disabled = !!why; o.textContent = o.dataset.n + (why ? ' — ' + why : o.dataset.w + (wn ? ' · ⚠ ' + wn : '')); });
         if (dr.selectedOptions[0]?.disabled) dr.value = '';
@@ -770,7 +771,7 @@ export async function renderProject(el, id, tab = 'o') {
         if (!nightOn() && $('#se', s).value && $('#sa', s).value && $('#se', s).value < $('#sa', s).value) return toast('הסיום לפני ההגעה — עבודת לילה?');
         const args = { p: id, days, lead: $('#sl', s).value, crew, drone: $('#sdr', s).value || null, report: $('#st', s).value || '06:00',
           arrive: $('#sa', s).value || null, shift_end: $('#se', s).value || null, pulses };
-        if (!days.length || !args.lead || $('#sl', s).selectedOptions[0]?.disabled) return toast(days.length ? 'אין ראש צוות פנוי בתאריכים האלה' : 'חסר תאריך');
+        if (!days.length || !args.lead || $('#sl', s).selectedOptions[0]?.disabled) return toast(!days.length ? 'חסר תאריך' : !args.lead ? 'בחרו ראש צוות' : 'אין ראש צוות פנוי בתאריכים האלה');
         const go = $('#sgo', s); go.disabled = true;
         const { data, error } = await sb.rpc('schedule_work_days_multi', args); if (error) { go.disabled = false; return toast(errText(error, 'השיבוץ לא נשמר — נסו שוב'), 4000); }
         if (dtOf() !== 'work') { const { error: e2 } = await sb.rpc('set_day_type', { t: dtOf(), p: id, days }); if (e2) toast(errText(e2, 'סוג היום לא נשמר'), 3000); }

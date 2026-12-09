@@ -4,16 +4,17 @@
 // מורנינג: קריאה בלבד. הקישור כותב רק אצלנו (opp_quotes), אף פעם לא במורנינג.
 import { sb, isPartner, $, $$, esc, icon, toast, sheet, dm, isoDay } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
+import { stageLabel } from '../lib/gates.js';
 
-const ST = { new: 'ליד חדש', contact: 'יצירת קשר', survey_wait: 'ממתין לסיור', spec_done: 'אפיון בוצע', sub_quote: 'ממתין לקבלן משנה', pilot_wait: 'פיילוט ממתין',
-  pilot_ok: 'פיילוט מאושר', pilot_done: 'פיילוט בוצע', quote_sent: 'הצעה נשלחה', discuss: 'בדיון', won: 'אושר', handed: 'בתפעול', hold: 'בהמתנה', lost: 'נסגר' };
+// שם השלב = opp_stage_defs (lib/gates.js), אותו שם כמו בכרטיס ובצנרת. בלי מילון משלנו
+const ST = new Proxy({}, { get: (_, k) => typeof k === 'string' ? stageLabel('lead', k) || k : undefined });
 // [כותרת, יחידה, למטה = טוב, משפט כשהרשימה ריקה, הסבר קצר לרשימה]
 const M = {
   lead_to_quote: ['ימים מליד להצעה', 'ימים', true, 'לא יצאו הצעות ב-90 הימים האחרונים', 'חציון · 90 יום'],
-  win: ['הצעה←זכייה', '%', false, 'אין תוצאות ב-90 הימים האחרונים', 'הוכרעו · 90 יום'],
-  hygiene: ['היגיינה', '%', false, 'לכל ליד יש צעד הבא בתוקף', 'צעד הבא חסר או שעבר מועדו'],
+  win: ['הצעות שהפכו לזכייה', '%', false, 'אין תוצאות ב-90 הימים האחרונים', 'הוכרעו · 90 יום'],
+  hygiene: ['לידים עם צעד הבא בתוקף', '%', false, 'לכל ליד יש צעד הבא בתוקף', 'צעד הבא חסר או שעבר מועדו'],
   repeat: ['לקוחות חוזרים', '%', false, 'עוד אין לקוח עם יותר מעבודה אחת', 'לקוחות שזכינו בהם'],
-  missing: ['חסרים', '', true, 'לא חסר כלום', 'שאלה אחת לכל שורה'],
+  missing: ['חסרים פרטים', '', true, 'לא חסר כלום', 'שאלה אחת לכל שורה'],
   closed_30: ['הצעות פתוחות מעל 30 יום', '', true, '', ''],
   stuck: ['לידים תקועים', '', true, 'אין לידים תקועים', 'בלי פעולה מעבר לזמן של השלב'],
   no_next: ['בלי צעד הבא', '', true, 'לכל ליד יש צעד הבא', 'מה הצעד הבא?'],
@@ -24,13 +25,14 @@ const M = {
 };
 // בלוח 7 מספרים (הלוח נשאר 5–7). "חסרים" = ארבעה חלקים בפירוט. "הוכרעו תוך 30 יום" — בפירוט הזכייה. אדום רק לתקועים ובלי צעד הבא (tone מהשרת)
 // מעבר לשבעה — בפירוט: צפי רבעון (שורה אחת מעל המשבצות), שדות (שיעור מילוי), לידים שיחזרו לבנק (בתוך "היגיינה")
-const ORDER = ['stuck', 'no_next', 'hygiene', 'missing', 'win', 'lead_to_quote', 'repeat'];
+// סבב הפישוט: 4 משבצות גלויות (מה תקוע, מה בלי צעד, מה חסר, כמה הצעות נסגרות), והשאר בקיפול "עוד מדדים"
+const ORDER = ['stuck', 'no_next', 'missing', 'win'], ORDER2 = ['hygiene', 'lead_to_quote', 'repeat'];
 const PARTS = ['quote_no_spec', 'no_contact', 'no_hp', 'unlinked'];
 const ils = n => n == null ? '' : '₪' + Math.round(+n).toLocaleString('he-IL');
 const nb = s => `<bdi dir="ltr">${esc(s)}</bdi>`;
 const plus = n => isoDay(new Date(Date.now() + n * 864e5));
 const H = { sel: null };
-const CAT = { commit: 'Commit', best: 'Best case', pipeline: 'Pipeline' };
+const CAT = { commit: 'כמעט סגור', best: 'סיכוי טוב', pipeline: 'בצנרת' };   // היו Commit / Best case / Pipeline
 const ENT = { deal: 'עסקה', contact: 'איש קשר', client: 'לקוח' };
 const pct = v => v == null ? '—' : v + '%';
 
@@ -44,27 +46,33 @@ export async function healthView(box) {
   if (!box.isConnected) return;
   if (error) throw error;
   const D = data, mx = Object.fromEntries((D.metrics || []).map(m => [m.k, m]));
-  if (H.sel && !mx[H.sel]) H.sel = null;
+  if (H.sel && !mx[H.sel] && !['morning', 'forecast', 'fields', 'loss'].includes(H.sel)) H.sel = null;
   const tile = k => { const m = mx[k], [t, u] = M[k], v = m?.v;
     const d = v == null || m.prev == null ? null : v - m.prev;
     const dl = v == null ? (m?.n === 0 ? 'אין נתונים עדיין' : '') : m.prev == null ? 'אין השוואה עדיין' : d === 0 ? 'כמו לפני שבוע'
       : `${d > 0 ? '↑' : '↓'} ${nb(Math.abs(d) + (u === '%' ? '%' : ''))} מלפני שבוע`;
+    const better = d == null || d === 0 ? '' : (M[k][2] ? d < 0 : d > 0) ? ' good' : ' worse';   // החץ צבוע לפי טוב / פחות טוב, לא לפי למעלה / למטה
     return `<button type="button" class="hl-t hl-${k}${m?.tone ? ' ' + m.tone : ''}" data-k="${k}" aria-pressed="${H.sel === k}">
       <small class="hl-l">${t}</small><b class="hl-v">${v == null ? '—' : nb(v + (u === '%' ? '%' : ''))}${u && u !== '%' && v != null ? `<i>${u}</i>` : ''}</b>
-      <small class="hl-d">${dl}</small>${nLine(k, m)}</button>`; };
+      <small class="hl-d${better}">${dl}</small>${nLine(k, m)}</button>`; };
   const fcStrip = () => !FC ? '' : `<button type="button" class="hl-fc" data-k="forecast" aria-pressed="${H.sel === 'forecast'}">
-      <span class="hl-fcl">צפי רבעון</span><span class="hl-fcv">${nb('Commit ' + ils(FC.cats.commit.sum))} · ${nb('Best ' + ils(FC.cats.best.sum))}</span>
+      <span class="hl-fcl">צפי רבעון</span><span class="hl-fcv">${CAT.commit} ${nb(ils(FC.cats.commit.sum))} · ${CAT.best} ${nb(ils(FC.cats.best.sum))}</span>
       ${FC.cats.unset.n ? `<small class="hl-fcn">${nb(FC.cats.unset.n)} בלי סיווג</small>` : ''}</button>`;
   box.innerHTML = `<div class="hl">
     <p class="hl-at">נכון ל-${dm(D.at)} · השוואה ל-${dm(D.prev_at)}${D.morning_at ? ` · מורנינג עודכן ${dm(String(D.morning_at).slice(0, 10))}` : ''}</p>
     ${fcStrip()}
     <div class="hl-g" role="group" aria-label="מדדים">${ORDER.map(tile).join('')}</div>
+    <details class="fold hl-x"${ORDER2.includes(H.sel) ? ' open' : ''}><summary><span class="sh">עוד מדדים</span></summary><div class="hl-g">${ORDER2.map(tile).join('')}</div></details>
     <div class="hl-more"><button type="button" class="chip sm" data-k="fields" aria-pressed="${H.sel === 'fields'}">שדות · שיעור מילוי</button><button type="button" class="chip sm" data-k="loss" aria-pressed="${H.sel === 'loss'}">סיבות הפסד · רבעון</button></div>
     <section class="hl-dr" id="hldr" aria-live="polite"></section></div>`;
   const draw = () => {
     $$('.hl-t, .hl-fc, .hl-more .chip', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === H.sel)));
     const el = $('#hldr', box);
-    if (!H.sel) { el.innerHTML = P.length ? `<p class="hl-hint">${nb(P.length)} הצעות ממורנינג מחכות לאישור · <button type="button" class="hl-a" data-go="missing">לראות</button></p>` : ''; bindGo(); return; }
+    if (!H.sel) { el.innerHTML = P.length ? `<p class="hl-hint">${nb(P.length)} הצעות ממורנינג מחכות לאישור · <button type="button" class="hl-a" data-go="morning">לראות</button></p>` : ''; bindGo(); return; }
+    // סבב הפישוט: הצעות ממורנינג לאישור — רשימה משלהן (מהשבב ב"היום"), לא בתחתית "חסרים"
+    if (H.sel === 'morning') { el.innerHTML = `<div class="hl-dh"><h3>הצעות ממורנינג לאישור</h3><small>לקשר כל הצעה לליד שלה</small></div>${P.length ? `<div class="hl-rows">${[...P].sort((a, b) => (URG[a.v] ?? 3) - (URG[b.v] ?? 3)).map(mRow).join('')}</div>` : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הצעות שמחכות</b></span></div>`}`;
+      $$('.btn.primary', el).slice(1).forEach(b => b.classList.remove('primary'));   // ליים אחד: רק בשורה הראשונה
+      bindMorning(el); return; }
     if (H.sel === 'forecast') return drawForecast(el);
     if (H.sel === 'fields') return drawFields(el);
     if (H.sel === 'loss') return drawLoss(el);
@@ -98,7 +106,7 @@ export async function healthView(box) {
     const line = (l, o, extra = '') => `<div class="hl-fl"><span>${l}</span><b>${nb(ils(o.sum))}</b><small>${nb(o.n)} עסקאות${extra}</small></div>`;
     const stl = F.tail.map(t => `<div class="hl-fl"><span>${ST[t.k] || t.k}</span><b>${nb(ils(t.w))}</b><small>${nb(t.n)} עסקאות · ${nb(ils(t.sum))} × ${nb(Math.round(t.p * 100) + '%')}${t.cal ? '' : ' · לא מכויל'}${t.nov ? ` · ${nb(t.nov)} בלי סכום` : ''}</small></div>`).join('');
     el.innerHTML = `<div class="hl-dh"><h3>צפי רבעון ${nb(F.q + '/' + F.year)}</h3><small>${dm(F.from)} עד ${dm(F.to)}</small></div>
-      <div class="hl-fls">${line('זכינו ברבעון', F.won)}${line('Commit', c.commit)}${line('Best case', c.best)}${line('Pipeline (מעל הסף)', c.pipeline)}${c.unset.n ? line('לא סווג', c.unset) : ''}</div>
+      <div class="hl-fls">${line('זכינו ברבעון', F.won)}${line(CAT.commit, c.commit)}${line(CAT.best, c.best)}${line(CAT.pipeline + ' (מעל הסף)', c.pipeline)}${c.unset.n ? line('לא סווג', c.unset) : ''}</div>
       <h4 class="hl-h4">עסקאות מעל ${nb(ils(thr))} · בחירת קטגוריה</h4>
       <div class="hl-rows">${F.deals.length ? F.deals.map(d => `<div class="hl-r" data-id="${d.id}"><div class="hl-rt"><a class="hl-n" href="#/opp/${d.id}">${esc(d.t)}</a>
         <small class="hl-m">${[ST[d.s] || '', d.o, nb(ils(d.v))].filter(Boolean).join(' · ')}</small></div>
@@ -200,6 +208,7 @@ export async function healthView(box) {
     });
   };
   bindTiles(); bindStrip(); draw();
+  if (H.sel) requestAnimationFrame(() => $('#hldr', box)?.scrollIntoView({ block: 'start' }));
   $$('.hl-more .chip', box).forEach(b => b.onclick = () => { H.sel = H.sel === b.dataset.k ? null : b.dataset.k; draw(); });
 }
 // n ליד כל אחוז / חציון: "X מתוך N" בהצעה←זכייה, אחרת "מתוך N"
@@ -281,22 +290,38 @@ async function pickLead(w, onPick) {
   void w;
 }
 
-// פס בראש "הלידים שלי" של השותף: שורה אחת — הדחופה ביותר — ו"עוד N לאישור" ללשונית הבריאות
+// סדר רשימת מורנינג: מה שאפשר לקשר מיד — ראשון
 const URG = { fill: 0, create: 0, suggest_fill: 1, suggest_create: 2, no_lead: 3 };
-export async function morningStrip(box) {
-  if (!isPartner() || !box?.isConnected) return;
-  let P; try { P = await pending(); } catch { return; }
-  if (!P.length || !box.isConnected) return;
-  let first = null; try { first = sessionStorage.getItem('mq_open'); } catch { /* */ }
-  const rank = p => (p.doc === first && p.opp ? -1 : URG[p.v] ?? (p.opp ? 1 : 3));
-  P.sort((a, b) => rank(a) - rank(b) || String(b.date || '').localeCompare(String(a.date || '')));
-  $('#hlms', box)?.remove();
-  const s = document.createElement('section'); s.className = 'hl-ms'; s.id = 'hlms';
-  s.innerHTML = `<div class="hl-msh"><h3>ממורנינג</h3>${P.length > 1 ? `<a class="hl-a" href="#/sales/health" data-unl>עוד ${nb(P.length - 1)} לאישור</a>` : ''}</div><div class="hl-rows">${mRow(P[0])}</div>`;
-  s.querySelectorAll('.btn.primary').forEach(b => b.classList.remove('primary'));   // ליים אחד למסך: הפעולה הראשית של "הלידים שלי" היא שורת "להיום"; ההצעה ממורנינג משנית
-  box.prepend(s);
-  $('[data-unl]', s) && ($('[data-unl]', s).onclick = () => { H.sel = 'missing'; });
-  bindMorning(s);
+// ---------- סבב הפישוט (09/12): שורת פסק דין ושבב מורנינג בראש "היום" של השותף ----------
+// במקום לשונית "בריאות": שורה אחת. תקין = נקודה ירוקה; יש מה לטפל = כמה ומה (תקועים / בלי צעד הבא), אדום רק כשהשרת סימן אדום.
+// לחיצה = מסך הבריאות המלא (#/sales/health, דף ולא לשונית). אותם מספרים בדיוק כמו בלוח (sales_health), בלי חישוב כאן
+export const openHealth = k => { H.sel = k || null; };
+const act = n => import('../lib/track.js').then(m => m.act(n)).catch(() => {});
+let VD = null;   // דקה של מטמון: חזרה ל"היום" מכרטיס לא מריצה את הלוח שוב
+export async function verdictLine(box) {
+  if (!isPartner() || !box?.isConnected || !navigator.onLine) return;
+  if (!VD || Date.now() - VD.at > 6e4) VD = { at: Date.now(), p: Promise.all([sb.rpc('sales_health'), sb.rpc('sales_forecast').then(r => r.data || null, () => null)]) };
+  const [{ data, error }, FC] = await VD.p;
+  if (error) VD = null;
+  if (error || !data || !box.isConnected) return;
+  const mx = Object.fromEntries((data.metrics || []).map(m => [m.k, m]));
+  const parts = [['stuck', 'תקועים', 'תקוע'], ['no_next', 'בלי צעד הבא', 'בלי צעד הבא']].map(([k, pl, one]) => [k, +mx[k]?.v || 0, pl, one]).filter(x => x[1] > 0);
+  const n = parts.reduce((a, x) => a + x[1], 0), red = (data.metrics || []).some(m => m.tone === 'red');
+  const fc = FC?.cats?.commit?.sum ? `צפי: ${CAT.commit} ${nb(ils(FC.cats.commit.sum))}` : '';
+  box.innerHTML = `<a class="sx-vd" href="#/sales/health" data-vd="${parts[0]?.[0] || ''}"><i class="sx-dot ${!n ? 'ok' : red ? 'bad' : 'warn'}"></i>
+    <span class="grow"><b>${n ? `מכירות: ${nb(n)} לטפל` : 'מכירות: תקין'}</b><small>${parts.map(([, v, pl, one]) => `${nb(v)} ${v === 1 ? one : pl}`).join(' · ')}</small>${fc ? `<small>${fc}</small>` : ''}</span>
+    <span class="chev">${icon('chev', 18)}</span></a>`;
+  box.querySelector('[data-vd]').onclick = e => { openHealth(e.currentTarget.dataset.vd); act('sales:verdict'); };
+  box.hidden = false;
+}
+// שבב אחד במקום הפס בתחתית: "N הצעות ממורנינג לאישור ›" → מסך הבריאות, ברשימת מורנינג
+export async function morningChip(box) {
+  if (!isPartner() || !box?.isConnected) return 0;
+  let P; try { P = await pending(); } catch { return 0; }
+  if (!P.length || !box.isConnected) return 0;
+  box.innerHTML = `<a class="sx-dc" href="#/sales/health" data-mq><span class="grow">${P.length === 1 ? 'הצעה אחת ממורנינג' : `${nb(P.length)} הצעות ממורנינג`} לאישור</span><span class="chev">${icon('chev', 16)}</span></a>`;
+  box.querySelector('[data-mq]').onclick = () => { openHealth('morning'); act('sales:morning-chip'); };
+  box.hidden = false; return P.length;
 }
 
 // ---------- עזר ----------
@@ -351,7 +376,8 @@ function css() {
 .hl-t .hl-l{color:var(--muted);font-size:.84rem;font-weight:600}
 .hl-t .hl-v{font-family:var(--f-display);font-size:2rem;font-weight:800;line-height:1.05;display:flex;align-items:baseline;gap:6px}
 .hl-t .hl-v i{font-style:normal;font-size:.85rem;font-weight:600;color:var(--muted)}
-.hl-t .hl-d{color:var(--faint);font-size:.78rem}
+.hl-t .hl-d{color:var(--faint);font-size:.78rem}.hl-t .hl-d.good{color:var(--ok,#5ec27a)}.hl-t .hl-d.worse{color:var(--warn,#e8a33d)}
+.hl-x>summary{padding:10px 2px}.hl-x .hl-g{margin-top:8px}
 .hl-t.red{border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
 .hl-t.red .hl-v{color:var(--bad)}
 .hl-t.warn .hl-v{color:var(--warn)}

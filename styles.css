@@ -3170,6 +3170,7 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-miss{list-style:none;margin:12px 0;padding:0;display:flex;flex-direction:column;gap:8px}
 .sx-miss li{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem}
 .sx-miss li svg{color:var(--warn);flex:none}
+#sheet .sx-in[aria-invalid=true],#sheet .sx-pick[aria-invalid=true] .chip{border-color:var(--bad)}
 .sx-fix{font-size:.82rem;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .sx-stlist{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .sx-stlist .lrow{min-height:52px}
@@ -3445,3 +3446,37 @@ a.sx-opt{text-decoration:none}
 .sx-qba.nx{background:color-mix(in srgb,var(--bg) 14%,transparent)}
 .sx-qbx{flex:none;display:grid;place-items:center;inline-size:44px;block-size:44px;border:0;background:transparent;color:var(--bg);opacity:.7;cursor:pointer;border-radius:12px}
 @media (min-width:1100px){.sx-qb{bottom:calc(24px + var(--safe-b))}}
+
+/* ---- סבב הפישוט (09/12, ביקורת UX): פסק דין · החלטות שלך · משפך בטלפון · עוד פרטים ---- */
+.sx-vd{display:flex;align-items:center;gap:10px;min-block-size:56px;padding:10px 14px;margin-block-end:6px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:inherit;text-decoration:none}
+.sx-vd b{display:block;font-size:1rem}
+.sx-vd small{display:block;color:var(--muted);font-size:.8rem;margin-block-start:2px}
+.sx-dech{margin-block-start:10px}
+.sx-g-approve>.sx-sh,.sx-g-assign>.sx-sh{display:none}   /* כותרת אחת "החלטות שלך"; השורה עצמה אומרת מה מחליטים */
+.sx-g-assign{margin-block-start:6px}
+.sx-dcs{display:flex;flex-direction:column;gap:6px}
+.sx-dcs:not(:has(> :not([hidden]))){display:none}
+.sx-dc{display:flex;align-items:center;gap:8px;min-block-size:44px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font-weight:600;font-size:.9rem;text-decoration:none}
+.sx-dc .chev{color:var(--faint)}
+.sx-all{margin-block-start:18px}
+.sx-all .lrow small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-all .lrow .grow{min-inline-size:0}
+.sx-funnel{display:flex;flex-direction:column;gap:6px}
+.sx-fdrops{margin-block-start:14px;padding-block-start:14px;border-block-start:1px solid var(--line)}
+.sx-fs{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.sx-fsb{position:relative;display:flex;align-items:center;gap:10px;inline-size:100%;min-block-size:52px;padding:10px 14px;border:0;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
+.sx-fsb>*:not(.sx-fbar){position:relative}
+.sx-fbar{position:absolute;inset-block:0;inset-inline-start:0;background:color-mix(in srgb,var(--ink) 7%,transparent);pointer-events:none}
+.sx-fl{font-weight:700;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-fn{min-inline-size:2ch;text-align:end;font-size:1.05rem}
+.sx-fs .chev{color:var(--faint);transition:transform .15s}
+.sx-fs.on .chev{transform:rotate(-90deg)}
+.sx-fsl{padding:0 8px 8px;gap:6px}
+.sx-fsl .lrow{background:var(--bg);min-block-size:52px}
+.sx-fsl .lrow .grow{min-inline-size:0}
+.sx-fsl .lrow small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-fnh{margin-block-start:4px}
+.sx-more2>summary .fmeta{color:var(--faint)}
+.sx-gate2{margin:10px 2px 0}
+.sx-bad-gap{margin-block-start:14px;padding-block-start:10px;border-block-start:1px solid var(--line)}
+.sx-hand{display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none;min-block-size:44px}
