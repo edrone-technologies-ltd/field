@@ -59,7 +59,7 @@ export async function healthView(box) {
     <p class="hl-at">נכון ל-${dm(D.at)} · השוואה ל-${dm(D.prev_at)}${D.morning_at ? ` · מורנינג עודכן ${dm(String(D.morning_at).slice(0, 10))}` : ''}</p>
     ${fcStrip()}
     <div class="hl-g" role="group" aria-label="מדדים">${ORDER.map(tile).join('')}</div>
-    <div class="hl-more"><button type="button" class="chip sm" data-k="fields" aria-pressed="${H.sel === 'fields'}">שדות · שיעור מילוי</button></div>
+    <div class="hl-more"><button type="button" class="chip sm" data-k="fields" aria-pressed="${H.sel === 'fields'}">שדות · שיעור מילוי</button><button type="button" class="chip sm" data-k="loss" aria-pressed="${H.sel === 'loss'}">סיבות הפסד · רבעון</button></div>
     <section class="hl-dr" id="hldr" aria-live="polite"></section></div>`;
   const draw = () => {
     $$('.hl-t, .hl-fc, .hl-more .chip', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === H.sel)));
@@ -67,6 +67,7 @@ export async function healthView(box) {
     if (!H.sel) { el.innerHTML = P.length ? `<p class="hl-hint">${nb(P.length)} הצעות ממורנינג מחכות לאישור · <button type="button" class="hl-a" data-go="missing">לראות</button></p>` : ''; bindGo(); return; }
     if (H.sel === 'forecast') return drawForecast(el);
     if (H.sel === 'fields') return drawFields(el);
+    if (H.sel === 'loss') return drawLoss(el);
     const k = H.sel, L = D.lists?.[k] || [], [t, , , empty, sub] = M[k];
     const ok = s => `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>${s}</b></span></div>`;
     if (k === 'missing') {   // רק החלקים שלא ריקים. הצעות ממורנינג לאישור — בתוך "לא במורנינג"
@@ -130,6 +131,17 @@ export async function healthView(box) {
       ${['deal', 'contact', 'client'].map(sec).join('') || `<p class="hl-hint">אין שדה מתחת לסף</p>`}`;
     $('#hlfa', el).onclick = () => { H.fAll = !H.fAll; drawFields(el); };
   };
+  // סבב A: סיבות הפסד ברבעון — ספירה לפי lost_code (208). מי נכנס: ליד שעבר ל"הפסד" ברבעון (opp_stage_log, 207) ועדיין שם.
+  // בלי 207: לפי stage_at. "לא סווג" = נסגר לפני 208 / בלי סיבה מהרשימה. קריאה בלבד, דרך ה-RLS (שותפים רואים הכל)
+  const drawLoss = async el => {
+    el.innerHTML = `<p class="hl-hint">טוען…</p>`;
+    let R; try { R = await lossQ(FC); } catch (e) { el.innerHTML = `<p class="hl-hint">${esc(errText(e, 'לא נטען'))}</p>`; return; }
+    if (H.sel !== 'loss' || !el.isConnected) return;
+    const max = Math.max(1, ...R.rows.map(x => x.n));
+    el.innerHTML = `<div class="hl-dh"><h3>סיבות הפסד · רבעון ${nb(R.q + '/' + R.year)}</h3><small>${R.n ? `${nb(R.n)} לידים נסגרו ללא עסקה מ-${dm(R.from)}` : `מ-${dm(R.from)}`}</small></div>
+      ${R.n ? `<div class="hl-lsr">${R.rows.map(x => `<div class="hl-ls${x.code ? '' : ' un'}"><span class="hl-lsl">${esc(x.label)}</span><span class="hl-lsb"><i style="inline-size:${Math.round(x.n / max * 100)}%"></i></span><b>${nb(x.n)}</b></div>`).join('')}</div>`
+        : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הפסדים ברבעון</b></span></div>`}`;
+  };
   // ליד שנמשך מהבנק ועוד בלי קשר: מי חוזר ומתי
   const bankRet = async el => {
     if (!el) return;
@@ -188,7 +200,7 @@ export async function healthView(box) {
     });
   };
   bindTiles(); bindStrip(); draw();
-  const fb = $('.hl-more .chip', box); if (fb) fb.onclick = () => { H.sel = H.sel === 'fields' ? null : 'fields'; draw(); };
+  $$('.hl-more .chip', box).forEach(b => b.onclick = () => { H.sel = H.sel === b.dataset.k ? null : b.dataset.k; draw(); });
 }
 // n ליד כל אחוז / חציון: "X מתוך N" בהצעה←זכייה, אחרת "מתוך N"
 function nLine(k, m) {
@@ -288,6 +300,22 @@ export async function morningStrip(box) {
 }
 
 // ---------- עזר ----------
+// רבעון: מצפי הרבעון (sales_forecast) אם נטען, אחרת הרבעון הקלנדרי הנוכחי
+async function lossQ(FC) {
+  const now = new Date(), q = FC?.q || Math.floor(now.getMonth() / 3) + 1, year = FC?.year || now.getFullYear();
+  const from = FC?.from || `${year}-${String((q - 1) * 3 + 1).padStart(2, '0')}-01`, since = new Date(from + 'T00:00:00').toISOString();
+  const [lg, rs] = await Promise.all([sb.from('opp_stage_log').select('opp_id').eq('to_stage', 'lost').in('source', ['app', 'server']).gte('at', since).limit(2000),
+    sb.from('opp_loss_reasons').select('code,label,sort')]);
+  let O;
+  if (!lg.error) { const ids = [...new Set((lg.data || []).map(x => x.opp_id))];
+    O = []; for (let i = 0; i < ids.length; i += 150) { const { data, error } = await sb.from('opportunities').select('id,lost_code').eq('type', 'lead').eq('stage', 'lost').in('id', ids.slice(i, i + 150)); if (error) throw error; O.push(...(data || [])); } }
+  else { const { data, error } = await sb.from('opportunities').select('id,lost_code').eq('type', 'lead').eq('stage', 'lost').gte('stage_at', since).limit(2000); if (error) throw error; O = data || []; }
+  const L = new Map((rs.data || []).map(x => [x.code, x])), C = new Map();
+  for (const o of O) { const k = L.has(o.lost_code) ? o.lost_code : ''; C.set(k, (C.get(k) || 0) + 1); }
+  const rows = [...C].map(([code, n]) => ({ code, n, label: code ? L.get(code).label : 'לא סווג', sort: code ? L.get(code).sort ?? 0 : 999 }))
+    .sort((a, b) => (!a.code) - (!b.code) || b.n - a.n || a.sort - b.sort);
+  return { q, year, from, n: O.length, rows };
+}
 async function call(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 const miss = r => (r?.missing || []).map(m => m.label).join(' · ') || 'לא נשמר';
 
@@ -306,6 +334,13 @@ function css() {
 .hl-fcv{font-family:var(--f-display);font-size:1.15rem;font-weight:800}
 .hl-fcn{color:var(--muted);font-size:.78rem;margin-inline-start:auto}
 .hl-more{display:flex;gap:8px;flex-wrap:wrap}
+.hl-lsr{display:flex;flex-direction:column;gap:6px}
+.hl-ls{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:.88rem}
+.hl-lsl{min-inline-size:0;overflow-wrap:anywhere}
+.hl-lsb{block-size:8px;border-radius:99px;background:var(--line);overflow:hidden;display:flex}
+.hl-lsb i{display:block;block-size:100%;border-radius:99px;background:var(--muted)}
+.hl-ls b{font-family:var(--f-mono);min-inline-size:2ch;text-align:end}
+.hl-ls.un{color:var(--muted)} .hl-ls.un .hl-lsb i{background:var(--faint,var(--line))}
 .hl-cats{display:flex;gap:6px;flex-wrap:wrap}
 .hl-cats .chip{min-height:44px}
 .hl-fls{display:flex;flex-direction:column;gap:6px}

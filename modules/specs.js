@@ -5,6 +5,7 @@ import { hideMoneyText } from '../lib/core.js';
 import { shrink } from '../lib/store.js';
 import { airBtn } from '../lib/wx.js';
 import { errText } from '../lib/audit.js';
+import * as MIC from '../lib/mic.js';
 // כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים
 const noMoney = t => hideMoneyText(t) || null;   // core.js — אותו כלל בכל האפליקציה
 
@@ -799,15 +800,7 @@ export async function renderBuilding(el, slug, bid) {
   $$('[data-opm]', el).forEach(c => c.onclick = () => { const a = OPS[c.dataset.opm], v = c.dataset.v, i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1);
     c.setAttribute('aria-pressed', i < 0); if (c.dataset.opm === 'hazards') $('#obstBox').hidden = !a.length && !(form.obstacles_text || '').trim(); opsSet(); });
   // הקלטה קולית להערות (כשהדפדפן תומך) — מדברים, הטקסט נכנס לשדה
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const addMic = t => {
-    if (!SR || !editable || !t) return;
-    const mic = document.createElement('button'); mic.type = 'button'; mic.className = 'chip sm vmic'; mic.innerHTML = icon('M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', 16); mic.setAttribute('aria-label', 'הקלטה');
-    t.insertAdjacentElement('afterend', mic);
-    mic.onclick = () => { try { const r = new SR(); r.lang = 'he-IL'; r.interimResults = false; mic.classList.add('on');
-      r.onresult = e => { const x = [...e.results].map(z => z[0].transcript).join(' '); t.value = (t.value ? t.value.trimEnd() + ' ' : '') + x; t.oninput({ target: t }); };
-      r.onend = () => mic.classList.remove('on'); r.onerror = () => { mic.classList.remove('on'); toast('ההקלטה לא זמינה כרגע'); }; r.start(); } catch { toast('ההקלטה לא זמינה כרגע'); } };
-  };
+  const addMic = t => { if (editable) MIC.addMic(t); };
   ['notes', 'highlights', 'obstacles_text'].forEach(k => addMic($('#' + k)));
   // ---------- אפשרויות הצעה: "+ עוד אפשרות" משכפל את החלוקה לפי חזית; כל אפשרות נפתחת בלחיצה ----------
   function optA() { const e = $('#optA .odays'); if (e) e.textContent = fmtD(Number(form.days_expected) || 0); }

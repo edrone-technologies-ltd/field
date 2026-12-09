@@ -5,10 +5,11 @@
 // (רישום ביומן + משימת המשך אחת, בשרת). סכומים מגיעים רק מהשרת — לא מחושבים כאן. המערכת לא שולחת ללקוח כלום בעצמה: נוסח = העתקה,
 // או "שלח בוואטסאפ" (203) שפותח wa.me עם הנוסח הממולא, והשליחה עצמה בלחיצה של המשתמש בוואטסאפ. בחזרה: "נשלח?" כן = כמו "סמנתי שנשלח".
 // פונקציה שעוד לא קיימת בשרת → "לא זמין עדיין" (לא קריסה). בלי קליטה: opp_act נכנס לתור השליחה; שינוי שלב דורש קליטה (בדיקות השער).
-import { sb, state, isPartner, isRep, hasSales, isAssigner, $, $$, esc, icon, toast, ask, confirmBox, sheet, dm, isoDay, backBtn, haptic, replaceHash, enqueue, cache, uid, timeAgo, pendingItems } from '../lib/core.js';
+import { hideMoneyText, sb, state, isPartner, isRep, hasSales, isAssigner, $, $$, esc, icon, toast, ask, confirmBox, sheet, dm, isoDay, backBtn, haptic, replaceHash, enqueue, cache, uid, timeAgo, pendingItems } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
-import { installGates } from '../lib/gates.js';   // 208: תוויות ושערים מטבלאות ההגדרה + גיליון "רק מה שחסר"
+import { addMic } from '../lib/mic.js';
+import { installGates, gateGuide } from '../lib/gates.js';   // 208: תוויות ושערים מטבלאות ההגדרה + גיליון "רק מה שחסר"
 
 // ---------- מילון ----------
 const TYPE = { lead: 'ליד', tender: 'מכרז', grant: 'מענק' };
@@ -269,6 +270,38 @@ async function loadToday() {
   // השרת עוד בלי sales_today: גוזרים שורות מאותן עובדות (תצוגה בלבד; הפעולות ממתינות לשרת)
   FALLBACK = true; TODAY = await deriveToday(); return TODAY;
 }
+// ---------- סבב A: ימים בשלב · דחיות · רדום (db/207) ----------
+// הכל מהשרת: sales_stage_age() (אותה ספירה כמו sales_hygiene: ימים מאז הכניסה לשלב, exact, רדום), opp_date_slips (RLS: מי שרואה את הליד),
+// והסף לשלב מ-app_settings.sales_hygiene.stage_days (אותו סף שהשרת מסמן בו "חורג"). ענבר רק מעל הסף; השאר אפור. בלי השרת (לפני 207) — כלום
+let AGE = null;   // { at, m: Map(id → {days, exact, dormant, stage}), max: {stage: days} }
+async function ageLoad() {
+  if (AGE && Date.now() - AGE.at < 6e4) return AGE;
+  if (!navigator.onLine) return AGE;
+  const [a, h] = await Promise.all([sb.rpc('sales_stage_age'), sb.from('app_settings').select('value').eq('key', 'sales_hygiene').maybeSingle()]);
+  if (a.error || !Array.isArray(a.data)) return AGE;
+  AGE = { at: Date.now(), m: new Map(a.data.map(x => [x.id, x])), max: h.data?.value?.stage_days || {}, slipN: +h.data?.value?.slip_count || 2 };
+  return AGE;
+}
+// דחייה נוכחית: השרשרת של הצעד הבא הנוכחי (אותו צעד, אותו תאריך) — כמו sales_hygiene_rows
+async function slipsOf(L) {
+  const ids = L.map(x => x.id).filter(Boolean); if (!ids.length || !navigator.onLine) return new Map();
+  const { data, error } = await sb.from('opp_date_slips').select('id,opp_id,seq,to_date,step').eq('field', 'next_action_at').in('opp_id', ids).order('id', { ascending: false });
+  if (error) return new Map();
+  const out = new Map();
+  for (const x of L) { const z = (data || []).find(r => r.opp_id === x.id); if (z && (z.step ?? null) === (x.next_action ?? null) && (!x.at || day10(z.to_date) === day10(x.at)) && z.seq > 0) out.set(x.id, z.seq); }
+  return out;
+}
+// כרטיס (full): הכל — רדום, ימים בשלב, דחיות. שורה ב"היום": אות אחד לכל היותר, רק חריג — רדום › מעל הסף של השלב › נדחה מספיק פעמים (slip_count של השרת)
+const ageBits = (g, slips, full = false) => {
+  if (!g && !slips) return '';
+  const max = g && AGE?.max?.[g.stage], over = max != null && g.days > max, B = [];
+  if (!full) { slips = slips >= (AGE?.slipN || 2) ? slips : 0; if (g?.dormant) return tag('רדום'); if (!over) g = null; else slips = 0; if (!g && !slips) return ''; }
+  if (g?.dormant) B.push(tag('רדום'));
+  if (g) B.push(`<span class="sx-age${over ? ' warn' : ''}">${g.days === 0 ? 'נכנס לשלב היום' : `${g.exact === false ? 'לפחות ' : ''}${num(g.days)} ${g.days === 1 ? 'יום' : 'ימים'} בשלב`}</span>`);
+  if (slips) B.push(`<span class="sx-age">${slips === 1 ? 'נדחה פעם אחת' : slips === 2 ? 'נדחה פעמיים' : `נדחה ${num(slips)} פעמים`}</span>`);
+  return B.join('<span class="sx-dsep"> · </span>');
+};
+
 // שורת sales_today (db/186) נושאת url, evidence, intake_source, internal_target, deadline, site_visit_at, service, docs_missing — נקראים ישירות
 const SEL191 = ',credit_to,origin,lead_source,created_by';
 const SEL196 = ',bank_rep';   // 196: ליד בבנק — לא ב"שלי" של השותף, תג ב"הכל"   // 191: קרדיט ומקור ("הלידים שלי" = אחראי או קרדיט)
@@ -337,6 +370,7 @@ async function renderArea(el, area, tab) {
   if (!TB.some(t => t[0] === tab)) tab = A.def;
   if (KEYS) { removeEventListener('keydown', KEYS); KEYS = null; }
   TOT = null;   // סיכומי הצנרת נטענים מחדש בכל כניסה / אחרי מעבר שלב
+  if (!(area === 'sales' && tab === 'today')) DAYQ = [];   // סבב A: "לבא ›" רק כשהגיעו מ"היום"
   const again = () => renderArea(el, area, tab);
   el.innerHTML = `<div class="sx sx-${tab} sx-a-${area}"><header class="phead">${backBtn('#/menu')}<h1 class="grow">${A.title}</h1><button class="btn ghost sm" id="snew">${icon('M12 5v14M5 12h14', 16)} חדש</button></header>
     <div class="tabs scroll-x sx-tabs" id="stabs"${TB.length < 2 ? ' hidden' : ''}>${TB.map(([k, l]) => `<button data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
@@ -542,7 +576,7 @@ async function salesRows() {
 async function rowContacts(ids) {
   if (!ids.length) return new Map();
   if (!navigator.onLine) return new Map(Object.entries((await cache.get('sales_day_ct')) || {}));
-  const { data, error } = await sb.from('opportunities').select('id,title,service,contact:contact_id(name,phone,active,do_not_contact),sites(name)').in('id', ids);
+  const { data, error } = await sb.from('opportunities').select('id,title,service,next_action_at,contact:contact_id(name,phone,active,do_not_contact),sites(name)').in('id', ids);
   if (error) return new Map(Object.entries((await cache.get('sales_day_ct')) || {}));
   const m = new Map((data || []).map(o => [o.id, o])); cache.set('sales_day_ct', Object.fromEntries(m)); return m;
 }
@@ -560,7 +594,7 @@ async function dayView(box, again) {
     Object.assign(r, { ph, contact: ct?.name || '', tpl: t && !/\{[a-z_]+\}/.test(text) ? { code, title: t.title, text } : null });
     OUTCTX.set(r.opp_id, { id: r.opp_id, title: r.title, client: '', type: 'lead', stage: r.stage, owner_id: r.owner_id, hold_from: r.hold_from, next_action: r.next_action, contact: r.contact, tpl: r.tpl });
   }
-  const done = doneGet(), strips = new Map(), SNZ = new Set(), IDX = new Map();
+  const done = doneGet(), strips = new Map(), SNZ = new Set(), IDX = new Map(), AB = new Map();   // AB: סבב A — ימים בשלב / דחיות / רדום לשורה
   const G = new Map(DAY_G.map(([k]) => [k, []]));
   for (const r of rows) G.get(dayG(r)).push(r);
   for (const L of G.values()) L.sort((a, b) => urgKey(a) < urgKey(b) ? -1 : urgKey(a) > urgKey(b) ? 1 : 0);
@@ -586,7 +620,7 @@ async function dayView(box, again) {
     const sz = SNZ.has(id);
     return `<div class="sx-w sx-r${sz ? ' sx-snz' : ''}${F.sel === id ? ' sel' : ''}" data-id="${id}" tabindex="0">
       <i class="sx-dot ${g === 'late' ? 'bad' : g === 'wait' ? 'blue' : ''}"></i><a class="sx-name" href="#/opp/${id}">${esc(r.title)}</a>${late ? `<span class="sx-when">${esc(late)}</span>` : ''}
-      <small class="sx-rt">${qtx || r.qhtml || esc(txt || '')}</small>
+      <small class="sx-rt">${AB.has(id) ? AB.get(id) + (qtx || r.qhtml || txt ? '<span class="sx-dsep"> · </span>' : '') : ''}${qtx || r.qhtml || esc(txt || '')}</small>
       ${sz ? `<span class="sx-opw sx-szw" role="group" aria-label="דחה ל"><button type="button" class="sx-opt" data-sz="1">מחר</button><button type="button" class="sx-opt" data-sz="2">עוד יומיים</button><button type="button" class="sx-opt" data-sz="7">שבוע</button><button type="button" class="sx-opt sx-szx" data-szx aria-label="ביטול">${icon('x', 16)}</button></span>`
         : `<span class="sx-opw">${snz ? '<button type="button" class="sx-opt sx-sz" data-snz>דחה</button>' : ''}${btn}</span>`}</div>`;
   };
@@ -599,6 +633,7 @@ async function dayView(box, again) {
     $('#sxday').innerHTML = n ? `<b class="sx-n">${n}</b> לעשות היום` : '';
     const html = DAY_G.map(([k, title]) => sect(k, title, G.get(k))).join('');
     $('#sxlist').innerHTML = html || `<div class="empty-line sx-empty">${icon('check', 20)} הכל נעשה להיום.</div>`;
+    DAYQ = DAY_G.flatMap(([k]) => G.get(k)).filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title }));   // סבב A: הסדר של "לבא ›"
     bind();
     if (split) { const shown = $$('#sxlist .sx-w:not(.done)').map(w => w.dataset.id); if (!F.sel || !shown.includes(F.sel)) F.sel = shown[0] || null; paneShow(); }
   };
@@ -635,6 +670,11 @@ async function dayView(box, again) {
     addEventListener('keydown', KEYS); }
   OUTBACK = { el: box, fn: again };
   draw();
+  // סבב A: ימים בשלב / דחיות / רדום — אחרי הציור הראשון (לא מעכב את הרשימה)
+  (async () => { const A = await ageLoad(); if (!A || !box.isConnected) return;
+    const S = await slipsOf(rows.map(r => ({ id: r.opp_id, next_action: r.next_action, at: K.get(r.opp_id)?.next_action_at || null })));
+    for (const r of rows) { const h = ageBits(A.m.get(r.opp_id), S.get(r.opp_id)); if (h) AB.set(r.opp_id, h); }
+    if (AB.size && box.isConnected) draw(); })().catch(() => {});
   if (isPartner()) import('./sales-health.js').then(m => m.morningStrip($('#sxms', box))).catch(() => {});   // 206: הצעות ממורנינג לאישור — בסוף, אצל השותף בלבד
   outCheck();
 }
@@ -719,7 +759,8 @@ function nextSheet(c, done, { sub = '', back = null, onDismiss = null } = {}) {
 }
 // base = [פעולה, payload] שנרשמת (שיחה / נוסח / "בוצע"); ch = הבחירה ב"מה הלאה?". next נשלח באותה קריאה. טיפוח = שלב "בהמתנה" אחרי הרישום
 async function applyNext(c, [a, p], ch, after) {
-  const fin = (res, text) => { if (!explain(res, c)) return false; if (res.ok) { haptic('success'); toast(text, 2000, 'success'); } after?.(text); return true; };
+  const fin = (res, text) => { if (!explain(res, c)) return false; const bar = (res.ok || res.queued) && afterSave(c, ch.next, text);   // סבב A: לפני after (הרשימה מתרעננת ו-DAYQ משתנה)
+    if (res.ok) { haptic('success'); if (!bar) toast(text, 2000, 'success'); } after?.(text); return true; };
   if (ch.next) return fin(await sendAct(c.id, a, { ...p, next: ch.next }), ch.text);
   if (ch.lost) return lostSheet(c, async (_a, p2, text) => {
     if (a === 'called') return fin(await sendAct(c.id, 'called', { ...p, outcome: 'not_interested', ...p2 }), text);
@@ -730,6 +771,40 @@ async function applyNext(c, [a, p], ch, after) {
   if (ch.hold) return fin(await sendAct(c.id, 'set_stage:hold', ch.hold), `טיפוח · חוזרים ${dm(ch.hold.recontact_at)}`);
   if (ch.won) return moveStage(c, 'won', t => after?.(t));
   return fin(r1, ch.text || 'נשמר');
+}
+// ---------- סבב A: תור רציף ("לבא ›") והוספה ליומן ----------
+// אחרי שמירה מ"היום" (גיליון התוצאה / "מה הלאה?" / תיעוד בכרטיס שנפתח משורה): פס תחתון עם "לבא ›" — פותח את הליד הבא בסדר של "היום".
+// בלי קפיצה אוטומטית. במחשב (רשימה + כרטיס בצד) אין "לבא": החיצים במקלדת כבר עושים את זה.
+// צעד הבא שהוא פגישה / סיור עם תאריך → "הוסף ליומן": אירוע Google Calendar ממולא (כל היום, בתאריך שנבחר). בכותרת: שם הליד וסוג הצעד.
+// בפרטים רק קישור לליד באפליקציה (דורש התחברות). בלי טלפון, מייל או סכום
+let DAYQ = [];   // [{id, title}] בסדר שבו "היום" מוצג (מתעדכן בכל ציור; מתאפס כשיוצאים מ"היום")
+const MEET_RE = /פגיש|סיור/, NOT_MEET = /^לתאם/;
+const gdate = d => d.replace(/-/g, '');
+const calUrl = (c, nx) => { const end = isoDay(new Date(new Date(nx.due + 'T12:00:00').getTime() + 864e5));
+  const P = new URLSearchParams({ action: 'TEMPLATE', text: `${short(c.title)} · ${hideMoneyText(nx.action)}`, dates: `${gdate(nx.due)}/${gdate(end)}`,
+    details: `${location.origin}${location.pathname}#/opp/${c.id}`, ctz: 'Asia/Jerusalem' });
+  return 'https://calendar.google.com/calendar/render?' + P.toString(); };
+function afterSave(c, nx, text) {
+  const meet = nx?.due && MEET_RE.test(nx.action || '') && !NOT_MEET.test(nx.action || '') ? nx : null;
+  const i = DAYQ.findIndex(x => x.id === c.id), nxt = !wide() && i >= 0 ? DAYQ.slice(i + 1).find(x => x.id !== c.id) || null : null;
+  if (!meet && !nxt) return false;
+  qbar(c, meet, nxt, text); return true;
+}
+function qbar(c, meet, nxt, text) {
+  $('#sxqb')?.remove(); clearTimeout(qbar.t);
+  const el = document.createElement('div'); el.id = 'sxqb'; el.className = 'sx-qb'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span class="grow"><b>${esc(text || 'נשמר')}</b>${nxt ? `<small>הבא: ${esc(nxt.title)}</small>` : ''}</span>
+    ${meet ? `<a class="sx-qba" href="${esc(calUrl(c, meet))}" target="_blank" rel="noopener" data-qcal>הוסף ליומן</a>` : ''}
+    ${nxt ? `<a class="sx-qba nx" href="#/opp/${esc(nxt.id)}" data-qn aria-label="לליד הבא: ${esc(nxt.title)}">לבא ›</a>` : ''}
+    <button type="button" class="sx-qbx" aria-label="סגירה">${icon('x', 16)}</button>`;
+  document.body.appendChild(el); haptic('success');
+  const off = () => { clearTimeout(qbar.t); removeEventListener('hashchange', off); el.remove(); };
+  $('.sx-qbx', el).onclick = off;
+  $('[data-qcal]', el) && ($('[data-qcal]', el).onclick = () => setTimeout(off, 300));
+  // מכרטיס ליד: הבא מחליף את הנוכחי (חזרה = "היום", לא הליד הקודם). מהרשימה: מעבר רגיל
+  $('[data-qn]', el) && ($('[data-qn]', el).onclick = e => { if (/^#\/opp\//.test(location.hash)) { e.preventDefault(); off(); replaceHash('#/opp/' + nxt.id); } });
+  addEventListener('hashchange', off);
+  qbar.t = setTimeout(off, 15000);
 }
 // "בוצע" על הצעד הבא (כרטיס / ציר הזמן): בלי בחירה ב"מה הלאה?" — לא נרשם כלום. setNext: ליד בלי צעד הבא (בלי אירוע "בוצע")
 const setNext = (c, after) => nextSheet(c, ch => applyNext(c, ch.next ? ['note', { note: 'צעד הבא: ' + ch.next.action }] : [null, {}], ch, after));
@@ -1138,6 +1213,7 @@ function logSheet(c, { act, after }, kind0 = 'call') {
     if (kinds.length > 1) pickBind(sh, 'lk', v => { kind = v; draw(); });
     dateBind(sh, 'nx', v => { due = /^\d+$/.test(v) ? plus(+v) : v; });
     $('#sxnt', sh).oninput = () => { typed = true; };
+    addMic($('#sxsum', sh));   // סבב A: הכתבה בעברית (אותו רכיב כמו באפיון)
     draw(); if (kind === 'note') setTimeout(() => $('#sxsum', sh).focus(), 80);
     $('#sxok', sh).onclick = async e => {
       const sum = $('#sxsum', sh).value.trim(), nt = $('#sxnt', sh).value.trim(), note = kind === 'note';
@@ -1158,7 +1234,8 @@ function logSheet(c, { act, after }, kind0 = 'call') {
       if (!(res.ok || res.queued)) { e.target.disabled = false; return explain(res, c); }
       let msg = res.ok ? text : 'נשמר · יישלח כשתחזור קליטה', good = !!res.ok;
       if (S) { const r2 = await requestSurvey(c, S); good = good && r2.ok; msg = r2.ok ? `${lbl} · סיור אפיון נשלח לתפעול` : `התיעוד נשמר · סיור אפיון: ${r2.msg}`; }
-      close(); haptic('success'); toast(msg, S ? 3200 : 2000, good ? 'success' : undefined); after?.(msg);
+      close(); haptic('success'); const bar = !S && (res.ok || res.queued) && afterSave(c, due ? { action: nextT, due } : null, msg);
+      if (!bar) toast(msg, S ? 3200 : 2000, good ? 'success' : undefined); after?.(msg);
     };
   });
 }
@@ -1900,7 +1977,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const hero = `<div class="sx-hero"><div class="sx-lbl">הצעד הבא</div>${askNext ? nxEd : `<div class="sx-why"><i class="sx-dot ${tone}"></i><b class="grow">${esc(nextTxt)}</b>${due ? `<span class="sx-when ${relTone(due)}">${num(dm(day10(due)))} · ${esc(rel(due))}</span>` : ''}${doneB}</div>`}
       ${okEv ? `<div class="sx-next">${esc(okWhy(okEv))} · ${num(dm(day10(okEv.at)))}</div>` : ''}
       ${handoffNow ? '' : ct?.name && !ct.fromSrc ? `<button type="button" class="sx-next sx-who" id="owho"${ro ? ' disabled' : ''}>מול <b>${esc(ct.name)}${ct.role ? ', ' + esc(ct.role) : ''}</b>${ro ? '' : icon(PEN, 14)}</button>`
-        : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}${acts}</div>`;
+        : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}
+      <div class="sx-agel" id="oage" hidden></div><div class="sx-gate" id="ogate" hidden></div>${acts}</div>`;
     const tools = isRep() ? '' : track;
     // ציר זמן: החדש למעלה. שיחה / פגישה / הערה עם סיכום והמשך; הקצאה, שלב, ובסוף "נפתח"
     const vlab = st => visOf({ type: 'lead', stage: ALIAS.lead[st] || st })[1];
@@ -1996,7 +2074,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const re = () => oppCard(el, id, { embedded, row: null, onDone });
   const after = () => { if (embedded && onDone) onDone(); else re(); };
   const upd = async (patch, msg = 'נשמר') => { const { error: e } = await sb.from('opportunities').update(patch).eq('id', id); if (e) { errToast(e, 'לא נשמר'); return false; } toast(msg, 1200, 'success'); re(); return true; };
-  const h = { act: async (a, p, text) => { const res = await sendAct(id, a, p); if (explain(res, c)) { if (res.ok) toast(text, 1800, 'success'); after(); } }, stage: () => after() };
+  const h = { act: async (a, p, text) => { const res = await sendAct(id, a, p); if (explain(res, c)) { const bar = (res.ok || res.queued) && !embedded && afterSave(c, p?.next, text); if (res.ok && !bar) toast(text, 1800, 'success'); after(); } }, stage: () => after() };
   $$('.sx-hero [data-op]', el).forEach(b => b.onclick = () => handleOpt(c, b.dataset.op, h));
   // 203: כרטיס ליד — עד 3 כפתורים גלויים (data-run), השאר ב"עוד…"
   const specManual = async () => { const { data: sid, error: e } = await sb.rpc('opp_to_spec', { o: id }); if (e) return toast(errText(e, 'לא נפתח'));
@@ -2020,6 +2098,16 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
   if (lead) { oppDecks($('#odecks', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
+  // סבב A: ימים בשלב / דחיות / רדום (207) ו"כדי לעבור ל…" (השערים של 208 כפי שהשרת מחשב). אחרי הציור, בלי לעכב את הכרטיס
+  if (lead && !shut && isOpen(o)) {
+    Promise.all([ageLoad(), slipsOf([{ id, next_action: o.next_action, at: o.next_action_at }])]).then(([A, S]) => { const b = $('#oage', el), g = A?.m.get(id);
+      const hx = ageBits(g, S.get(id), true);
+      if (b && hx) { b.innerHTML = hx; b.hidden = false; } }).catch(() => {});
+    if (!ro) gateGuide(o).then(G => { const b = $('#ogate', el); if (!b || !G || G.items.every(x => x.ok)) return;
+      const no = G.items.filter(x => !x.ok), ok = G.items.filter(x => x.ok), gi = x => `<span class="sx-gi ${x.ok ? 'ok' : 'no'}${x.soft ? ' soft' : ''}"><i aria-hidden="true">${x.ok ? '✓' : '✗'}</i>${esc(x.label)}</span>`;
+      b.innerHTML = `<span class="sx-gl">כדי לעבור ל${esc(G.label)}:</span> ${[...no.map(gi), ...(ok.length > 2 ? [`<span class="sx-gi ok"><i aria-hidden="true">✓</i>עוד ${num(ok.length)} מוכנים</span>`] : ok.map(gi))].join(' ')}`;
+      b.setAttribute('aria-label', `כדי לעבור ל${G.label}: ` + G.items.map(x => (x.ok ? 'יש ' : 'חסר ') + x.label).join(', ')); b.hidden = false; }).catch(() => {});
+  }
   $('#oorg', el) && ($('#oorg', el).onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : pickOrg(o, upd, re)));
   $('#ospec', el) && ($('#ospec', el).onclick = specManual);
   $('#owon', el) && ($('#owon', el).onclick = () => handoff(c, after));

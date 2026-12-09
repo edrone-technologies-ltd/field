@@ -3426,3 +3426,22 @@ a.sx-opt{text-decoration:none}
 .agr-row,.agr-add{width:100%;text-align:start;background:transparent;border:0;font:inherit;color:inherit;cursor:pointer}
 .agr-ask .chip{flex:none}
 .ws-row{gap:8px} .ws-row .chip{flex:none} .ws-row .pill{flex:none}
+/* סבב A (09/12): ימים בשלב · דחיות · רדום, "כדי לעבור ל…", פס "לבא ›" / "הוסף ליומן" */
+.sx-age{color:var(--muted)} .sx-age.warn{color:var(--warn);font-weight:600}
+.sx-age .sx-n{font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate}
+.sx-dsep{color:var(--faint,var(--muted))}
+.sx-agel{margin-top:6px;font-size:.82rem;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.sx-agel .sx-tag{margin-inline-end:2px}
+.sx-gate{margin-top:8px;font-size:.82rem;line-height:1.7;color:var(--muted)}
+.sx-gl{font-weight:600}
+.sx-gi{display:inline-flex;align-items:baseline;gap:3px;margin-inline-end:10px;white-space:nowrap}
+.sx-gi i{font-style:normal;font-weight:700}
+.sx-gi.no{color:var(--ink)} .sx-gi.no.soft{color:var(--muted)} .sx-gi.ok i{color:var(--ok)}
+.sx-qb{position:fixed;inset-inline:12px;bottom:calc(84px + var(--safe-b));z-index:36;display:flex;align-items:center;gap:6px;padding:8px 8px 8px 8px;padding-inline-start:14px;border-radius:16px;background:var(--ink);color:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.28);max-inline-size:560px;margin-inline:auto}
+.sx-qb .grow{min-inline-size:0}
+.sx-qb b{display:block;font-size:.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-qb small{display:block;font-size:.78rem;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-qba{flex:none;display:inline-flex;align-items:center;min-block-size:44px;padding-inline:12px;border-radius:12px;color:var(--bg);font-weight:700;font-size:.9rem;text-decoration:none;border:1px solid color-mix(in srgb,var(--bg) 30%,transparent)}
+.sx-qba.nx{background:color-mix(in srgb,var(--bg) 14%,transparent)}
+.sx-qbx{flex:none;display:grid;place-items:center;inline-size:44px;block-size:44px;border:0;background:transparent;color:var(--bg);opacity:.7;cursor:pointer;border-radius:12px}
+@media (min-width:1100px){.sx-qb{bottom:calc(24px + var(--safe-b))}}
