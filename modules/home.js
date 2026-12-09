@@ -475,7 +475,7 @@ export function extras(clockHint = null) {
   import('./tasks.js').then(m => m.myTasks($('#mytasks'))).then(hideQueuedTasks).catch(() => {});
   import('./attention.js').then(m => m.attention($('#attn'), isManager() ? {} : { limit: 3 }));
   pendingAcks();
-  import('./attendance.js').then(m => m.clockCard($('#hclock') || $('#hm'), null, clockHint));
+  import('./attendance.js').then(m => m.clockCard($('#hclock') || $('#hm'), null, clockHint, { quiet: !$('#hclock') }));
 }
 // הודעות חשובות שמחכות לאישור שלי — בראש המסך, עד שמאשרים
 async function pendingAcks() {
@@ -483,7 +483,7 @@ async function pendingAcks() {
   const box = $('#hm'); if (!box || !rows.length) return;
   const wrap = document.createElement('div'); wrap.className = 'stack'; wrap.style.gap = '10px';
   wrap.innerHTML = rows.slice(0, 3).map(m => `<div class="must" data-m="${m.id}"><div class="mh"><span class="pill warn">חשוב · לאישור</span><small>${esc(m.author || '')} · ${esc(m.title || '')}</small></div>
-    <div class="mb">${esc(m.body || 'תמונה')}</div><div class="row-btns"><a class="btn ghost sm" href="${m.conversation_id ? '#/c/' + m.conversation_id : '#/p/' + m.project_id + '/c'}">לשיחה</a><button class="btn primary sm" data-ok="${m.id}">קראתי ואישרתי</button></div></div>`).join('');
+    <div class="mb">${esc(m.body || 'תמונה')}</div><div class="row-btns"><a class="btn ghost sm" href="${m.conversation_id ? '#/c/' + m.conversation_id : '#/p/' + m.project_id + '/c'}">לשיחה</a><button class="btn sm" data-ok="${m.id}">קראתי ואישרתי</button></div></div>`).join('');
   box.prepend(wrap);
   $$('[data-ok]', wrap).forEach(b => b.onclick = async () => {
     if (b.disabled) return; b.disabled = true; const { enqueue } = await import('../lib/core.js');

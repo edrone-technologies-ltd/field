@@ -1809,6 +1809,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const whyTxt = ro ? (holder ? o.next_action || 'אין צעד הבא' : 'ממתין להקצאה') : issuer ? `ההצעה אצל ${issuer}` : (r && whyOf(r)) || (shut ? (s === 'won' && lead && !o.project_id && !isRep() ? 'אושר · לפתוח פרויקט בתפעול' : stName(o) + (o.winner_name ? ' · זוכה: ' + o.winner_name : o.decision_reason ? ' · ' + o.decision_reason : '')) : kind === 'assign' ? 'חסרים אחראי, פעולה או תאריך' : kind === 'no_next' ? 'אין צעד הבא' : o.next_action || 'לא נקבעה פעולה הבאה');
   const dueAt = shut ? null : r?.due_at || o.next_action_at;
   const live = p => p && p.active !== false ? p : null;   // declutter: לא פעיל = לא מוצג בתפקיד בליד (נשאר בתיק הלקוח, בקיפול "לא פעילים")
+  // ui172 (212): משבצת שאיש הקשר בה מוסתר מהקורא (נציג: כספים / שכבת כספים) — השרת מחזיר ריק. מזהה בלי אובייקט = מוסתר, לא "אין"
+  const hidC = { main: !!o.contact_id && !o.contact, site: !!o.site_contact_id && !siteMgr, finance: !!o.finance_contact_id && !finC };
   if (o.contact && !live(o.contact)) o.contact = null;
   const ct = o.contact || (!o.contact_id && o.src?.contact && (o.src.contact.phone || o.src.contact.email || o.src.contact.name) ? { ...o.src.contact, fromSrc: true } : null);
   const pend = typeof o.src?.client_pending === 'string' ? o.src.client_pending : '';   // db/188: לקוח שאיש מכירות כתב ושותף עוד לא קישר
@@ -1898,7 +1900,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const hero = `<div class="sx-hero"><div class="sx-lbl">הצעד הבא</div>${askNext ? nxEd : `<div class="sx-why"><i class="sx-dot ${tone}"></i><b class="grow">${esc(nextTxt)}</b>${due ? `<span class="sx-when ${relTone(due)}">${num(dm(day10(due)))} · ${esc(rel(due))}</span>` : ''}${doneB}</div>`}
       ${okEv ? `<div class="sx-next">${esc(okWhy(okEv))} · ${num(dm(day10(okEv.at)))}</div>` : ''}
       ${handoffNow ? '' : ct?.name && !ct.fromSrc ? `<button type="button" class="sx-next sx-who" id="owho"${ro ? ' disabled' : ''}>מול <b>${esc(ct.name)}${ct.role ? ', ' + esc(ct.role) : ''}</b>${ro ? '' : icon(PEN, 14)}</button>`
-        : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}${acts}</div>`;
+        : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}${acts}</div>`;
     const tools = isRep() ? '' : track;
     // ציר זמן: החדש למעלה. שיחה / פגישה / הערה עם סיכום והמשך; הקצאה, שלב, ובסוף "נפתח"
     const vlab = st => visOf({ type: 'lead', stage: ALIAS.lead[st] || st })[1];
@@ -1923,12 +1925,13 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const phoneLn = p => p?.phone ? `<a class="sx-tel" href="tel:${esc(telNorm(p.phone))}"${OUTA && OUTA + ' data-out="tel"'}><bdi dir="ltr" class="sx-n">${esc(telNorm(p.phone))}</bdi></a>` : '';
     // 202: אנשי קשר — הראשי והאיש באתר: לחיצה = עריכה, "החלפה" = בחירה מאנשי הלקוח (כל הרמות), "+ איש קשר". נציג: רק בליד שבאחריותו
     const who = (p, slot, label) => p ? `<div class="sx-ln${canC ? ' sx-lnb' : ''}"${canC ? ` data-ce="${slot}" role="button" tabindex="0"` : ''}>${av(p.name)}<span class="grow"><b>${esc(p.name || p.role || '')}</b><small>${esc([label, p.role, CT.layerName(p.layer), p.active === false ? 'לא פעיל' : ''].filter(Boolean).join(' · '))}</small>${phoneLn(p)}</span>${callBtns(p)}${canC ? `<button class="chip sm" data-cp="${slot}" type="button">החלפה</button>` : ''}</div>`
+      : hidC[slot] ? `<div class="sx-ln"><span class="grow muted small">${label}: איש קשר מוסתר</span></div>`
       : canC ? `<div class="sx-ln"><span class="grow muted">${label}: אין</span><button class="chip sm" data-cp="${slot}" type="button">בחירה</button></div>` : '';
     const z4 = `<details class="fold sx-z"${!o.contact_id && !ct?.fromSrc && canC ? ' open' : ''}><summary><span class="sh">אנשי קשר ואתר</span><span class="fmeta">${esc([ct?.name, site].filter(Boolean).join(' · '))}</span></summary>
       ${ct?.fromSrc ? `<div class="sx-ln">${av(ct.name)}<span class="grow"><b>${esc(ct.name || ct.role || '')}</b><small>${esc(['מהפרסום · לא אומת', ct.name ? ct.role : ''].filter(Boolean).join(' · '))}</small>${phoneLn(ct)}</span>${callBtns(ct)}${canC && (o.client_id || o.site_id) ? '<button class="chip sm" id="ocsave" type="button">שמירה</button>' : ''}</div>` : ''}
       <div id="oppl">${who(o.contact, 'main', CT.slotName('main'))}
       ${who(live(siteMgr), 'site', CT.slotName('site'))}
-      ${who(live(finC), 'finance', finC?.def ? `כספים · ברירת מחדל מ${finC.def === 'group' ? 'הקבוצה' : 'המזמין'}` : CT.slotName('finance'))}
+      ${isRep() ? '' : who(live(finC), 'finance', finC?.def ? `כספים · ברירת מחדל מ${finC.def === 'group' ? 'הקבוצה' : 'המזמין'}` : CT.slotName('finance'))}
       ${canC ? `<button class="addrow sx-add" type="button" id="ocadd">${icon('plus', 18)} איש קשר</button>` : ''}</div>
       <div class="sx-ln">${av(o.clients?.name || pend)}<span class="grow">${o.clients ? `<a href="#/client/${o.clients.id}"><b>${esc(o.clients.name)}</b></a><small>${parentOrg ? `מזמין · חלק מ<a href="#/client/${parentOrg.id}">${esc(parentOrg.name)}</a>` : 'מזמין'}</small>` : pend ? `<b>${esc(pend)}</b><small>ממתין לקישור ע״י שותף</small>` : '<span class="muted">בלי ארגון</span>'}</span>${ro ? '' : `<button class="chip sm" id="oorg">${o.clients ? 'החלפה' : 'שיוך'}</button>`}</div>
       ${(S || []).map(st => { const [t2, tn] = specSt(st), n = (st.buildings || []).length;
@@ -2035,7 +2038,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $$('.sx-ln[data-ce] a', el).forEach(a => a.addEventListener('click', e => e.stopPropagation()));
   $('#ocadd', el) && ($('#ocadd', el).onclick = () => CT.contactSheet({}, { opp: id, slot: !o.contact_id ? 'main' : !o.site_contact_id ? 'site' : '', places, onSaved: re }));
   // 209: אנשים בעסקה עם תג תפקיד (lib/contacts.js). בלי 209 בשרת — נשארות שלוש השורות שלמעלה
-  CT.renderOppPeople?.($('#oppl', el), { opp: id, canEdit: canC, stage: o.stage, clientIds: [o.client_id, parentOrg?.id, ...endIds].filter(Boolean), siteId: o.site_id, tags, places, payer: finC?.def ? finC : null, onChange: re });
+  CT.renderOppPeople?.($('#oppl', el), { opp: id, canEdit: canC, stage: o.stage, clientIds: [o.client_id, parentOrg?.id, ...endIds].filter(Boolean), siteId: o.site_id, tags, places, payer: finC?.def ? finC : null, onChange: re,
+    mine: o.owner_id === me(), slots: [o.contact_id, o.site_contact_id, o.finance_contact_id] });   // ui172: לבדיקת "קריאה בלבד" של נציג
   // איש קשר מהפרסום: נפתח לעריכה לפני שמירה (לא אומת). מקבל החלטה לא נקבע אוטומטית כאיש הקשר הראשי
   $('#ocsave', el) && ($('#ocsave', el).onclick = () => { const x = o.src?.contact || {};
     CT.contactSheet({ name: x.name || '', role: x.role || '', phone: x.phone || '', email: x.email || '', source_url: x.source_url || '' },

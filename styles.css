@@ -3238,7 +3238,8 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-chc{position:relative;display:flex;gap:8px;align-items:flex-end;padding:8px 0 10px;border-top:1px solid var(--line)}
 .sx-chc .sx-ta{min-height:44px;max-height:160px;resize:none;flex:1;min-width:0}
 .sx-chc .mpop{inset-inline:0;bottom:100%}
-.sx-send{background:var(--lime);border-color:transparent;color:var(--lime-ink)}
+/* ui172: ליים אחד במסך = הפעולה הראשית של השלב; שליחה בשיחה הפנימית משנית */
+.sx-send{background:var(--card2);border-color:var(--line);color:var(--ink)}
 .sx-send:disabled{opacity:.5}
 .sx-ro2{justify-content:flex-start;margin:4px 0 10px}
 .svneed{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.84rem;color:var(--warn);font-weight:600}

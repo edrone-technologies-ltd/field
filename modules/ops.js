@@ -202,16 +202,17 @@ export async function renderOps(el) {
   const absDays = pendAbs.length ? await q(sb.from('work_day_crew').select('user_id,work_days!inner(id,day,status,projects(name))').in('user_id', pendAbs.map(a => a.user_id))
     .gte('work_days.day', pendAbs.map(a => a.date_from).sort()[0]).lte('work_days.day', pendAbs.map(a => a.date_to).sort().at(-1)).eq('work_days.status', 'planned')) : [];
   const absHit = a => absDays.filter(c => c.user_id === a.user_id && c.work_days.day >= a.date_from && c.work_days.day <= a.date_to).map(c => c.work_days).sort((x, y) => x.day < y.day ? -1 : 1);
+  // ui172: ליים אחד במסך = "הצעד הבא" (#hnstep). כפתורי השורה משניים (btn רגיל), דחייה ghost
   const approvals = [
     ...sreq.map(r => `<div class="card stack opr">${oprGo(`#/attendance/${r.user_id}${r.req_start ? '/' + isoDay(new Date(r.req_start)).slice(0, 7) : ''}`, `${esc(name(r.user_id))} · תיקון שעות`,
       `${r.req_start ? dm(isoDay(new Date(r.req_start))) + ' · <bdi dir="ltr">' + hm(r.req_start) + (r.req_end ? '–' + hm(r.req_end) : '') + '</bdi>' : ''}${r.reason ? ' · ' + esc(r.reason) : ''}`, timeAgo(r.created_at))}
-      <div class="row-btns"><button class="btn ghost sm" data-sr="${r.id}" data-ok="0">דחייה</button><button class="btn primary sm" data-sr="${r.id}" data-ok="1">אישור</button></div></div>`),
+      <div class="row-btns"><button class="btn ghost sm" data-sr="${r.id}" data-ok="0">דחייה</button><button class="btn sm" data-sr="${r.id}" data-ok="1">אישור</button></div></div>`),
     ...pendAbs.map(a => `<div class="card stack opr">${oprGo(`#/attendance/${a.user_id}/${a.date_from.slice(0, 7)}`, `${esc(name(a.user_id))} · ${ABS[a.kind] || 'היעדרות'}`,
       `${dm(a.date_from)}${a.date_to !== a.date_from ? '–' + dm(a.date_to) : ''}${a.note ? ' · ' + esc(a.note) : ''}`)}
       ${absHit(a).length ? `<small class="bad">משובץ ${absHit(a).map(w => `${HE_D1[new Date(w.day + 'T12:00').getDay()]} ${dm(w.day)} · ${esc(shortName(w.projects?.name || ''))}`).join(' · ')}</small>` : ''}
-      <div class="row-btns"><button class="btn ghost sm" data-ab="${a.id}" data-ok="0">דחייה</button><button class="btn primary sm" data-ab="${a.id}" data-ok="1" ${absHit(a).length ? `data-swapday="${absHit(a)[0].id}"` : ''}>${absHit(a).length ? 'אישור והחלפה' : 'אישור'}</button></div></div>`),
+      <div class="row-btns"><button class="btn ghost sm" data-ab="${a.id}" data-ok="0">דחייה</button><button class="btn sm" data-ab="${a.id}" data-ok="1" ${absHit(a).length ? `data-swapday="${absHit(a)[0].id}"` : ''}>${absHit(a).length ? 'אישור והחלפה' : 'אישור'}</button></div></div>`),
     ...oreq.map(r => `<div class="card stack opr">${oprGo('#/requests', `${esc(name(r.user_id))} · ${esc(r.category || 'בקשה')}`, esc((r.body || '').slice(0, 160)), timeAgo(r.created_at))}
-      <div class="row-btns"><button class="btn ghost sm" data-or="${r.id}" data-rep="1">תשובה</button><button class="btn primary sm" data-or="${r.id}">טופל</button></div></div>`),
+      <div class="row-btns"><button class="btn ghost sm" data-or="${r.id}" data-rep="1">תשובה</button><button class="btn sm" data-or="${r.id}">טופל</button></div></div>`),
   ];
   approvals.push(...await crCards);
   const pHref = preq.length === 1 && preq[0].monday_item_id ? `https://edroneil-force.monday.com/boards/5099908084/pulses/${preq[0].monday_item_id}" target="_blank" rel="noopener` : '#/purchase';

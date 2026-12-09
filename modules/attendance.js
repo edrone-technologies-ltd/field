@@ -127,7 +127,8 @@ export async function clockOut(open, after) {
 // ---------- כרטיס שעון בבית ----------
 let tick;
 // hint = {label, project_id}: הצוות כבר יצא לדרך ואני עוד לא במשמרת → הכרטיס שואל "להיכנס למשמרת?" ונכנס בלחיצה אחת לפרויקט של היום
-export async function clockCard(box, onChange, hint = null) {
+// quiet (ui172): במסך שכבר יש בו פעולה ראשית (בית המנהל) "כניסה" משני, חוץ מכשהצוות כבר יצא (hint)
+export async function clockCard(box, onChange, hint = null, { quiet = false } = {}) {
   if (!box) return;
   const draw0 = async () => {
     const open = await myOpenShift();
@@ -139,7 +140,7 @@ export async function clockCard(box, onChange, hint = null) {
     const elapsed = () => early() ? 'עוד לא התחילה' : hhmm((Date.now() - new Date(open.start_at)) / 36e5) + ' שעות';
     el.innerHTML = open
       ? `<span class="cl-dot"></span><span class="grow"><b>במשמרת מ-${tm(open.start_at)}</b><small id="cl-t">${elapsed()}</small></span><button class="btn sm ghost" id="cl-out">יציאה</button>`
-      : `<span class="mic">${icon('clock', 20)}</span><span class="grow"><b>לא במשמרת</b>${location.hash.startsWith('#/hours') ? '' : '<small><a href="#/hours">השעות שלי</a></small>'}</span><button class="btn sm primary" id="cl-in">כניסה</button>`;
+      : `<span class="mic">${icon('clock', 20)}</span><span class="grow"><b>לא במשמרת</b>${location.hash.startsWith('#/hours') ? '' : '<small><a href="#/hours">השעות שלי</a></small>'}</span><button class="btn sm${quiet && !hint ? '' : ' primary'}" id="cl-in">כניסה</button>`;
     $('#clockcard')?.remove(); box.prepend(el);
     if (open && (Date.now() - new Date(open.start_at)) / 36e5 > 11) {
       el.insertAdjacentHTML('beforeend', `<div class="cl-warn">משמרת פתוחה ${elapsed()} — שכחת להחתים יציאה? <button class="linkbtn" id="cl-fix">יצאתי בשעה אחרת</button></div>`);
