@@ -1,5 +1,5 @@
 // Service worker: האפליקציה נפתחת גם בלי קליטה, ותמונות שכבר נצפו זמינות מהטלפון.
-const VERSION = 'edrone-field-v179';
+const VERSION = 'edrone-field-v180';
 const SHELL = ['./', 'index.html', 'tour/ops.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'mark.png', 'lib/agreements.js', 'lib/audit.js', 'lib/avail.js', 'lib/bulk.js', 'lib/capture.js', 'lib/contacts.js', 'lib/core.js', 'lib/daytype.js', 'lib/facade.js', 'lib/gates.js', 'lib/handoff.js', 'lib/issue.js', 'lib/labor.js', 'lib/mic.js', 'lib/night.js', 'lib/pay.js', 'lib/photo.js', 'lib/quick.js', 'lib/readiness.js', 'lib/reasons.js', 'lib/report.js', 'lib/service.js', 'lib/share.js', 'lib/store.js', 'lib/sun.js', 'lib/track.js', 'lib/viewer.js', 'lib/views.js', 'lib/ws.js', 'lib/wx.js', 'modules/activity.js', 'modules/admin.js', 'modules/agenda.js', 'modules/appreports.js', 'modules/attendance.js', 'modules/attention.js', 'modules/chat.js', 'modules/clientreport.js', 'modules/clients.js', 'modules/closereq.js', 'modules/compliance.js', 'modules/costs.js', 'modules/dayadmin.js', 'modules/decks.js', 'modules/desk.js', 'modules/dispatch.js', 'modules/equipment.js', 'modules/expenses.js', 'modules/files.js', 'modules/formreq.js', 'modules/home.js', 'modules/inbox.js', 'modules/knowledge.js', 'modules/live.js', 'modules/login.js', 'modules/maint.js', 'modules/master.js', 'modules/news.js', 'modules/onboarding.js', 'modules/ops.js', 'modules/pfiles.js', 'modules/plan.js', 'modules/prestart.js', 'modules/projects.js', 'modules/purchase.js', 'modules/repairs.js', 'modules/reports.js', 'modules/sales-health.js', 'modules/sales.js', 'modules/signoff.js', 'modules/specs.js', 'modules/staff.js', 'modules/tasks.js', 'modules/today.js', 'modules/tour.js', 'modules/visits.js', 'modules/weather.js', 'modules/welcome.js', 'modules/wizard.js', 'modules/zones.js'];
 
 // קבצי הגרסה נשמרים בהתקנה ישירות מהשרת, כך שכל הגרסה עקבית: cache: 'reload' עוקף את מטמון הדפדפן, ו-?v=גרסה עוקף את ה-CDN של GitHub,
@@ -16,7 +16,8 @@ self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c 
   await c.put(u, r);
 }))).then(() => self.skipWaiting())); });
 // האפליקציה שואלת איזו גרסה מפעילה את המסך (גרסה ישנה לא עונה = תקועה)
-self.addEventListener('message', e => { if (e.data === 'ver') e.source?.postMessage({ ver: VERSION }); });
+// 'skip': האפליקציה זיהתה קובץ מגרסה אחרת ומבקשת שהגרסה הממתינה תיכנס עכשיו
+self.addEventListener('message', e => { if (e.data === 'ver') e.source?.postMessage({ ver: VERSION }); else if (e.data === 'skip') self.skipWaiting(); });
 const KEEP = [VERSION, 'edrone-img', 'edrone-cdn', 'edrone-api'];
 const PFILE = /\/storage\/v1\/object\/sign\/field\/projects\/[^/]+\/files\//;
 self.addEventListener('activate', e => {
@@ -26,6 +27,22 @@ self.addEventListener('activate', e => {
     .catch(() => {}).then(() => self.clients.claim()));
 });
 const SHELL_SET = new Set(SHELL.map(f => new URL(f, self.registration.scope).pathname));
+// כל קובץ JS נטען בכתובת עם הגרסה (?v=): כך שום מטמון מתחת ל-service worker (זיכרון של ספארי, מטמון HTTP של 10 דקות, CDN)
+// לא יכול לערבב קובץ ישן עם חדש באותו מסך. v179: core.js מהבוקר נשאר בזיכרון של ספארי ונטען עם מסכים חדשים גם אחרי טעינה מחדש.
+// מפת הייבוא (importmap) נכתבת לתוך index.html כשהוא מוגש מכאן, עם הגרסה של ה-service worker עצמו — הדף והקבצים תמיד מאותה גרסה
+const VQ = 'v=' + VERSION.replace('edrone-field-', '');
+const JS = SHELL.filter(f => /\.js$/.test(f));
+const VMAP = JSON.stringify({ imports: Object.fromEntries(JS.map(f => { const a = new URL(f, self.registration.scope).href; return [a, a + '?' + VQ]; })) });
+const jsRe = new RegExp(`(\\s(?:src|href)=")(${[...JS, 'styles.css'].map(f => f.replace(/[.]/g, '\\.')).join('|')})"`, 'g');
+async function stamp(r) {
+  if (!r || !r.ok || !/text\/html/.test(r.headers.get('content-type') || 'text/html')) return r;
+  let t = await r.text();
+  t = t.replace(jsRe, `$1$2?${VQ}"`);
+  const i = t.search(/<link rel="modulepreload"|<script type="module"/);
+  if (i > 0) t = t.slice(0, i) + `<script type="importmap">${VMAP}</script>\n` + t.slice(i);
+  const h = new Headers(r.headers); h.delete('content-length'); h.set('content-type', 'text/html; charset=utf-8');
+  return new Response(t, { status: r.status, statusText: r.statusText, headers: h });
+}
 const put = (name, req, r) => { if (r && (r.ok || r.type === 'opaque')) { const c = r.clone(); caches.open(name).then(x => x.put(req, c)).catch(() => {}); } return r; };
 // רשת עם גיבוי: עד ms לשרת, אחר כך עותק שמור (אם יש); הרשת ממשיכה ברקע ומעדכנת
 function netFirst(req, name, ms, key = req) {
@@ -71,7 +88,9 @@ self.addEventListener('fetch', e => {
   // קבצי הגרסה (רשימת SHELL): מהטלפון מיד — פתיחה מיידית גם בלי קליטה. גרסה חדשה = service worker חדש שמוריד הכל מחדש
   if (u.origin === location.origin && (SHELL_SET.has(u.pathname) || req.mode === 'navigate' && /\/(index\.html)?$/.test(u.pathname))) {
     const nav = req.mode === 'navigate', key = nav && /\/$/.test(u.pathname) ? new URL('index.html', self.registration.scope).href : req;
-    e.respondWith(caches.open(VERSION).then(c => c.match(key, { ignoreSearch: nav })).then(h => h || fetch(req).then(r => put(VERSION, key, r))).catch(() => caches.match('index.html').then(h => h || Response.error())));
+    // ignoreSearch: הקבצים שמורים בלי ?v= והבקשות מגיעות איתו
+    const got = caches.open(VERSION).then(c => c.match(key, { ignoreSearch: true })).then(h => h || fetch(req).then(r => put(VERSION, key, r)));
+    e.respondWith((nav ? got.then(stamp) : got).catch(() => caches.match('index.html', { ignoreSearch: true }).then(h => h ? stamp(h) : Response.error())));
     return;
   }
   // ספריות בגרסה נעולה (jsdelivr/unpkg/cdnjs) וקבצי גופן — לא משתנים לעולם: מהטלפון קודם

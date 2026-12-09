@@ -309,17 +309,48 @@ function oops(t, off) {
 app.addEventListener('click', e => { if (e.target.closest('[data-retry]')) { haptic('tap'); route(NOANIM); } else if (e.target.closest('[data-report]')) { haptic('tap'); report(); } });
 // רטט קצר בבחירה: פעולה ראשית, לשונית, מקטע, צ׳יפ בחירה, מתג (אנדרואיד; באייפון אין API)
 document.addEventListener('click', e => { if (e.target.closest?.('.btn.primary,.tabs button,.seg button,.chip[aria-pressed],.sw,.wkd,.rdy[data-rdy]')) haptic('tap'); }, { passive: true });
-// קובץ מסך מגרסה קודמת לא נמצא, או מסך חדש שמבקש מ-core.js ישן שבזיכרון פונקציה שעוד לא הייתה בו (עדכון באמצע) — טעינה מחדש אחת, בלי מסך שגיאה
-function chunkErr(e) {
-  if (!/dynamically imported module|Importing a module script failed|error loading dynamically|Failed to fetch|Importing binding name|does not provide an export named|ambiguous indirect export/i.test(String(e?.message || e)) || !navigator.onLine) return false;
-  let tried = false; try { tried = sessionStorage.getItem('rr:chunk') === '1'; sessionStorage.setItem('rr:chunk', '1'); } catch { /* */ }
-  if (tried) return false;
-  location.reload(); return true;
+// קובץ מסך מגרסה קודמת לא נמצא, או מסך חדש שמבקש מ-core.js ישן פונקציה שעוד לא הייתה בו (עדכון באמצע).
+// פעם ראשונה: הגרסה הממתינה נכנסת, מטמונים של גרסאות ישנות נמחקים, וטעינה מחדש עם כתובת חדשה — בלי מסך שגיאה.
+// שוב תוך דקה: כרטיס "גרסה חדשה מוכנה" עם כפתור שמנקה את הכל וטוען מהשרת (לא לולאת טעינות)
+const STALE_RE = /dynamically imported module|Importing a module script failed|error loading dynamically|Importing binding name|does not provide an export named|ambiguous indirect export/i;
+let healing = false;   // טעינה מחדש בדרך — שגיאות נוספות באותו דף לא מציגות כרטיס
+async function healReload() {
+  healing = true;
+  try {
+    const r = await navigator.serviceWorker?.getRegistration();
+    // לא מוחקים מטמונים כאן: הגרסה החדשה אולי עוד מותקנת, ו-activate ב-sw.js מנקה את הישנות בעצמו
+    if (r) { await Promise.race([r.update(), new Promise(ok => setTimeout(ok, 4000))]).catch(() => {}); r.waiting?.postMessage('skip'); }
+  } catch { /* */ }
+  const u = new URL(location.href); u.searchParams.set('r', Date.now().toString(36)); location.replace(u.href);
+}
+// ניקוי מלא: service worker חדש מתקין את כל הגרסה מהשרת (עד 20 שניות), ורק אז טעינה — הדף נטען כבר עם קבצים בגרסה אחת
+async function hardRefresh(b) {
+  // בלי קליטה לא מוחקים כלום: האפליקציה השמורה בטלפון היא מה שמחזיק את העבודה בשטח
+  const up = await fetch('sw.js?x=' + Date.now(), { cache: 'no-store' }).then(r => r.ok, () => false);
+  if (!up) { if (b) b.disabled = false; toast('אין קליטה — נסו שוב'); return; }
+  try {
+    await Promise.all((await navigator.serviceWorker.getRegistrations()).map(x => x.unregister()));
+    await Promise.all((await caches.keys()).filter(k => k.startsWith('edrone-field-v')).map(k => caches.delete(k)));
+    const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    await Promise.race([new Promise(ok => { const w = r.installing || r.waiting; if (!w) return ok(); w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') ok(); }); }), new Promise(ok => setTimeout(ok, 20e3))]);
+  } catch { /* */ }
+  const u = new URL(location.href); u.searchParams.set('r', Date.now().toString(36)); location.replace(u.href);
+}
+function newVerCard() {
+  app.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('sync', 28)}</span><b>גרסה חדשה מוכנה</b><button class="btn primary" data-hard>${icon('sync', 18)} לרענן</button></div>`;
+}
+app.addEventListener('click', e => { const b = e.target.closest('[data-hard]'); if (!b) return; haptic('tap'); b.disabled = true; hardRefresh(b); });
+function chunkErr(e, card = true) {
+  if (!STALE_RE.test(String(e?.message || e)) || !navigator.onLine) return false;
+  if (healing) return true;
+  let tried = false; try { tried = Date.now() - (+sessionStorage.getItem('rr:chunk') || 0) < 60e3; if (!tried) sessionStorage.setItem('rr:chunk', String(Date.now())); } catch { /* */ }
+  if (tried) { if (!card) return false; newVerCard(); return true; }
+  healReload(); return true;
 }
 // שגיאה שלא נתפסה בתוך מסך — אם המסך נשאר ריק (מסך לבן), מציגים כרטיס עם "לנסות שוב"
 const whiteGuard = () => setTimeout(() => { if (state.profile && !app.children.length) app.innerHTML = oops('המסך לא נטען', !navigator.onLine); }, 50);
 addEventListener('error', e => { if (e.error?.name === 'StaleView') { e.preventDefault(); return; } if (e.error || e.message) noteErr(e.error || { message: e.message, stack: `${e.filename}:${e.lineno}:${e.colno}` }); whiteGuard(); });
-addEventListener('unhandledrejection', e => { if (e.reason?.name === 'StaleView') { e.preventDefault(); return; } noteErr(e.reason, 'promise'); if (chunkErr(e.reason)) return; whiteGuard(); });
+addEventListener('unhandledrejection', e => { if (e.reason?.name === 'StaleView') { e.preventDefault(); return; } noteErr(e.reason, 'promise'); if (chunkErr(e.reason, false)) return; whiteGuard(); });
 // מסך איטי שסיים אחרי שכבר עברו למסך אחר — לא דורס את המסך החדש. כל ניווט מקבל "חלון" משלו ל-#app;
 // כתיבה (innerHTML / הוספה) מחלון של ניווט קודם נעצרת בשקט (StaleView), והמסך הישן מפסיק באמצע
 let viewSeq = 0;
@@ -332,7 +363,8 @@ function viewEl() {
     set(t, k, v) { if (my !== viewSeq && (k === 'innerHTML' || k === 'textContent')) throw stale(); return Reflect.set(t, k, v, t); },
   });
 }
-setTimeout(() => { try { sessionStorage.removeItem('rr:chunk'); } catch { /* */ } }, 20000);
+// כתובת הרענון (?r=) לא נשארת בשורת הכתובת
+if (new URLSearchParams(location.search).has('r')) { const u = new URL(location.href); u.searchParams.delete('r'); history.replaceState(history.state, '', u.href); }
 async function routeInner() {
   const app = viewEl();
   const h = location.hash.replace(/^#\/?/, '').split('/');
@@ -459,7 +491,7 @@ if ('serviceWorker' in navigator) {
     if (document.querySelector('.bar,.composer,.modal')) { toast('גרסה חדשה מוכנה — תיטען במעבר המסך הבא'); addEventListener('hashchange', () => location.reload(), { once: true }); }
     else location.reload();
   });
-  navigator.serviceWorker.register('sw.js').then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
   // גרסה תקועה: אם בשרת יש גרסה חדשה והטלפון עדיין על ישנה אחרי דקה — כפתור "עדכן עכשיו" (מנקה את הגרסה השמורה וטוען מחדש)
   let lastChk = 0;
   const stuckChk = async () => {
@@ -474,9 +506,7 @@ if ('serviceWorker' in navigator) {
       await new Promise(ok => setTimeout(ok, 60e3));
       if (navigator.serviceWorker.controller !== ctl || document.getElementById('vstuck')) return;
       const b = document.createElement('button'); b.id = 'vstuck'; b.type = 'button'; b.className = 'vstuck'; b.textContent = 'יש גרסה חדשה · לחץ לעדכון';
-      b.onclick = async () => { b.disabled = true; b.textContent = 'מעדכן…';
-        try { await Promise.all((await navigator.serviceWorker.getRegistrations()).map(x => x.unregister())); await Promise.all((await caches.keys()).filter(k => k.startsWith('edrone-field-v')).map(k => caches.delete(k))); } catch { /* */ }
-        location.reload(); };
+      b.onclick = async () => { b.disabled = true; const t = b.textContent; b.textContent = 'מעדכן…'; await hardRefresh(b); b.textContent = t; };
       document.body.appendChild(b);
     } catch { /* */ }
   };
