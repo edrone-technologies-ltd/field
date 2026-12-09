@@ -54,7 +54,7 @@ const LAST = 'edrone-exp-last';
 const lastGet = () => { try { return JSON.parse(localStorage.getItem(LAST) || '{}'); } catch { return {}; } };
 export async function newExpense(projectId, done, back, file0 = null) {
   const L = lastGet();
-  let cat = CATS[L.cat] && L.cat !== 'other' ? L.cat : 'fuel', file = file0, prevUrl = null;   // "אחר" אף פעם לא ברירת מחדל
+  let cat = CATS[L.cat] && L.cat !== 'other' ? L.cat : null, file = file0, prevUrl = null;   // הקטגוריה האחרונה; בפעם הראשונה בלי בחירה (ושדות הדלק מוסתרים). "אחר" אף פעם לא ברירת מחדל
   if (!projectId) {   // ברירת מחדל: הפרויקט של המשמרת הפתוחה / של יום השטח היום
     projectId = (await cache.get('open-shift').catch(() => null))?.project_id || null;
     if (!projectId) try { const { data } = await sb.from('work_days').select('project_id,work_day_crew!inner(user_id)').eq('day', isoDay()).eq('work_day_crew.user_id', state.user.id).limit(1); projectId = data?.[0]?.project_id || null; } catch { /* */ }
@@ -62,7 +62,7 @@ export async function newExpense(projectId, done, back, file0 = null) {
   const [{ data: projects }, { data: vehicles }] = await Promise.all([sb.rpc('reportable_projects'), sb.from('equipment').select('id,name').eq('kind', 'vehicle')]);
   sheet(`<h3>הוצאה חדשה</h3>
     <label class="rcpt" id="rcl"><img id="rci" alt="" hidden><span class="rcph" id="rcn">${icon('photo', 22)} צילום קבלה</span><input type="file" accept="image/*" capture="environment" id="rc" hidden></label>
-    <div class="chips">${Object.entries(CATS).map(([k, t]) => `<button class="chip" data-c="${k}" aria-pressed="${k === cat}">${t}</button>`).join('')}</div>
+    <div class="chips" id="xcc">${Object.entries(CATS).map(([k, t]) => `<button class="chip" data-c="${k}" aria-pressed="${k === cat}">${t}</button>`).join('')}</div>
     <div class="row"><label class="field grow">סכום (₪)<input type="number" inputmode="decimal" step="0.01" id="xa"></label><label class="field grow">תאריך<input type="date" id="xd" value="${isoDay()}"></label></div>
     <label class="field">ספק / מקום<input type="text" id="xv" placeholder="למשל: פז, חניון עזריאלי"></label>
     <div id="fuel" class="row"><label class="field grow">ליטרים<input type="number" inputmode="decimal" id="xl"></label><label class="field grow">ק״מ ברכב<input type="number" inputmode="numeric" id="xo"></label></div>
@@ -78,6 +78,7 @@ export async function newExpense(projectId, done, back, file0 = null) {
     $$('[data-c]', s).forEach(b => b.onclick = () => { cat = b.dataset.c; $$('[data-c]', s).forEach(x => x.setAttribute('aria-pressed', x === b)); sync(); }); sync();
     $('#rc', s).onchange = e => { file = e.target.files[0] || file; pic(); $('#xa', s)?.focus(); };
     $('#xgo', s).onclick = async () => {
+      if (!cat) { const c = $('#xcc', s); c.classList.remove('need'); void c.offsetWidth; c.classList.add('need'); return toast('מה סוג ההוצאה?'); }
       const amount = +$('#xa', s).value; if (!(amount > 0)) return toast('חסר סכום');
       const go = $('#xgo', s); if (go.disabled) return; go.disabled = true;
       const id = uid(); let receipt_path = null;

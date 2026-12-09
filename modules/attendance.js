@@ -1,5 +1,7 @@
 // נוכחות: כניסה/יציאה בלחיצה (מיקום רק ברגע ההחתמה), השעות שלי, ונוכחות צוות למנהלים (תיקון עם יומן, אישור ונעילה, ייצוא לחשבת השכר).
 import { sb, state, isManager, can, cache, enqueue, sheet, uid, icon, $, $$, esc, toast, confirmBox, ask, HE_DOW, HE_D1, dm, replaceHash, haptic } from '../lib/core.js';
+import { act } from '../lib/track.js';
+import { reasonSheet, REJECT } from '../lib/reasons.js';
 import { computeMonth, inShabbat, CATS, hhmm, ymd, DEFAULTS } from '../lib/labor.js';
 import { estimatePay, PAY_TYPES } from '../lib/pay.js';
 import { errText } from '../lib/audit.js';
@@ -132,18 +134,20 @@ export async function clockCard(box, onChange, hint = null) {
     if (!box.isConnected) return;   // המסך הוחלף בזמן הבדיקה
     clearInterval(tick);
     const el = document.createElement('div'); el.className = 'clock' + (open ? ' on' : ''); el.id = 'clockcard';
-    const elapsed = () => hhmm((Date.now() - new Date(open.start_at)) / 36e5);
+    // כניסה עם שעה עתידית (שעון הטלפון / בקשה מאושרת): "עוד לא התחילה", לא שעות שליליות
+    const early = () => open && Date.now() < new Date(open.start_at);
+    const elapsed = () => early() ? 'עוד לא התחילה' : hhmm((Date.now() - new Date(open.start_at)) / 36e5) + ' שעות';
     el.innerHTML = open
-      ? `<span class="cl-dot"></span><span class="grow"><b>במשמרת מ-${tm(open.start_at)}</b><small id="cl-t">${elapsed()} שעות</small></span><button class="btn sm danger" id="cl-out">יציאה</button>`
+      ? `<span class="cl-dot"></span><span class="grow"><b>במשמרת מ-${tm(open.start_at)}</b><small id="cl-t">${elapsed()}</small></span><button class="btn sm ghost" id="cl-out">יציאה</button>`
       : `<span class="mic">${icon('clock', 20)}</span><span class="grow"><b>לא במשמרת</b>${location.hash.startsWith('#/hours') ? '' : '<small><a href="#/hours">השעות שלי</a></small>'}</span><button class="btn sm primary" id="cl-in">כניסה</button>`;
     $('#clockcard')?.remove(); box.prepend(el);
     if (open && (Date.now() - new Date(open.start_at)) / 36e5 > 11) {
-      el.insertAdjacentHTML('beforeend', `<div class="cl-warn">משמרת פתוחה ${elapsed()} שעות — שכחת להחתים יציאה? <button class="linkbtn" id="cl-fix">יצאתי בשעה אחרת</button></div>`);
+      el.insertAdjacentHTML('beforeend', `<div class="cl-warn">משמרת פתוחה ${elapsed()} — שכחת להחתים יציאה? <button class="linkbtn" id="cl-fix">יצאתי בשעה אחרת</button></div>`);
       $('#cl-fix', el).onclick = () => requestSheet(open, ymd(new Date(open.start_at)).slice(0, 7), draw);
     }
     if (!open && hint) { el.classList.add('hint', 'go'); el.querySelector('.grow').innerHTML = `<b>להיכנס למשמרת?</b><small>${esc(hint.label || 'הצוות יצא לדרך')}</small>`; const ci = $('#cl-in', el); if (ci) ci.textContent = 'כניסה ✓'; haptic('warn'); }
     else if (!open) suggestIn(el);
-    if (open) { tick = setInterval(() => { const t = $('#cl-t'); if (t) t.textContent = elapsed() + ' שעות'; else clearInterval(tick); }, 30000); $('#cl-out', el).onclick = () => clockOut(open, draw); }
+    if (open) { tick = setInterval(() => { const t = $('#cl-t'); if (t) t.textContent = elapsed(); else clearInterval(tick); }, 30000); $('#cl-out', el).onclick = () => clockOut(open, draw); }
     else { const ci = $('#cl-in', el); if (ci) ci.onclick = async () => { if (ci.disabled) return; ci.disabled = true; try { await clockIn(draw, { project_id: hint?.project_id || null }); } finally { if (ci.isConnected) ci.disabled = false; } }; }
   };
   // אחרי כניסה/יציאה/בקשה: המסך שמכיל את הכרטיס מתעדכן (למשל השעות שלי), אחרת רק הכרטיס
@@ -205,10 +209,10 @@ function reqLine(r, sh) {
 function bindDecide(root, reload) {
   $$('[data-dec]', root).forEach(b => b.onclick = async () => {
     const ok = b.dataset.ok === '1';
-    const reply = ok ? '' : await ask('דחיית הבקשה', { multiline: true, placeholder: 'למה נדחה?', ok: 'דחייה' });   // אישור = לחיצה אחת
+    const reply = ok ? '' : await reasonSheet('דחיית הבקשה', REJECT.shift);   // אישור = לחיצה אחת
     if (reply == null || b.disabled) return; const btns = [...b.parentElement.querySelectorAll('button')]; btns.forEach(x => lock(x, true));
     const { error } = await sb.rpc('decide_shift_request', { rid: b.dataset.dec, ok, reply: reply.trim() });
-    if (error) { btns.forEach(x => lock(x, false)); return toast(errText(error), 4000); } toast(ok ? 'אושר — השעות עודכנו' : 'נדחה — העובד קיבל הודעה'); reload();
+    if (error) { btns.forEach(x => lock(x, false)); return toast(errText(error), 4000); } act(ok ? 'appr:hours-ok' : 'appr:hours-no'); toast(ok ? 'אושר — השעות עודכנו' : 'נדחה — העובד קיבל הודעה'); reload();
   });
 }
 const decideBtns = r => `<div class="row-btns"><button class="btn ghost sm" data-dec="${r.id}" data-ok="0">דחייה</button><button class="btn primary sm" data-dec="${r.id}" data-ok="1">אישור</button></div>`;
@@ -241,10 +245,10 @@ const absBtns = a => `<div class="row-btns"><button class="btn ghost sm" data-ad
 function bindAbsDecide(root, reload) {
   $$('[data-adec]', root).forEach(b => b.onclick = async () => {
     const ok = b.dataset.ok === '1';
-    const reply = ok ? '' : await ask('דחיית ההיעדרות', { multiline: true, placeholder: 'למה נדחה?', ok: 'דחייה' });
+    const reply = ok ? '' : await reasonSheet('דחיית ההיעדרות', REJECT.absence);
     if (reply == null || b.disabled) return; const btns = [...b.parentElement.querySelectorAll('button')]; btns.forEach(x => lock(x, true));
     const { error } = await sb.from('absences').update({ status: ok ? 'approved' : 'rejected', manager_id: state.user.id, manager_reply: reply || null, decided_at: new Date().toISOString() }).eq('id', b.dataset.adec);
-    if (error) { btns.forEach(x => lock(x, false)); return toast(errText(error)); } toast(ok ? 'אושר' : 'נדחה — העובד קיבל הודעה'); reload();
+    if (error) { btns.forEach(x => lock(x, false)); return toast(errText(error)); } act(ok ? 'appr:absence-ok' : 'appr:absence-no'); toast(ok ? 'אושר' : 'נדחה — העובד קיבל הודעה'); reload();
   });
 }
 
@@ -373,7 +377,7 @@ export async function renderAttendance(el, month) {
     ${pendAll ? `<section><div class="sh-row"><h3 class="sh">בקשות לאישור</h3>${pendAll > 1 ? `<button class="more" type="button" id="okall">${icon('check', 16)} אישור הכל (${pendAll})</button>` : `<span class="count">1</span>`}</div>
       <div class="list" id="reqs">${(pabs || []).map(a => `<div class="card stack reqcard" data-bk="a:${a.id}"><b>${esc(people.find(x => x.id === a.user_id)?.full_name || '')}</b>${absLine(a)}${absBtns(a)}</div>`).join('')}${(pend || []).map(r => `<div class="card stack reqcard" data-bk="r:${r.id}"><b>${esc(people.find(x => x.id === r.user_id)?.full_name || '')} · ${new Date(r.req_start).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}</b>${reqLine(r, (pShifts || []).find(x => x.id === r.shift_id))}${decideBtns(r)}</div>`).join('')}</div></section>` : ''}
     ${month !== ymd(new Date()).slice(0, 7) ? '' : `<section><div class="sh-row"><h3 class="sh">במשמרת עכשיו</h3><span class="count">${nowOn.length}</span></div>
-      ${nowOn.length ? `<div class="list">${nowOn.map(s => { const p = people.find(x => x.id === s.user_id); return `<a class="lrow" href="#/attendance/${s.user_id}"><span class="cl-dot"></span><span class="grow"><b>${esc(p?.full_name || '')}</b><small>מ-${tm(s.start_at)} · ${hhmm((Date.now() - new Date(s.start_at)) / 36e5)} שעות${s.start_lat != null ? ` · <span class="maplink" data-ll="${s.start_lat},${s.start_lng}">מיקום כניסה</span>` : ' · בלי מיקום'}</small></span></a>`; }).join('')}</div>` : '<div class="empty-line">אף אחד לא במשמרת כרגע</div>'}</section>`}
+      ${nowOn.length ? `<div class="list">${nowOn.map(s => { const p = people.find(x => x.id === s.user_id); return `<a class="lrow" href="#/attendance/${s.user_id}"><span class="cl-dot"></span><span class="grow"><b>${esc(p?.full_name || '')}</b><small>מ-${tm(s.start_at)} · ${Date.now() < new Date(s.start_at) ? 'עוד לא התחילה' : hhmm((Date.now() - new Date(s.start_at)) / 36e5) + ' שעות'}${s.start_lat != null ? ` · <span class="maplink" data-ll="${s.start_lat},${s.start_lng}">מיקום כניסה</span>` : ' · בלי מיקום'}</small></span></a>`; }).join('')}</div>` : '<div class="empty-line">אף אחד לא במשמרת כרגע</div>'}</section>`}
     ${fin ? `<div class="kpis"><div class="kpi"><b>${nis(payTotal)}</b><span>${month === ymd(new Date()).slice(0, 7) ? 'שכר עד עכשיו' : 'שכר החודש'}</span></div><div class="kpi"><b>${hhmm(rows.reduce((a, r) => a + r.R.totals.net, 0))}</b><span>שעות</span></div><div class="kpi"><b>${hhmm(rows.reduce((a, r) => a + r.R.totals.ot125 + r.R.totals.ot150, 0))}</b><span>נוספות</span></div></div>` : ''}
     <section><div class="sh-row"><h3 class="sh">סיכום חודשי</h3>${can('finance') ? '<button class="more" type="button" id="exp">ייצוא לחשבת השכר</button>' : ''}</div>
       ${toLock.length && (month < ymd(new Date()).slice(0, 7) || (month === ymd(new Date()).slice(0, 7) && +ymd(new Date()).slice(8) >= 28)) ? `<button class="btn primary block" id="lockall">${icon('check', 18)} אישור ונעילה · ${toLock.length} עובדים</button>` : ''}

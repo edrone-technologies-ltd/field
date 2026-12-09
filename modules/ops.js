@@ -2,9 +2,11 @@
 // סדר קבוע: מדדים · דורש טיפול (רשימה אחת) · לאישורך · היום בשטח · מחר · המשימות שלי · אתמול.
 // היום ומחר בשטח (צוות, מי החתים, מי אישר הגעה, מזג אוויר) · בעיות (מחושבות מהנתונים, שבוע קדימה) · לאישורך (תיקוני שעות, היעדרויות, בקשות למשרד, רכש).
 import { sb, state, isManager, $, $$, esc, icon, isoDay, dm, HE_D1, HE_DOW, toast, ask, confirmBox, timeAgo, can, initials, sheet, leadMark, shortName, dayLabel } from '../lib/core.js';
+import { act } from '../lib/track.js';
 import { mon } from '../lib/core.js';
 import { attentionItems, sortNeeds, needsList, bindNeeds } from './attention.js';
 import { errText } from '../lib/audit.js';
+import { reasonSheet, REJECT } from '../lib/reasons.js';
 import { nightTag, wxKey, carryNight, isCurrent } from '../lib/night.js';
 
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); };
@@ -14,6 +16,9 @@ const hm = iso => new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', m
 const LIVE = { en_route: 'בדרך', on_site: 'באתר', working: 'בעבודה', issue: 'תקלה', done: 'נסגר' };
 const ABS = { vacation: 'חופשה', sick: 'מחלה', reserve: 'מילואים', unpaid: 'חופש ללא תשלום', other: 'היעדרות' };
 // כרטיס אישור: הכותרת מובילה למקור (השעות של העובד באותו חודש / הבקשה), הכפתורים מאשרים במקום
+// "לידיעה" (בלי מונה): עדכון שבועי, הדרכות, קליטה, הוקרה, עדכון הנהלה בלי אישור, תוקף שעוד לא פג. כל השאר = החלטה / תקלה פתוחה
+const INFO_K = new Set(['weekly', 'tour', 'kb', 'onb', 'kudos']);
+export const isInfo = x => INFO_K.has(x.k) || (x.k === 'news' && x.tone !== 'warn') || (['cert', 'equip'].includes(x.k) && x.tone !== 'bad');
 export const oprGo = (href, title, sub = '', meta = '') => `<a class="oprgo" href="${href}"><span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${meta ? `<small class="muted">${meta}</small>` : ''}<span class="chev">${icon('chev', 16)}</span></a>`;
 
 export async function renderOps(el) {
@@ -206,7 +211,7 @@ export async function renderOps(el) {
       ${absHit(a).length ? `<small class="bad">משובץ ${absHit(a).map(w => `${HE_D1[new Date(w.day + 'T12:00').getDay()]} ${dm(w.day)} · ${esc(shortName(w.projects?.name || ''))}`).join(' · ')}</small>` : ''}
       <div class="row-btns"><button class="btn ghost sm" data-ab="${a.id}" data-ok="0">דחייה</button><button class="btn primary sm" data-ab="${a.id}" data-ok="1" ${absHit(a).length ? `data-swapday="${absHit(a)[0].id}"` : ''}>${absHit(a).length ? 'אישור והחלפה' : 'אישור'}</button></div></div>`),
     ...oreq.map(r => `<div class="card stack opr">${oprGo('#/requests', `${esc(name(r.user_id))} · ${esc(r.category || 'בקשה')}`, esc((r.body || '').slice(0, 160)), timeAgo(r.created_at))}
-      <div class="row-btns"><button class="btn primary sm" data-or="${r.id}">סימון כטופל</button></div></div>`),
+      <div class="row-btns"><button class="btn ghost sm" data-or="${r.id}" data-rep="1">תשובה</button><button class="btn primary sm" data-or="${r.id}">טופל</button></div></div>`),
   ];
   approvals.push(...await crCards);
   const pHref = preq.length === 1 && preq[0].monday_item_id ? `https://edroneil-force.monday.com/boards/5099908084/pulses/${preq[0].monday_item_id}" target="_blank" rel="noopener` : '#/purchase';
@@ -214,8 +219,10 @@ export async function renderOps(el) {
   if (preq.length) approvals.push(`<a class="lrow card" href="${pHref}"><span class="mic">${icon('cart', 19)}</span><span class="grow"><b>${preq.length > 1 ? preq.length + ' בקשות רכש ממתינות' : 'בקשת רכש ממתינה'}</b><small>לאישור ושליחה לספק</small></span><span class="chev">${icon('chev', 18)}</span></a>`);
 
   // צעד הבא אחד (כמו במסך הפרויקט): הדבר הכי דחוף — בעיה חמורה, אחרת מה שמחכה לאישורך, אחרת הראשון ברשימה. הוא לא חוזר ברשימה שמתחת
-  const NS = N.find(x => x.tone === 'bad') || (approvals.length ? { title: approvals.length > 1 ? `${approvals.length} מחכים לאישורך` : 'מחכה לאישורך', appr: true } : N[0]) || null;
-  const N2 = NS && !NS.appr ? N.filter(x => x !== NS) : N;
+  // מספר אחד בכל מקום (מדד, כותרת, סרגל, תג האפליקציה): החלטות בלבד = תקלות/בעיות פתוחות + אישורים. מידע — "לידיעה" מקופל, בלי מונה
+  const Nd = N.filter(x => !isInfo(x)), Ni = N.filter(isInfo), W = Nd.length + approvals.length;
+  state.waitN = W; dispatchEvent(new CustomEvent('edrone:wait', { detail: W }));
+  const NS = Nd.find(x => x.tone === 'bad') || (approvals.length ? { title: approvals.length > 1 ? `${approvals.length} מחכים לאישורך` : 'מחכה לאישורך', appr: true } : Nd[0]) || null;
   const kpi = (n, l, k, tone = '') => n ? `<button class="kpi ${tone}" data-kpi="${k}" aria-haspopup="dialog"><b>${n}</b><span>${l}</span></button>` : `<div class="kpi zero"><b>0</b><span>${l}</span></div>`;   // 0 = שקט ולא לחיץ
   const nextDay = days.find(w => w.day > tm);
   const none = (title, sub) => `<div class="empty-card"><span class="ei">${icon('drone', 24)}</span><span><b>${title}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;
@@ -225,11 +232,11 @@ export async function renderOps(el) {
         : `<div class="lrow slim" id="pushA"><span class="mic">${icon('chat', 18)}</span><span class="grow"><b>${esc(pushA.title)}</b></span>${pushA.btn ? `<button class="btn ghost sm" id="pushOn">${pushA.btn}</button>` : ''}</div>` : ''}
       ${chatA ? `<a class="lrow slim chatA" href="${chatA.list ? '#/inbox' : chatA.href}"><span class="mic">${icon('chat', 18)}</span><span class="grow"><b>${esc(chatA.title)}</b>${chatA.sub ? `<small>${esc(chatA.sub)}</small>` : ''}</span><span class="chev">${icon('chev', 18)}</span></a>` : ''}
       <div id="repfix"></div>
-      <div class="kpis opk">${kpi(dToday.length, 'בשטח היום', 'today')}${kpi(open.length, 'במשמרת', 'shift')}${kpi(N.length, 'לטיפול', 'needs', N.some(i => i.tone === 'bad') ? 'bad' : N.length ? 'warn' : '')}${kpi(approvals.length, 'לאישור', 'appr', approvals.length ? 'warn' : '')}</div>
+      <div class="kpis opk">${kpi(dToday.length, 'בשטח היום', 'today')}${kpi(open.length, 'במשמרת', 'shift')}${kpi(W, 'מחכה לך', 'wait', Nd.some(i => i.tone === 'bad') ? 'bad' : W ? 'warn' : '')}</div>
       ${NS ? (NS.href ? `<a class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep" href="${esc(NS.href)}"${/^https?:/.test(NS.href) ? ' target="_blank" rel="noopener"' : ''}>${esc(NS.title)}</a>` : `<button type="button" class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep">${esc(NS.title)}</button>`) : ''}
       ${week}
-      ${needsList(N2, { limit: 3 })}
-      ${approvals.length ? `<section id="sec-appr"><div class="sh-row"><h3 class="sh">לאישורך</h3><span class="count">${approvals.length}</span></div>${approvals.join('')}</section>` : ''}
+      ${W ? `<section id="sec-wait" class="stack"><div class="sh-row"><h3 class="sh">מחכה לך</h3><span class="count">${W}</span></div>${needsList(Nd, { limit: 3, head: false })}${approvals.length ? `<div id="sec-appr" class="stack">${approvals.join('')}</div>` : ''}</section>` : ''}
+      ${Ni.length ? `<details class="fold" id="sec-info"><summary><span class="sh">לידיעה</span></summary>${needsList(Ni, { limit: 99, head: false, id: 'needs-info' })}</details>` : ''}
       <section id="sec-today"><div class="sh-row"><h3 class="sh">היום בשטח</h3><a class="more" href="#/schedule">לו״ז</a></div>${dToday.length ? `<div class="list">${dToday.map(dayRow).join('')}</div>` : `<div class="empty-line">אין ימי שטח היום${nextDay ? ` · הבא ${dm(nextDay.day)} ${esc(shortName(nextDay.projects?.name))}` : ''}</div>`}</section>
       ${dTom.length ? `<section><h3 class="sh">מחר</h3><div class="list">${dTom.map(dayRow).join('')}</div></section>` : ''}
       <div id="mytasks"></div><div id="yday"></div>`;
@@ -243,14 +250,14 @@ export async function renderOps(el) {
       sheet(`${shead('במשמרת עכשיו', open.length)}${open.length ? `<div class="list">${open.map(x => `<a class="lrow" href="#/attendance/${x.user_id}"><span class="avatar sm">${esc(initials(P.get(x.user_id)?.full_name || ''))}</span><span class="grow"><b>${esc(P.get(x.user_id)?.full_name || '')}</b><small>מ-${hm(x.start_at)} · ${dur(x.start_at)} שעות${(x.start_dist_m || 0) > 800 ? ` · ${(x.start_dist_m / 1000).toFixed(1)} ק״מ מ${esc(x.start_place || 'המשרד')}` : x.start_place ? ' · ' + esc(x.start_place) : ''}</small></span></a>`).join('')}</div>` : none('אף אחד לא במשמרת', '')}
         ${missing.length ? `${shead('משובצים היום ולא החתימו', missing.length)}<div class="list">${missing.map(u => `<a class="lrow" href="#/attendance/${u}"><span class="avatar sm">${esc(initials(P.get(u)?.full_name || ''))}</span><span class="grow"><b>${esc(P.get(u)?.full_name || '')}</b><small>${esc(dToday.find(w => w.crew_lead_id === u || (w.work_day_crew || []).some(c => c.user_id === u))?.projects?.name || '')}</small></span></a>`).join('')}</div>` : ''}
         <a class="btn ghost block" href="#/attendance">נוכחות צוות</a>`); },
-    needs: () => sheet(N.length ? needsList(N, { title: 'לטיפול', limit: 99, id: 'needs-all' }) : none('הכל תחת שליטה', ''), s2 => bindNeeds(s2, N, () => renderOps(el))),
-    appr: () => sheet(`${shead('לאישורך', approvals.length)}${approvals.join('') || none('אין מה לאשר', '')}`, (s2, close) => bindAppr(s2, () => { close(); again(); })),
+    wait: () => sheet(`${shead('מחכה לך', W)}${needsList(Nd, { limit: 99, head: false, id: 'needs-all' })}${approvals.join('')}`, (s2, close) => { bindNeeds(s2, Nd, () => renderOps(el)); bindAppr(s2, () => { close(); again(); }); }),
   };
   $$('[data-kpi]', el).forEach(b => b.onclick = () => KPI[b.dataset.kpi]());
   import('./appreports.js').then(m => m.fixedHome($('#repfix', el))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
   $$('[data-wk]', el).forEach(b => b.onclick = () => wkSheet(b.dataset.wk));
 
-  bindNeeds(el, N2, () => renderOps(el));
+  const nb = $('#needs', el), ib = $('#needs-info', el);
+  if (nb) bindNeeds(nb, Nd, () => renderOps(el)); if (ib) bindNeeds(ib, Ni, () => renderOps(el));
   const hn = $('#hnstep', el); if (hn && !NS.href) hn.onclick = async () => {
     if (NS.appr) return $('#sec-appr', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (NS.list) return sheet(`<h3>${esc(NS.title)}</h3><div class="list">${NS.list.map(l => `<a class="lrow" href="${l.href}" data-close><span class="grow"><b>${esc(l.t)}</b>${l.s ? `<small>${esc(l.s)}</small>` : ''}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div>`);
@@ -270,18 +277,19 @@ export async function renderOps(el) {
     const done = (b, msg) => { toast(msg); const c = card(b); c.classList.add('leaving'); setTimeout(after, 220); };
     const fail = (b, e) => { lock(b, false); toast(errText(e)); };
     $$('[data-sr]', root).forEach(b => b.onclick = async e => { e.preventDefault(); if (b.disabled) return; const ok = b.dataset.ok === '1';
-      const reply = ok ? '' : await ask('סיבת הדחייה', { ok: 'דחייה' }); if (reply === null) return; lock(b, true);
-      const { error } = await sb.rpc('decide_shift_request', { rid: b.dataset.sr, ok, reply: (reply || '').trim() }); if (error) return fail(b, error); done(b, ok ? 'אושר — השעות עודכנו' : 'נדחה — העובד קיבל הודעה'); });
+      const reply = ok ? '' : await reasonSheet('סיבת הדחייה', REJECT.shift); if (reply === null) return; lock(b, true);
+      const { error } = await sb.rpc('decide_shift_request', { rid: b.dataset.sr, ok, reply: (reply || '').trim() }); if (error) return fail(b, error); act(ok ? 'appr:hours-ok' : 'appr:hours-no'); done(b, ok ? 'אושר — השעות עודכנו' : 'נדחה — העובד קיבל הודעה'); });
     $$('[data-ab]', root).forEach(b => b.onclick = async () => { if (b.disabled) return; const ok = b.dataset.ok === '1';
-      const reply = ok ? '' : await ask('סיבת הדחייה', { optional: true, ok: 'דחייה' }); if (reply === null) return; lock(b, true);
+      const reply = ok ? '' : await reasonSheet('סיבת הדחייה', REJECT.absence); if (reply === null) return; lock(b, true);
       const { error } = await sb.from('absences').update({ status: ok ? 'approved' : 'rejected', manager_id: state.user.id, manager_reply: (reply || '').trim() || null, decided_at: new Date().toISOString() }).eq('id', b.dataset.ab);
-      if (error) return fail(b, error); done(b, ok ? 'אושר' : 'נדחה — העובד קיבל הודעה');
+      if (error) return fail(b, error); act(ok ? 'appr:absence-ok' : 'appr:absence-no'); done(b, ok ? 'אושר' : 'נדחה — העובד קיבל הודעה');
       if (ok && b.dataset.swapday) setTimeout(() => import('./dayadmin.js').then(m => m.openDayAdmin(b.dataset.swapday, () => renderOps(el))), 350); });
     $$('[data-crq]', root).forEach(b => b.onclick = async () => { if (b.disabled) return; const ok = b.dataset.ok === '1';
       if (ok && !(await confirmBox('לסגור את הפרויקט בלי חתימת לקוח?', { ok: 'אישור וסגירה' }))) return;
-      const r = await CR.decide(b.dataset.crq, ok); if (r === null) return; if (r !== true) return fail(b, r); lock(b, true);
+      const r = await CR.decide(b.dataset.crq, ok); if (r === null) return; if (r !== true) return fail(b, r); lock(b, true); act(ok ? 'appr:close-ok' : 'appr:close-no');
       done(b, ok ? 'הפרויקט נסגר · עובר לחשבונית' : 'נדחה — המבקש קיבל הודעה'); });
-    $$('[data-or]', root).forEach(b => b.onclick = async () => { if (b.disabled) return; const r = await ask('מה נעשה?', { optional: true, ok: 'סגירת הבקשה' }); if (r === null) return; lock(b, true);
-      const { error } = await sb.from('office_requests').update({ status: 'done', reply: (r || '').trim() || 'טופל', handled_by: state.user.id }).eq('id', b.dataset.or); if (error) return fail(b, error); done(b, 'נסגר — העובד קיבל מענה'); });
+    // "טופל" = לחיצה אחת; "תשובה" (משני) = טקסט חופשי לעובד
+    $$('[data-or]', root).forEach(b => b.onclick = async () => { if (b.disabled) return; const r = b.dataset.rep ? await ask('תשובה לעובד', { ok: 'שליחה וסגירה' }) : ''; if (r === null) return; lock(b, true);
+      const { error } = await sb.from('office_requests').update({ status: 'done', reply: (r || '').trim() || 'טופל', handled_by: state.user.id }).eq('id', b.dataset.or); if (error) return fail(b, error); act(b.dataset.rep ? 'appr:request-reply' : 'appr:request-done'); done(b, 'נסגר — העובד קיבל מענה'); });
   }
 }

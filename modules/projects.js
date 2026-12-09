@@ -1,5 +1,5 @@
 // פרויקטים: מרכז הביצוע. סקירה ממאנדי + אתר ואפיון, תכנית עבודה מהאפיון, שיבוץ ימים, צ׳אט צוות, תקלות וסיכום.
-import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject } from '../lib/core.js';
+import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner } from '../lib/core.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { availability } from '../lib/avail.js';
 import { facadeOrder } from '../lib/sun.js';
@@ -148,6 +148,7 @@ export async function renderProject(el, id, tab = 'o') {
     <div class="pjcnt" id="pjcnt"></div>
     <div class="pjgrid">
       <div class="pjcol stack" id="pjmain">
+        ${p.opp_id && (M || isPartner()) ? '<div id="pjho"></div>' : ''}
         <section id="pjopen"></section>
         <div id="pjready"></div>
         ${!M ? '<div id="pjsafe"></div>' : ''}
@@ -169,6 +170,8 @@ export async function renderProject(el, id, tab = 'o') {
   const lo = isoDay(new Date(Date.now() - 7 * 864e5)), hi = isoDay(new Date(Date.now() + 3 * 864e5));
   if (!M && D.days.some(d => d.crew_lead_id === state.user.id && d.status !== 'cancelled' && d.day >= lo && d.day <= hi))
     import('./pfiles.js').then(m => m.safetyRow($('#pjsafe', el), id)).catch(() => {});
+  // 203: מסירה ממכירות — כרטיס אחד, פעולה אחת (lib/handoff.js)
+  if ($('#pjho', el)) import('../lib/handoff.js').then(m => m.handoffCard($('#pjho', el), id)).catch(() => {});
   lazy('fspec', () => specTab($('#pjspec', el)));
   lazy('fchat', () => chat($('#pjchat', el)));
   lazy('ffile', () => fileBox($('#pjfile', el)));

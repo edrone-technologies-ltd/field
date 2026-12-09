@@ -1,5 +1,6 @@
 // יום שטח: בוקר ← העמסה ← באתר ← בעבודה ← סיום. השלב נגזר ממה שכבר נשמר, כל פעולה נכנסת לתור ונשלחת כשיש קליטה.
 import { coverArt, icon, leadMark, navButtons, thumbUrls } from '../lib/core.js';
+import { act } from '../lib/track.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { sunPlan, sunAdvice, facadeOrder } from '../lib/sun.js';
 import { isNight, nightRange, nightTag, isCurrent, wxKey, add1 } from '../lib/night.js';
@@ -284,7 +285,7 @@ export async function renderDay(el, id) {
   }
   function sLoad() {
     const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []);
-    D.local.loaded ||= [...(D.day.equip_loaded || [])];
+    D.local.loaded ||= D.day.equip_loaded?.length ? [...D.day.equip_loaded] : [...req];   // ממולא מראש: הכל בפנים, לחיצה על פריט = חסר
     const n = D.local.loaded.filter(x => req.includes(x)).length;
     return `${droneGate()}
       <div class="row"><h3 class="grow">ציוד להעמסה</h3><span class="pill ${n === req.length ? 'ok' : 'warn'}">${n}/${req.length}</span></div>
@@ -659,7 +660,7 @@ export async function renderDay(el, id) {
     if (v != null) { bindReview(bar, v, s); document.body.appendChild(bar); return; }
     if (s === 0 && D.day.day > isoDay() && !isManager()) futureBar(bar);   // יום עתידי: לא מתחילים העמסה — רק אישור הגעה
     else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים לאתר</button>`; bar.querySelector('#out').onclick = e => depart(e.currentTarget, []); }   // תיאום / סיור — בלי העמסה
-    else if (s === 0) { bar.innerHTML = `<button class="btn primary" id="nx">מתחילים העמסה</button>`; bar.querySelector('#nx').onclick = () => { D.local.stage = 1; keep(); draw(); }; }
+    else if (s === 0) { bar.innerHTML = `<button class="btn primary" id="nx">מתחילים העמסה</button>`; bar.querySelector('#nx').onclick = () => { act('day:load'); D.local.stage = 1; keep(); draw(); }; }
     if (s === 1) bindLoad(bar);
     if (s === 2) bindSite(bar);
     if (s === 3) bindWork(bar);
@@ -695,14 +696,16 @@ export async function renderDay(el, id) {
     const all = $('#eqall'); if (all) all.onclick = () => { const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []); req.forEach(x => D.local.loaded.includes(x) || D.local.loaded.push(x)); haptic('success'); keep(); draw(); };
     const ack = $('#ack'); if (ack) ack.onchange = () => { D.day.drone_ack = ack.checked; keep(); draw(); };
     const dr = D.day.drone, blocked = dr?.health === 'grounded' || (dr?.health === 'warning' && !D.day.drone_ack);
-    bar.innerHTML = `<button class="btn ghost" id="bk">חזרה</button><button class="btn primary" id="out" ${blocked ? 'disabled' : ''}>יוצאים לאתר</button>`;
+    const req0 = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []), miss0 = req0.filter(x => !D.local.loaded.includes(x)).length;
+    // כלום לא סומן כחסר = כפתור אחד "הכל בפנים · יוצאים". סימון חסר = אותו חלון אישור כמו קודם
+    bar.innerHTML = `<button class="btn ghost" id="bk">חזרה</button><button class="btn primary" id="out" ${blocked ? 'disabled' : ''}>${miss0 ? `יוצאים · חסר ${miss0}` : 'הכל בפנים · יוצאים'}</button>`;
     bar.querySelector('#bk').onclick = () => { D.local.stage = 0; keep(); draw(); };
     bar.querySelector('#out').onclick = async e => {
       const ob = e.currentTarget; if (ob.disabled) return;
       const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []);
       const miss = req.filter(x => !D.local.loaded.includes(x));
       if (miss.length && !(await confirmBox(`יוצאים בלי ${miss.length} פריטים?`, { body: miss.join(' · ') + ' — יירשם כחוסר ויעבור למשרד', ok: 'יוצאים' }))) return;
-      depart(ob, miss);
+      act(miss.length ? 'day:depart-miss' : 'day:depart'); depart(ob, miss);
     };
   }
   async function depart(ob, miss) {
@@ -719,7 +722,7 @@ export async function renderDay(el, id) {
       nudged = null; if (here()) clockNudge();   // ויתר על ההסכמה ("לא עכשיו") — יקבל את ההצעה בלחיצה
   }
   function bindSite(bar) {
-    const a = $('#arrive'); if (a) a.onclick = async () => { if (a.disabled) return; a.disabled = true; stopGeo(); await save('work_days', { arrived_at: new Date().toISOString(), status: 'on_site' }); haptic('success'); draw(); };
+    const a = $('#arrive'); if (a) a.onclick = async () => { if (a.disabled) return; a.disabled = true; act('day:arrive'); stopGeo(); await save('work_days', { arrived_at: new Date().toISOString(), status: 'on_site' }); haptic('success'); draw(); };
     if (a) arrivalWatch(a);
     bindPulse();
     const P0 = secs().map(k => [k, secState(k)]), halt = P0.find(([, S]) => S.stopped || S.grounded);
@@ -741,7 +744,7 @@ export async function renderDay(el, id) {
           $$('[data-st]', s).forEach(x => x.onclick = () => { close(); res(x.dataset.st); }); s.querySelector('.modal').addEventListener('click', ev => { if (ev.target.classList.contains('modal')) res(null); }); }));
         if (!pick || b0.disabled) return; b0.disabled = true;
         if (pick === 'arr') open = arr; }
-      await save('work_days', { status: 'working', opened_at: open, ...(D.day.arrived_at ? {} : { arrived_at: now }) });
+      act('day:start'); await save('work_days', { status: 'working', opened_at: open, ...(D.day.arrived_at ? {} : { arrived_at: now }) });
       toast('עבודה בטוחה'); draw();
     };
   }
@@ -940,7 +943,7 @@ export async function renderDay(el, id) {
         ...(ZD().length && !fpOn() ? { zones_done: zonesPayload(C.zones) } : {}) };   // עם facade_progress — השרת כותב את zones_done (טריגר), לא הטלפון
       // תיקון: בלי סטטוס, זמן סגירה וחתימה — רק נתוני הסיכום. יום שעבר: חתימה קיימת לא נדרסת
       const wasAmend = amend;
-      await save('work_days', amend ? { ...extra, ...fields, monday_dirty: true } : { status: 'done', finished_at: now, ...extra, closed_at: now, ...(light() && !signoff ? {} : { signoff }), ...fields });
+      act(amend ? 'day:amend' : 'day:close'); await save('work_days', amend ? { ...extra, ...fields, monday_dirty: true } : { status: 'done', finished_at: now, ...extra, closed_at: now, ...(light() && !signoff ? {} : { signoff }), ...fields });
       if (fpOn()) await syncMarks();   // אחרי עדכון היום בתור (סדר יצירה): השרת מקבל סימון רק ביום שהתחיל
       (D.prep || []).forEach(t => { if (!t.work_day_id || t.work_day_id === D.day.id) t.status = 'done'; });   // השרת סוגר את ההכנות עם היום (db/109) — גם כאן, שלא יופיעו מחר
       D.local = { stage: null, checks: {}, loaded: null }; D.tried = false; amend = false; await keep();
@@ -980,8 +983,8 @@ export async function renderDay(el, id) {
       };
     });
   }
-  function fabs(bar) {
-    bar.insertAdjacentHTML('afterbegin', `<button class="bsq bad" type="button" id="fiss">${icon('alert', 20)}<small>תקלה</small></button><button class="bsq" type="button" id="fmis" aria-label="חסר בשטח">${icon('cart', 20)}<small>חסר</small></button>`);
+  function fabs(bar) {   // "תקלה" אדום רק כשיש תקלה פתוחה ביום; אחרת ניטרלי
+    bar.insertAdjacentHTML('afterbegin', `<button class="bsq${(D.issues || []).some(i => i.status !== 'closed') ? ' bad' : ''}" type="button" id="fiss">${icon('alert', 20)}<small>תקלה</small></button><button class="bsq" type="button" id="fmis" aria-label="חסר בשטח">${icon('cart', 20)}<small>חסר</small></button>`);
     $('#fiss').onclick = () => issueSheet();
     // חסר לי: הציוד של היום בלחיצה (כמה פריטים יחד) + טקסט חופשי
     $('#fmis').onclick = () => {

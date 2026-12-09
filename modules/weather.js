@@ -1,11 +1,12 @@
-// מזג אוויר וטיסה: מפת האתרים הפעילים (כל אתר בצבע הסטטוס שלו), ולכל אתר — פסק טיסה, 5 נתונים (רוח, משבים, גשם, סבירות לגשם, Kp)
+// מזג אוויר וטיסה: מפת האתרים הפעילים (כל אתר בצבע הסטטוס שלו), ולכל אתר — פסק טיסה, רוח בגובה העבודה (10/80/120 מ', ברירת מחדל 80), משבים, גשם, סבירות לגשם, Kp,
+// פער בין מודלים (ICON/ECMWF/GFS) רק כשהוא גדול, ואזהרת Kp רק כשיש
 // וציר שעות לניתוח היום. בהשראת UAV Forecast. ספים כמו בשיבוץ. הצבעים מבוססי שקיפות — קריאים גם בבהיר וגם בכהה.
 import { sb, $, $$, esc, icon, backBtn, dm, HE_D1, replaceHash, toast, isOpenProject } from '../lib/core.js';
 
-import { ARCH, T, VERDICT, kpSeries, forecast, hourData, dayLevel, daySummary, airBtn } from '../lib/wx.js';
+import { ARCH, T, VERDICT, kpSeries, forecast, hourData, dayLevel, daySummary, airBtn, lvl, ALTS, models, spreadAt, splitBig, dirName } from '../lib/wx.js';
 
 async function sitesList() {
-  const { data } = await sb.from('projects').select('id,name,status_label,monday_group,closed_summary,planned_from,site_id,sites(id,slug,name,lat,lng,address)').not('site_id', 'is', null);
+  const { data } = await sb.from('projects').select('id,name,status_label,monday_group,closed_summary,planned_from,site_id,sites(id,slug,name,lat,lng,address,classification)').not('site_id', 'is', null);
   const today = new Date().toLocaleDateString('en-CA'), m = new Map();
   for (const p of data || []) {
     if (!p.sites?.lat || !isOpenProject(p)) continue;
@@ -27,13 +28,15 @@ export async function renderWeather(el, siteId = '') {
   const head = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">מזג אוויר וטיסה</h1></header>`;
   el.innerHTML = head + '<div class="skel tall"></div>';
   const S = await sitesList().catch(() => []);
-  let FF = [], K = [];
-  try { [FF, K] = await Promise.all([S.length ? forecast(S) : [], kpSeries()]); } catch { FF = []; }
+  let FF = [], K = [], MM = [];
+  try { [FF, K, MM] = await Promise.all([S.length ? forecast(S) : [], kpSeries(), S.length ? models(S).catch(() => []) : []]); } catch { FF = []; }
+  // גובה עבודה: ברירת מחדל 80 מ' (חזיתות), נשמר במכשיר
+  let alt = +(localStorage.getItem('wx-alt') || 80); if (!ALTS.includes(alt)) alt = 80;
   if (!/^#\/weather/.test(location.hash) || !el.isConnected) return;   // המשתמש כבר עבר מסך — לא מציירים עליו
   // מיקום חופשי (כללי, לא קשור לאתר): המיקום שלי / חיפוש / לחיצה במפה. ברירת מחדל כשאין אתרים — המשרד בב״ש
-  let A = null, FA = null;
+  let A = null, FA = null, MA = null;
   let sel = S.length && FF.length ? Math.max(0, S.findIndex(s => s.id === siteId)) : -1;   // -1 = המיקום החופשי
-  const cur = () => sel < 0 ? { s: A, F: FA } : { s: S[sel], F: FF[sel] };
+  const cur = () => sel < 0 ? { s: A, F: FA, M: MA } : { s: S[sel], F: FF[sel], M: MM[sel] };
   const now = new Date(), nowKey = now.toLocaleDateString('en-CA') + 'T' + String(now.getHours()).padStart(2, '0');
   let day = null, hi = -1;
   const short = n => n.replace(/^[^—]*—\s*/, '').slice(0, 16) || n;
@@ -67,7 +70,7 @@ export async function renderWeather(el, siteId = '') {
   }
   async function setPoint(la, ln, name) {
     A = { id: 'x', name, lat: la, lng: ln, projects: [] };
-    try { FA = (await forecast([A]))[0]; } catch { return toastMsg('אין נתוני תחזית כרגע'); }
+    try { [FA, MA] = await Promise.all([forecast([A]).then(v => v[0]), models([A]).then(v => v[0]).catch(() => null)]); } catch { return toastMsg('אין נתוני תחזית כרגע'); }
     sel = -1; if (map) { if (am) am.setLatLng([la, ln]); else am = Lf.circleMarker([la, ln], { radius: 10, weight: 3, color: '#fff', fillColor: '#2F6FEB', fillOpacity: 1 }).addTo(map); map.panTo([la, ln]); }
     draw();
   }
@@ -75,7 +78,7 @@ export async function renderWeather(el, siteId = '') {
   function pick(i) { sel = i; replaceHash('#/weather/' + S[i].id); if (map) map.panTo([S[i].lat, S[i].lng]); draw(); }
 
   function draw() {
-    const { s, F } = cur(); if (!F) return;
+    const { s, F, M } = cur(); if (!F) return;
     const days = [...new Set(F.hourly.time.map(t => t.slice(0, 10)))];
     if (!day || !days.includes(day)) { day = now.getHours() >= 18 ? days[1] : days[0]; hi = -1; }
     const idx = F.hourly.time.map((t, i) => [t, i]).filter(([t]) => t.slice(0, 10) === day).map(([, i]) => i);
@@ -84,12 +87,21 @@ export async function renderWeather(el, siteId = '') {
     $$('[data-s]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === sel));
     marks.forEach((m, i) => m.setStyle({ fillColor: COL[dayLevel(FF[i], K, day)], radius: i === sel ? 12 : 8 }));
     if (am) am.setStyle({ radius: sel < 0 ? 12 : 8 });
-    const tile = (k, label, val, unit) => `<div class="wxt l${d.lv[k]}"><small>${label}</small><b>${val == null ? '—' : val}</b><small>${unit}</small></div>`;
+    // 4 אריחים (2×2): רוח בגובה העבודה · משבים · גשם · Kp. בלי סתירה מול הפסק: אריח שאינו חלק מהפסק לא אדום כשהפסק לא אדום
+    const tile = (lv, label, val, ...subs) => `<div class="wxt l${lv}"><small>${label}</small><b>${val == null ? '—' : val}</b>${subs.filter(Boolean).map(x => `<small>${x}</small>`).join('')}</div>`;
+    const wa = d.alt[alt], dn = dirName(d.dir[alt]), la = alt === 10 ? d.lv.w : Math.min(lvl(wa, T.w), d.L === 2 ? 2 : 1);
+    const sp = spreadAt(F, M, hi, alt);
+    const split = splitBig(sp) ? `<span title="${esc(sp.by.map(([n, x]) => `${n} ${Math.round(x)}`).join(' · '))}">מודלים חלוקים <bdi dir="ltr">${Math.round(sp.lo)}–${Math.round(sp.hi)}</bdi></span>` : '';
+    const tiles = tile(la, alt === 10 ? 'רוח' : `רוח ב-${alt} מ׳`, wa == null ? null : Math.round(wa), `קמ״ש${dn ? ' · ' + dn : ''}`, split)
+      + tile(d.lv.g, 'משבים', Math.round(d.g), 'קמ״ש')
+      + tile(Math.max(d.lv.r, d.lv.p), 'גשם', d.r == null ? null : d.r.toFixed(1), `מ״מ${d.p == null ? '' : ` · ${d.p}%`}`)
+      + tile(d.lv.kp, 'Kp', d.kp, d.kp >= T.kp[0] ? 'לבדוק GPS ומצפן' : 'שקט');
     $('#wxbody', el).innerHTML = `
       <div class="wxv l${d.L}"><b>${VERDICT[d.L]}</b><small>${sel < 0 ? esc(s.name) + ' · ' : ''}${HE_D1[new Date(day + 'T12:00').getDay()]} ${dm(day)} · ${d.t.slice(11, 16)}</small>${win(F, day)}</div>
       ${(s.projects || []).length ? `<div class="wxproj">${s.projects.map(p => `<a class="chip sm" href="#/p/${p.id}">${esc(p.name.replace(/^[^—]*—\s*/, '').slice(0, 34) || p.name)}${p.from ? ' · ' + dm(p.from) : ''}</a>`).join('')}</div>` : ''}
       ${airBtn()}
-      <div class="wxtiles">${tile('w', 'רוח', Math.round(d.w), 'קמ״ש')}${tile('g', 'משבים', Math.round(d.g), 'קמ״ש')}${tile('r', 'גשם', d.r == null ? null : d.r.toFixed(1), 'מ״מ')}${tile('p', 'סבירות לגשם', d.p, '%')}${tile('kp', 'Kp', d.kp, d.kp >= 5 ? 'סערה' : d.kp >= 4 ? 'מוגבר' : 'שקט')}</div>
+      <div class="wxaltrow"><small class="muted">גובה עבודה</small><div class="seg" role="group" aria-label="גובה עבודה">${ALTS.map(h => `<button data-alt="${h}" aria-pressed="${h === alt}">${h} מ׳</button>`).join('')}</div></div>
+      <div class="wxtiles four">${tiles}</div>
       <div class="wxhours" id="wxh">${idx.map(i => { const h = hourData(F, K, i); return `<button class="wxh l${h.L} ${i === hi ? 'on' : ''}" data-h="${i}"><small>${h.t.slice(11, 13)}</small><i style="height:${Math.min(100, Math.round(h.g / 50 * 100))}%"></i><b>${Math.round(h.g)}</b></button>`; }).join('')}</div>
       <div class="wxdays">${days.map(x => `<button class="wxd l${dayLevel(F, K, x)} ${x === day ? 'on' : ''}" data-d="${x}"><b>${x === days[0] ? 'היום' : HE_D1[new Date(x + 'T12:00').getDay()]}</b><small>${dm(x)}</small></button>`).join('')}</div>
       ${S.length > 1 && FF.length === S.length ? `<section class="stack"><div class="sh-row"><h3 class="sh">השבוע באתרים</h3><small class="muted">משבים קמ״ש</small></div><div class="wxgrid" style="--n:${days.length}">
@@ -99,6 +111,7 @@ export async function renderWeather(el, siteId = '') {
     $$('[data-gs]', el).forEach(b => b.onclick = () => { if (b.dataset.gd) { day = b.dataset.gd; hi = -1; } pick(+b.dataset.gs); });
     $$('[data-h]', el).forEach(b => b.onclick = () => { hi = +b.dataset.h; draw(); });
     $$('[data-d]', el).forEach(b => b.onclick = () => { day = b.dataset.d; hi = -1; draw(); });
+    $$('[data-alt]', el).forEach(b => b.onclick = () => { alt = +b.dataset.alt; try { localStorage.setItem('wx-alt', alt); } catch { /* */ } draw(); });
     const on = $('.wxh.on', el); if (on) { const bx = on.parentElement, a = on.getBoundingClientRect(), b = bx.getBoundingClientRect(); bx.scrollBy({ left: a.left - b.left - (b.width - a.width) / 2 }); }   // רק אופקית — המסך לא קופץ למטה
   }
   $$('[data-s]', el).forEach(b => b.onclick = () => pick(+b.dataset.s));

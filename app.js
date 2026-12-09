@@ -62,19 +62,23 @@ async function quickAdd() {
     can('purchase') && `<a class="ctile" href="#/purchase/new" data-close>${icon('cart', 24)}<b>רכש</b></a>`].filter(Boolean);
   sheet(`<h3 class="sh">${pid ? 'חדש בפרויקט' : 'חדש'}</h3><div class="cgrid">${tiles.join('')}</div>
     <button class="rpbtn" id="rpopen">${icon('bug', 17)} בעיה באפליקציה</button>`, (s, close) => {
-    $$('[data-k]', s).forEach(b => b.onclick = () => { close(); newReport(pid, [], b.dataset.k); });
+    const act = n => import('./lib/track.js').then(m => m.act('add:' + n)).catch(() => {});   // מדידה: מה נבחר ב-+
+    $$('[data-k]', s).forEach(b => b.onclick = () => { close(); act(b.dataset.k); newReport(pid, [], b.dataset.k); });
+    $$('a.ctile', s).forEach(a => a.addEventListener('click', () => act(a.getAttribute('href').includes('purchase') ? 'purchase' : 'request')));
     $('#rpopen', s).onclick = () => { close(); report(); };
   });
 }
 // דיווח על בעיה: החלון של + נסגר לפני הצילום, כדי שהצילום יראה את המסך עצמו
 function report() { setTimeout(() => import('./lib/report.js').then(m => m.openReport()).catch(e => { noteErr(e); toast('לא נפתח — נסו שוב'); }), 200); }
+addEventListener('edrone:wait', () => unread());   // הבית של המנהל חישב מחדש את "מחכה לך"
 async function unread() {
   try {
     const { data } = await sb.rpc('my_inbox'); const n = (data || []).reduce((s, c) => s + (c.unread || 0), 0);
     const b = $('#nb'); if (b) { b.hidden = !n; b.textContent = n > 9 ? '9+' : n; }
     // תג על אייקון האפליקציה: הודעות שלא נקראו + (למנהלים) בקשות שממתינות לאישור
     let pend = 0;
-    if (isManager()) { const r = await Promise.all([sb.from('shift_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'), sb.from('absences').select('id', { count: 'exact', head: true }).eq('status', 'pending'), sb.from('expenses').select('id', { count: 'exact', head: true }).eq('status', 'pending')]); pend = r.reduce((t, x) => t + (x.count || 0), 0); }
+    // מנהל: אותו מספר "מחכה לך" של הבית (state.waitN). עד שהבית נטען — בקשות נוכחות; הוצאות רק לכספים (תפעול לא רואה כסף)
+    if (isManager()) { if (state.waitN != null) pend = state.waitN; else { const r = await Promise.all([sb.from('shift_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'), sb.from('absences').select('id', { count: 'exact', head: true }).eq('status', 'pending'), can('finance') ? sb.from('expenses').select('id', { count: 'exact', head: true }).eq('status', 'pending') : { count: 0 }]); pend = r.reduce((t, x) => t + (x.count || 0), 0); } }
     if ('setAppBadge' in navigator) { const t = n + pend; t ? navigator.setAppBadge(t).catch(() => {}) : navigator.clearAppBadge?.().catch(() => {}); }
   } catch {}
 }
@@ -85,7 +89,7 @@ function renderMenu() {
   // שלוש קבוצות קבועות: מה שלי · עבודה בשטח · ניהול. אייקון אחר לכל פריט
   const groups = [
     ['שלי', [
-      (isManager() || !can('today')) && ['#/my', 'calendar', 'הלו״ז שלי', 'ימי שטח, סיורים ומשימות'],   // עובד עם לשונית לו״ז — שם
+      !isManager() && !can('today') && ['#/my', 'calendar', 'הלו״ז שלי', 'ימי שטח, סיורים ומשימות'],   // עובד עם לשונית לו״ז — שם; מנהל — הכרטיס בבית (המסך #/my נשאר)
       ['#/hours', 'clock', 'השעות שלי', 'כניסה, יציאה ובקשות תיקון'],
       ['#/myfile', 'file', 'התיק שלי', 'תלושים ומסמכים'],
       ['#/expenses', 'receipt', 'הוצאות', 'דלק, חניה, אוכל ולינה'],
@@ -94,10 +98,10 @@ function renderMenu() {
       p.role !== 'admin' && myRepKnown() && ['#/myreports', 'bug', 'הדיווחים שלי', 'בעיות באפליקציה ששלחתי'],   // רק כשיש (שותפים: דיווחי תקלות)
     ]],
     ['שטח', [
-      !['crew', 'sales'].includes(state.profile.role) && ['#/weather', 'sun', 'מזג אוויר וטיסה', 'לכל אתר ולכל מקום — רוח, משבים, גשם, Kp'],   // עובד שטח: התחזית בכרטיס היום
+      // מזג אוויר: בכרטיס היום ובשיבוץ. המסך #/weather נשאר (קישורים ו-Ctrl+K), בלי אריח
       ['#/kb', 'book', 'מרכז ידע', 'הדרכות וסרטוני תפעול'],
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
-      isManager() && ['#/reports', 'photo', 'ימי שטח שבוצעו', 'סיכום היום ותמונות לכל פרויקט'],
+      // ימי שטח שבוצעו: בתיק הפרויקט (לשונית הימים). המסך #/reports נשאר, בלי אריח
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
       can('purchase') && ['#/purchase', 'cart', 'מלאי ורכש', 'ספירה, פריטים ובקשות'],
     ]],
@@ -386,7 +390,7 @@ async function routeInner() {
     case 'myreports': return (await import('./modules/appreports.js')).renderMyReports(app, h[1]);   // הדיווחים שלי (#/myreports/<id> = לפתוח דיווח)
     case 'weather': return (await import('./modules/weather.js')).renderWeather(app, h[1] || '');
     case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
-      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'mine');
+      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today');
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);
@@ -429,8 +433,8 @@ async function routeInner() {
 async function wxWarm() {
   if (!navigator.onLine || !state.profile) return;
   try {
-    const { data } = await sb.from('projects').select('id,site_id,lat,lng,sites(lat,lng)').neq('monday_group', 'group_mm5052gw').limit(150);
-    const S = [...new Map((data || []).map(p => { const la = p.sites?.lat ?? p.lat, ln = p.sites?.lng ?? p.lng; return la != null && ln != null ? [p.site_id || p.id, { id: p.site_id || p.id, lat: la, lng: ln }] : null; }).filter(Boolean)).values()];
+    const { data } = await sb.from('projects').select('id,site_id,lat,lng,sites(lat,lng,classification)').neq('monday_group', 'group_mm5052gw').limit(150);
+    const S = [...new Map((data || []).map(p => { const la = p.sites?.lat ?? p.lat, ln = p.sites?.lng ?? p.lng; return la != null && ln != null ? [p.site_id || p.id, { id: p.site_id || p.id, lat: la, lng: ln, classification: p.sites?.classification }] : null; }).filter(Boolean)).values()];
     const wx = await import('./lib/wx.js');
     wx.kpSeries().catch(() => {});
     for (let i = 0; i < S.length; i += 50) await wx.forecast(S.slice(i, i + 50)).catch(() => {});

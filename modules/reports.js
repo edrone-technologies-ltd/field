@@ -23,8 +23,8 @@ export async function newReport(projectId, links = [], type = null) {
   if (T) {
     if (T.noProject) return open(T.k);
     if (projectId) return open(T.k, projectId);
-    // תקלה כשיש לי יום שטח היום: ישר ליום (בלי בחירת פרויקט)
-    if (T.k === 'issue') { const w = await myDayNow(); if (w) return issueSheet(w.project_id, null, null, w.id); }
+    // הוצאה ותקלה: ישר לטופס, הפרויקט ממולא מראש (יום השטח / המשמרת) ובורר בתוך הטופס
+    if (T.k === 'issue' || T.k === 'expense') return quickOpen(T.k);
     const again = () => pickProject(pid => open(T.k, pid, again), () => newReport()); return again();
   }
   if (projectId) return pickType(projectId);
@@ -32,7 +32,7 @@ export async function newReport(projectId, links = [], type = null) {
   sheet(`<h3>חדש</h3><div class="menu">${TYPES.filter(t => t.ok()).map(t => `<button class="lrow" data-t="${t.k}"><span class="mic">${icon(t.ic, 20)}</span><span class="grow"><b>${t.t}</b><small>${t.s}</small></span><span class="chev">${icon('chev', 18)}</span></button>`).join('')}${links.map(([h, ic, t, d]) => `<a class="lrow" href="${h}" data-close><span class="mic">${icon(ic, 20)}</span><span class="grow"><b>${t}</b><small>${d}</small></span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div>
     <button class="btn ghost block" data-close>ביטול</button>`, (s, close) => {
     $$('[data-t]', s).forEach(b => b.onclick = async () => { close(); const t = TYPES.find(x => x.k === b.dataset.t); if (t.noProject) return open(t.k);
-      if (t.k === 'issue') { const w = await myDayNow(); if (w) return issueSheet(w.project_id, null, null, w.id); }
+      if (t.k === 'issue' || t.k === 'expense') return quickOpen(t.k, () => newReport());
       const again = () => pickProject(pid => open(t.k, pid, again), () => newReport()); again(); });
   });
 }
@@ -44,6 +44,12 @@ async function pickProject(then, back) {
     $('#rq', s).oninput = e => $$('[data-p]', s).forEach(b => b.hidden = !b.dataset.n.includes(e.target.value.trim()));
     $$('[data-p]', s).forEach(b => b.onclick = async () => { try { await sb.rpc('join_project', { p: b.dataset.p }); } catch {} close(); then(b.dataset.p); });
   }, { back });
+}
+// הוצאה / תקלה בלי פרויקט נתון: בלי מסך "על איזה פרויקט?". תקלה ביום השטח שלי → שייכת ליום; אחרת בורר בטופס
+async function quickOpen(k, back) {
+  if (k === 'expense') return import('./expenses.js').then(m => m.newExpense(null, null, back));
+  const w = await myDayNow(); if (w) return issueSheet(w.project_id, null, back, w.id);
+  return issueSheet(null, null, back);
 }
 function pickType(pid) {
   sheet(`<h3>מה חדש?</h3><div class="menu">${TYPES.filter(t => t.ok()).map(t => `<button class="lrow" data-t="${t.k}"><span class="mic">${icon(t.ic, 20)}</span><span class="grow"><b>${t.t}</b><small>${t.s}</small></span><span class="chev">${icon('chev', 18)}</span></button>`).join('')}</div>
@@ -91,9 +97,16 @@ async function myDayNow() {
 }
 const ISSUE_KIND = { 'רחפן': 'equipment', 'ציוד': 'equipment', 'בטיחות': 'safety', 'כמעט תאונה': 'near_miss', 'אתר': 'site', 'לקוח': 'site', 'אחר': 'other' };
 // dayId: יום השטח שאליו התקלה שייכת (לא חובה). מספיק סוג בלחיצה, מילים או תמונה
-export function issueSheet(pid, after, back, dayId = null) {
+// pid ריק: ברירת מחדל מהמשמרת הפתוחה, ובורר פרויקט בטופס (רק פרויקטים שמותר לי לדווח עליהם — reportable_projects)
+export async function issueSheet(pid, after, back, dayId = null) {
   const L0 = last.get('ikind'); let kind = Object.keys(ISSUE_KIND).includes(L0) ? L0 : null, crit = false, files = [];   // הסוג האחרון — מסומן מראש
-  sheet(`<h3>תקלה / אירוע בטיחות</h3><div class="chips big" id="ikc">${Object.keys(ISSUE_KIND).map((k, i) => `<button class="chip${i || kind ? '' : ' sugg'}" data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div>
+  let projects = null;
+  if (!pid) {
+    const { data, error } = await sb.rpc('reportable_projects'); if (error) return toast(errText(error, 'רשימת הפרויקטים לא נטענה — נסו שוב'));
+    projects = data || []; const sh = (await cache.get('open-shift').catch(() => null))?.project_id;
+    pid = projects.some(p => p.id === sh) ? sh : projects.length === 1 ? projects[0].id : null;
+  }
+  sheet(`<h3>תקלה / אירוע בטיחות</h3>${projects ? `<label class="field">פרויקט<select id="ipj"><option value="">${projects.length ? 'בחרו פרויקט' : 'אין פרויקט שאתם משובצים אליו'}</option>${projects.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}<div class="chips big" id="ikc">${Object.keys(ISSUE_KIND).map((k, i) => `<button class="chip${i || kind ? '' : ' sugg'}" data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div>
     <textarea id="ib" rows="4" placeholder="מה קרה, איפה, מה נעשה"></textarea>
     <label class="tog"><span>קריטי — העבודה נעצרה / סכנה</span><span class="sw"><input type="checkbox" id="ic"><i></i></span></label>
     <label class="btn ghost block">${icon('photo', 18)} תמונות<input type="file" accept="image/*" multiple id="ip" hidden></label><div id="ipn" class="small muted"></div>
@@ -104,7 +117,9 @@ export function issueSheet(pid, after, back, dayId = null) {
     $('#isend', s).onclick = async () => {
       const text = $('#ib', s).value.trim();
       if (!kind) { const c = $('#ikc', s); c.classList.remove('need'); void c.offsetWidth; c.classList.add('need'); return toast('מה סוג התקלה?'); }   // סיווג חובה — בלי "אחר" שקט (לקח מסמנטו)
+      if (projects) { pid = $('#ipj', s).value || null; if (!pid) { $('#ipj', s).focus(); return toast('על איזה פרויקט?'); } }
       if ($('#isend', s).disabled) return; $('#isend', s).disabled = true;
+      if (projects) try { await sb.rpc('join_project', { p: pid }); } catch { /* */ }
       const body = text ? (['רחפן', 'לקוח'].includes(kind) ? `${kind}: ${text}` : text) : files.length && kind === 'אחר' ? 'תקלה (בתמונה)' : kind;
       const row = { id: uid(), project_id: pid, ...(dayId ? { work_day_id: dayId } : {}), kind: ISSUE_KIND[kind] || 'other', severity: crit ? 'critical' : 'normal', body, opened_by: state.user.id, created_at: new Date().toISOString() };
       last.set('ikind', kind); await enqueue({ kind: 'insert', table: 'issues', row });

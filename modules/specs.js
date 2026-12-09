@@ -44,7 +44,7 @@ async function fetchSites() {
 }
 // sites בלי select('*'): מ-db/184 ל-authenticated יש SELECT לפי עמודה, וכל העמודות חוץ מ-spec_margin (מרווח, שותפים בלבד דרך site_spec_margins).
 // עמודה חדשה ב-sites: להוסיף כאן וגם grant select (col) on public.sites to authenticated במיגרציה שלה.
-const SITE_COLS = 'id,slug,name,subtitle,client_id,address,lat,lng,contact_name,contact_phone,classification,access_notes,group_word,cover_path,is_active,created_at,kind,monday_lead_id,lead_stage,lead_group,visit_date,lead_owner,lead_notes,scope_text,geo_source,geo_at,geo_by,map_path,monday_spec_item_id,spec_pushed_at,spec_photos_synced,spec_facade_synced,merged_into,service,pilot_project_item,geo_query,geo_tried_at,access_auto,archived_at,archived_reason,archived_by,visit_time,visit_by,visit_dirty,visit_pushed,visit_pushed_at,visit_with';
+const SITE_COLS = 'id,slug,name,subtitle,client_id,address,lat,lng,contact_name,contact_phone,classification,access_notes,group_word,cover_path,is_active,created_at,kind,monday_lead_id,lead_stage,lead_group,visit_date,lead_owner,lead_notes,scope_text,geo_source,geo_at,geo_by,map_path,monday_spec_item_id,spec_pushed_at,spec_photos_synced,spec_facade_synced,merged_into,service,pilot_project_item,geo_query,geo_tried_at,access_auto,archived_at,archived_reason,archived_by,visit_time,visit_by,visit_dirty,visit_pushed,visit_pushed_at,visit_with,end_client_id';
 const SITE_FULL = SITE_COLS + ',site_lead_private(lead_notes,lead_stage,lead_group,lead_owner),buildings(*,plan_images(*),specs(*))';   // כולל sites.service — מה מוצג בטופס. מידע הליד בטבלה נפרדת (db/150): RLS מחזיר רק למנהל
 const leadPriv = x => { Object.assign(x, { lead_notes: null, lead_stage: null, lead_group: null, lead_owner: null }, [].concat(x.site_lead_private || [])[0] || {}); delete x.site_lead_private; return x; };
 const prepSite = data => { leadPriv(data); data.buildings.sort((a, b) => a.sort - b.sort);
@@ -431,7 +431,7 @@ export async function renderSite(el, slug, tab = 'b') {
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);
   el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header>
-    <div id="sctc"></div><div id="sbrief"></div>
+    ${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div>
     ${siteTools(s, { price: true, days: Math.ceil(days - 1e-3) })}
     <div class="kpis"><div class="kpi"><b>${done}/${n}</b><span>מבנים הושלמו</span></div><div class="kpi"><b>${days ? nf(Math.ceil(days - 1e-3)) : '—'}</b><span>ימי עבודה${days % 1 ? ` (${nf(days)} עוגל)` : ''}</span></div>
       ${(a => a ? `<div class="kpi"><b>${nf(a)}</b><span>מ״ר לפי התכנית</span></div>` : `<div class="kpi"><b>${s.buildings.length - done}</b><span>נשארו לאפיון</span></div>`)(s.buildings.reduce((t, b) => t + Number(b.facade_area_m2 || 0), 0))}</div>
@@ -442,7 +442,11 @@ export async function renderSite(el, slug, tab = 'b') {
   bindCopy(el); bindSiteTools(s, { days: Math.ceil(days - 1e-3), opts });
   import('../lib/contacts.js').then(async m => { await m.renderContacts($('#sctc'), { siteId: s.id, clientId: s.client_id, org: s.name, empty: s.contact_name || s.contact_phone ? contactCard(s.contact_name, s.contact_phone) : '' }); const c = $('#sctc'); if (c) bindCopy(c); });
   import('../lib/audit.js').then(m => m.signature($('#sig'), { site_id: s.id }));
+  // 203: מקבל השירות באתר (sites.end_client_id, 202) — שורה אחת. מי שלא רואה את הארגון — לא מוצג
+  if (s.end_client_id) sb.from('clients').select('id,name').eq('id', s.end_client_id).maybeSingle().then(({ data: ec }) => { const x = $('#secl'); if (!x || !ec?.name) return;
+    x.innerHTML = `מקבל שירות: ${isManager() ? `<a href="#/client/${ec.id}">${esc(ec.name)}</a>` : esc(ec.name)}`; x.hidden = false; }).catch(() => {});
   siteBrief($('#sbrief'), s);
+  import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr'), s.id)).catch(() => {});   // 210: מועד הבא / הסכם שירות
   $$('.tabs button', el).forEach(b => b.onclick = () => replaceHash(`#/site/${slug}${b.dataset.t === 'c' ? '/chat' : ''}`));
   const body = $('#tabbody');
   if (tab === 'c') { const { renderWorkChat } = await import('./chat.js'); return renderWorkChat(body, { site: s }); }   // "לפני ביצוע" של האתר (db/133)

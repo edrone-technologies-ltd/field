@@ -2,9 +2,10 @@
 // ← מקבל שירות באתר (sites.end_client_id → kind=end_client). כרטיס קבוצה מרכז הכל: חברות, אתרים, לידים / הצעות, עבודות, ואנשי קשר מכל הרמות
 // עם תג רמה. אנשי קשר של הקבוצה (כספים, תיאום) מוצגים גם בכל חברה שתחתיה. פרטי הארגון נערכים כאן (שותפים, client_save).
 // תפעול: בלי כסף ובלי אנשי קשר מסחריים (RLS). לקוח שאוחד לאתר (archived_at) לא ברשימה; הכרטיס שלו מפנה לאתר.
-import { sb, isManager, isPartner, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, isoDay, sheet, toast } from '../lib/core.js';
+import { sb, isManager, isPartner, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, navUrls, isoDay, sheet, toast } from '../lib/core.js';
 import { hideMoneyText } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
+import { projPhase } from '../lib/handoff.js';
 // כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים
 const noMoney = t => hideMoneyText(t) || null;   // core.js — אותו כלל בכל האפליקציה
 const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,client_id,end_client_id,buildings(id,specs(status))';
@@ -116,14 +117,20 @@ async function siteSheet(s, names, onChange) {
   const CT = await import('../lib/contacts.js');
   const end = s.end_client_id ? { id: s.end_client_id, name: names[s.end_client_id] || '' } : null;
   sheet(`<h3>${esc(s.name)}</h3>
-    <div class="cl-facts">${s.client_id ? `<span>בעלים / מפעיל: <a href="#/client/${s.client_id}">${esc(names[s.client_id] || '')}</a></span>` : ''}${s.address ? `<span>${esc(s.address)}</span>` : ''}</div>
+    <div class="cl-facts">${s.client_id ? `<span class="cl-own">בעלים / מפעיל: <a href="#/client/${s.client_id}">${esc(names[s.client_id] || '')}</a></span>` : ''}${s.address ? `<span>${esc(s.address)}</span>` : ''}</div>
     <div class="sx-ln cl-end"><span class="grow">${end ? `<a href="#/client/${end.id}"><b>${esc(end.name)}</b></a><small>מקבל השירות באתר</small>` : '<span class="muted">מקבל שירות: המזמין עצמו</span>'}</span>
       ${isPartner() ? `<button class="chip sm" id="sen" type="button">${end ? 'החלפה' : 'הוספה'}</button>` : ''}</div>
     <div id="sef" hidden><label class="field">מקבל השירות<input id="sei" placeholder="למשל: בסיס, רשות, דייר" autocomplete="off"></label></div>
-    <div id="sct"></div>
+    <div id="sorg"></div>
+    ${s.lat ? navButtons(s.lat, s.lng, s.address || s.name) : ''}
+    <div id="sagr"></div><div id="sct"></div>
     <div class="row-btns">${s.slug ? `<a class="btn ghost" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}<button class="btn ghost" data-close>סגירה</button></div>`, (sh, close) => {
+    // 209: ארגונים באתר ותפקידם (site_orgs). כשנטען — מחליף את שורות הבעלים ומקבל השירות
+    CT.renderSiteOrgs?.($('#sorg', sh), { siteId: s.id, names, onChange }).then(ok => { if (ok) [$('.cl-own', sh), $('.cl-end', sh), $('#sef', sh)].forEach(x => x && x.remove()); });
+    import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr', sh), s.id)).catch(() => {});   // 210: הסכם שירות
     const tags = { ['s:' + s.id]: 'אתר', ...(end ? { [end.id]: 'מקבל שירות' } : {}) };
-    CT.renderContacts($('#sct', sh), { siteId: s.id, clientIds: end ? [end.id] : null, siteIds: [s.id], names: { ...names, ['s:' + s.id]: s.name }, org: end?.name || names[s.client_id] || '', tags, title: 'אנשי קשר באתר' });
+    CT.renderContacts($('#sct', sh), { siteId: s.id, clientIds: end ? [end.id] : null, siteIds: [s.id], names: { ...names, ['s:' + s.id]: s.name }, org: end?.name || names[s.client_id] || '', tags, title: 'אנשי קשר באתר',
+      empty: s.contact_phone ? `<div class="lrow ctc"><span class="grow"><b>${esc(s.contact_name || '')}</b><small><bdi dir="ltr">${esc(local(s.contact_phone))}</bdi></small></span><a class="ct-ib" href="tel:${local(s.contact_phone)}" aria-label="חיוג">${icon('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', 18)}</a><a class="ct-ib wa" href="https://wa.me/${intl(s.contact_phone)}" target="_blank" rel="noopener" aria-label="וואטסאפ">${icon('chat', 18)}</a></div>` : '' });
     $('#sen', sh) && ($('#sen', sh).onclick = () => { $('#sef', sh).hidden = false; const inp = $('#sei', sh); inp.focus();
       CT.orgField(inp, { kinds: ['end_client', 'company'], add: 'end_client', onPick: async x => { if (!x?.client) return;
         const { error } = await sb.rpc('site_org_save', { p_site: s.id, p: { end_client_id: x.client.id } });
@@ -147,9 +154,13 @@ export async function renderClient(el, id) {
   const names = Object.fromEntries(A.map(x => [x.id, x.name])); names[id] = c.name;
   const isGroup = c.kind === 'group';
   const [{ data: ps }, { data: sites }, { data: sib }] = await Promise.all([
-    sb.from('projects').select('id,name,site_id,client_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(status)').in('client_id', ids),
+    sb.from('projects').select('id,name,site_id,client_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(day,status)').in('client_id', ids),
     sb.from('sites').select(SITE_SEL).or(`client_id.in.(${ids.join(',')}),end_client_id.eq.${id}`).eq('is_active', true).is('merged_into', null),
     c.grp && !c.parent_id && !kids.length ? sb.from('clients').select('id,name').eq('grp', c.grp).neq('id', id).is('archived_at', null).order('name') : Promise.resolve({ data: [] })]);
+  // 203: עבודות באתרים שהארגון מקבל בהם שירות (end_client_id) — הפרויקט רשום על המזמין, לא עליו
+  const endSites = (sites || []).filter(x => x.end_client_id === id && !ids.includes(x.client_id)).map(x => x.id);
+  if (endSites.length) { const { data: pe } = await sb.from('projects').select('id,name,site_id,client_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(day,status)').in('site_id', endSites);
+    const have = new Set((ps || []).map(x => x.id)); (pe || []).forEach(x => { if (!have.has(x.id)) (ps || []).push(x); }); }
   const P = (ps || []).sort((a, b) => ((b.actual_from || b.planned_from || '') > (a.actual_from || a.planned_from || '') ? 1 : -1));
   // אתרים: של הארגון / החברות שתחתיו / שהוא מקבל בהם שירות + אתרים של הפרויקטים; פרויקט בלי אתר — תחת "בלי אתר"
   const S = new Map((sites || []).map(s => [s.id, { ...s, projects: [] }]));
@@ -172,28 +183,30 @@ export async function renderClient(el, id) {
   const rates = [...(vs || []), ...(sg || [])].map(x => x.rating).filter(Boolean), avg = rates.length ? rates.reduce((t, x) => t + x, 0) / rates.length : 0;
   const days = p => Math.max(Number(p.field_days_actual || 0), (p.work_days || []).filter(w => w.status === 'done').length);
   const who = cid => ids.length > 1 && cid && cid !== id ? names[cid] : '';
-  const prow = p => `<a class="lrow" href="#/p/${p.id}"><span class="grow"><b>${esc(p.name)}</b><small>${[who(p.client_id), range(p), days(p) ? `${days(p)} ימי שטח` : ''].filter(Boolean).map(esc).join(' · ')}</small></span><span class="pill ${p.monday_group === ARCH ? '' : String(p.status_label || '').startsWith('הסתיים') || p.status_label === 'שולם ✓' ? 'ok' : 'lime'}">${p.monday_group === ARCH ? 'ארכיון' : esc(stLabel(p.status_label))}</span></a>`;
+  const prow = p => `<a class="lrow" href="#/p/${p.id}"><span class="grow"><b>${esc(p.name)}</b><small>${[who(p.client_id), range(p), isOpenProject(p) ? projPhase(p).t : days(p) ? `${days(p)} ימי שטח` : ''].filter(Boolean).map(esc).join(' · ')}</small></span><span class="pill ${p.monday_group === ARCH ? '' : String(p.status_label || '').startsWith('הסתיים') || p.status_label === 'שולם ✓' ? 'ok' : 'lime'}">${p.monday_group === ARCH ? 'ארכיון' : esc(stLabel(p.status_label))}</span></a>`;
   const active = P.filter(isOpenProject);
   const years = [...new Set(P.map(yr).filter(Boolean))];
   const crumbs = ups.length ? `<div class="cl-up">${ups[0].kind === 'group' ? 'בקבוצה' : 'חלק מ'}: ${ups.slice().reverse().map(u => `<a href="#/client/${u.id}">${esc(u.name)}</a>`).join(' ‹ ')}</div>` : '';
   const facts = [`<span class="pill">${kindName(c.kind)}</span>`, c.hp ? `<span>ח״פ <bdi dir="ltr">${esc(c.hp)}</bdi></span>` : '', c.sector ? `<span>${esc(c.sector)}</span>` : '', c.website ? `<a href="${esc(webHref(c.website))}" target="_blank" rel="noopener"><bdi dir="ltr">${esc(c.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</bdi></a>` : ''].filter(Boolean);
+  const archP = [];   // declutter r2: עבודות בארכיון של כל האתרים — קיפול אחד בסוף
+  const city = a => { const t = String(a || '').split(',').map(x => x.trim()).filter(Boolean); return t.length > 1 ? t[t.length - 1] : t[0] || ''; };
   const siteRow = s => { const B = s.buildings || [], dn = B.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, touched = B.some(b => ((b.specs?.[0] || b.specs)?.status || 'new') !== 'new');
     const en = s.end_client_id && s.end_client_id !== id ? names[s.end_client_id] : '', own = s.client_id && s.client_id !== id ? names[s.client_id] : '';
-    return `<section class="stack csite"><div class="sh-row"><button type="button" class="sh cl-sbtn" data-site="${s.id}">${esc(s.name)}</button>${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}">אפיון ${dn}/${B.length}</a>` : ''}</div>
-      ${own || en || s.address ? `<div class="small muted">${[own, en ? 'מקבל שירות: ' + en : '', s.address].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
-      ${s.contact_phone ? `<div class="row csct"><span class="grow small"><b>${esc(s.contact_name || '')}</b> <bdi dir="ltr" class="muted">${esc(local(s.contact_phone))}</bdi></span><a class="chip sm" href="tel:${local(s.contact_phone)}">חיוג</a><a class="chip sm" href="https://wa.me/${intl(s.contact_phone)}" target="_blank" rel="noopener">וואטסאפ</a></div>` : ''}
-      ${s.lat ? navButtons(s.lat, s.lng, s.address || s.name) : ''}
-      ${s.projects.length ? `<div class="list">${s.projects.map(prow).join('')}</div>` : ''}</section>`; };
+    const live = s.projects.filter(p => p.monday_group !== ARCH); archP.push(...s.projects.filter(p => p.monday_group === ARCH));
+    const nu = s.lat ? navUrls(s.lat, s.lng, s.address || s.name) : null;
+    return `<div class="lrow cl-site" data-site="${s.id}" role="button" tabindex="0"><span class="grow"><b>${esc(s.name)}</b>${own || en || s.address ? `<small>${[own, en ? 'מקבל שירות: ' + en : '', city(s.address)].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span>
+      ${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}" data-stop>אפיון ${dn}/${B.length}</a>` : ''}${nu ? `<a class="ct-ib" href="${nu.waze}" target="_blank" rel="noopener" aria-label="ניווט ל${esc(s.name)}" data-stop>${icon('pin', 18)}</a>` : ''}<span class="chev">${icon('chev', 18)}</span></div>
+      ${live.map(p => prow(p).replace('class="lrow"', 'class="lrow cl-sub"')).join('')}`; };
   el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : '#/clients')}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button>' : ''}</header>
     <div class="stack lg">
-      <div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div>
-        ${noMoney(c.notes) ? `<small class="muted clamp3">${esc(noMoney(c.notes))}</small>` : ''}</div>
-      ${(() => { const k = [[ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })()}
+      ${crumbs || facts.length > 1 || noMoney(c.notes) ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div>
+        ${noMoney(c.notes) ? `<small class="muted clamp3">${esc(noMoney(c.notes))}</small>` : ''}</div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
+      ${(() => { const k = [[isGroup ? 0 : ids.length - 1, 'חברות'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length > 1 ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })()}
       ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
         ${kids.length ? `<div class="list">${kids.map(k => { const ns = (sites || []).filter(s => s.client_id === k.id).length; return `<a class="lrow" href="#/client/${k.id}"><span class="grow"><b>${esc(k.name)}</b><small>${[kindName(k.kind), ns ? n1(ns, 'אתר אחד', 'אתרים') : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>` : '<div class="empty-line">עוד אין חברות</div>'}</section>` : ''}
-      <div id="copps"></div><div id="cctc"></div>
-      ${S.size ? `<h3 class="sh">אתרים</h3>` : ''}
-      ${[...S.values()].map(siteRow).join('')}
+      <div id="copps"></div><div id="cws"></div><div id="cctc"></div>
+      ${S.size ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">אתרים</h3><span class="count">${S.size}</span></div><div class="list cl-sites">${[...S.values()].map(siteRow).join('')}</div>
+        ${archP.length ? `<details class="fold"><summary><span class="sh">עבודות בארכיון</span><span class="count">${archP.length}</span></summary><div class="list">${archP.map(prow).join('')}</div></details>` : ''}</section>` : ''}
       ${noSite.length ? `<section class="stack"><h3 class="sh">עבודות בלי אתר</h3><div class="list">${noSite.map(prow).join('')}</div></section>` : ''}
       ${H.length > 2 || (vs || []).length || (sg || []).length ? `<details class="fold"${H.length <= 6 ? ' open' : ''}><summary><span class="sh">היסטוריה</span><span class="count">${H.length}</span></summary><div class="list ctl">${H.map(h => `<a class="lrow" href="${h.href}"><span class="cdt">${dm(h.d)}${years.length > 1 ? `<small>${h.d.slice(0, 4)}</small>` : ''}</span><span class="grow"><b>${esc(h.t)}</b><small>${esc(h.s || '')}</small></span>${h.r ? `<span class="muted small">${'★'.repeat(h.r)}</span>` : ''}</a>`).join('')}</div></details>` : ''}
       ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)} (ממאנדי)</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}
@@ -201,12 +214,13 @@ export async function renderClient(el, id) {
   const re = () => renderClient(el, id);
   $('#cedit') && ($('#cedit').onclick = () => clientSheet(c, A, re));
   $('#ckid') && ($('#ckid').onclick = () => addChildSheet(c, A, re));
-  $$('[data-site]', el).forEach(b => b.onclick = () => siteSheet(S.get(b.dataset.site), names, re));
+  $$('[data-site]', el).forEach(b => { b.onclick = e => { if (!e.target.closest('[data-stop]')) siteSheet(S.get(b.dataset.site), names, re); }; b.onkeydown = e => { if (e.key === 'Enter') b.onclick(e); }; });
   // אנשי קשר מכל הרמות, עם תג: הקבוצה (גם בכרטיס חברה שתחתיה), החברות, האתרים ומקבלי השירות
   const siteIds = [...S.keys()], sn = Object.fromEntries([...S.values()].map(s => ['s:' + s.id, s.name]));
   const grp = ups.find(u => u.kind === 'group');
   const tags = { ...Object.fromEntries(ids.map(x => [x, x === id ? kindName(c.kind) : kindName(T.by.get(x)?.kind)])), ...(grp ? { [grp.id]: 'קבוצה' } : {}),
     ...Object.fromEntries(siteIds.map(x => ['s:' + x, 'אתר'])), ...Object.fromEntries(endIds.map(x => [x, 'מקבל שירות'])) };
   import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: id, clientIds: [...ids, ...(grp ? [grp.id] : []), ...endIds], siteIds, names: { ...names, ...sn }, org: c.name, tags }));
-  import('./sales.js').then(m => m.clientOpps($('#copps'), ids, names, siteIds));   // מכירות — שותפים / נציג (RLS)
+  import('./sales.js').then(m => m.clientOpps($('#copps'), ids, names, siteIds));
+  if (isPartner()) import('../lib/agreements.js').then(m => m.whitespaceFold($('#cws'), id)).catch(() => {});   // 210: הזדמנויות בקבוצה   // מכירות — שותפים / נציג (RLS)
 }

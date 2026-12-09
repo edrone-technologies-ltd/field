@@ -832,7 +832,7 @@ a.promo{text-decoration:none;color:inherit} a.promo b{color:var(--ink)} a.promo 
 .kpi.bad b{color:#D64532}.kpi.warn b{color:#B7791F}
 
 
-.kpis.opk{grid-template-columns:repeat(4,1fr)}.kpis.opk .kpi span{font-size:.72rem}
+.kpis.opk{grid-template-columns:repeat(3,1fr)}.kpis.opk .kpi span{font-size:.72rem}
 #net.stuck{background:#D64532;color:#fff}
 .qstuck{display:block;color:#D64532;font-weight:600;margin-top:4px}
 
@@ -3146,6 +3146,7 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 /* גיליונות פעולה */
 .sx-subh{font-size:.84rem;color:var(--muted);margin-top:2px}
 .sx-q{font-size:.82rem;font-weight:700;color:var(--muted);margin:16px 0 8px}
+.sx-soft{margin:14px 0 4px;padding:10px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);font-size:.92rem;font-weight:600}.sx-soft small{display:block;font-weight:400;margin-top:2px}
 .sx-pick{display:flex;flex-wrap:wrap;gap:8px}
 .sx-pick .chip{min-height:44px;border-radius:12px;font-size:.9rem;display:inline-flex;align-items:center}
 .sx-ta,.sx-in{width:100%;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font:inherit;font-size:.95rem;padding:10px 12px}
@@ -3292,6 +3293,51 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-r2>.sx-opw{grid-row:3;grid-column:2/4}
 .sx-ct b.sx-of{font-size:1.02rem;white-space:nowrap}
 .sx-bkh{margin-block:4px 0}.sx-bkh h3{margin:0}
+/* declutter (08/12, "לא רוצה בלגן בעיניים"): ליים אחד למסך, אדום רק בנקודה, בלי מונה כפול. CSS בלבד — באמצע הקובץ, לא בסוף (מיזוג עם ענף המסירה) */
+.sx-sec>.sx-sh>.sx-c{display:none}   /* המספר כבר באריח המונה למעלה */
+.sx-r>.sx-when.bad{color:var(--muted);font-weight:600}   /* איחור: הנקודה האדומה מסמנת; התאריך לא צועק בכל שורה */
+.sx-rows>.sx-mr:not(:first-child) .sx-opt.go,.sx-bk .sx-opt.go{background:var(--card2);border-color:var(--card2);color:var(--ink);font-weight:700}   /* ליים רק לשורה הראשונה */
+.sx-split .sx-r2>.sx-rt{grid-column:2}.sx-split .sx-r2>.sx-opw{grid-row:2;grid-column:3}   /* מחשב: שני הכפתורים באותה שורה עם הטקסט */
+/* סבב 1 (08/12): "היום" = בית המכירות. מונה אחד, שורה = פעולה ראשית + "דחה"; גיליון תוצאה (4) ו"מה הלאה?" */
+.sx-day{display:flex;align-items:baseline;gap:6px;margin:4px 2px 2px;color:var(--muted);font-size:.92rem;font-weight:600}
+.sx-day:empty{display:none}
+.sx-day b{font-family:var(--f-display);font-size:1.6rem;font-weight:800;color:var(--ink);line-height:1}
+.sx-lcol{display:flex;flex-direction:column;min-inline-size:0}
+.sx-lcol>#sxms:not(:empty){margin-block-start:18px}
+a.sx-opt{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.sx-opt.sx-sz{color:var(--muted);font-weight:600}
+.sx-r.sx-snz>.sx-opw{grid-row:3;grid-column:1/4;justify-self:stretch;display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px}
+.sx-r.sx-snz>.sx-opw>.sx-opt{padding-inline:8px}
+.sx-opt.sx-szx{inline-size:44px;padding:0;display:inline-grid;place-items:center;color:var(--muted)}
+.sx-empty{display:flex;align-items:center;justify-content:center;gap:8px}
+.sx-empty svg{color:var(--ok)}
+.sx-oc4,.sx-nx{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-block-start:14px}
+.sx-oc4>.sx-opt{min-block-size:64px;font-size:1rem;font-weight:700;white-space:normal}
+.sx-nx>.sx-opt{min-block-size:52px;white-space:normal;line-height:1.2;font-weight:600}
+.sx-nx>.sx-opt[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.sx-nd{margin-block-start:12px}
+.sx-nd[hidden]{display:none}
+.sx-nd .sx-two{margin-top:0}
+.sx-alt2{display:block;inline-size:100%;min-block-size:44px;margin-block-start:10px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.sx-dnb{flex:none;min-block-size:36px}
+.sx-dnb::after{content:"";position:absolute;inset:-4px}
+.sx-dnb{position:relative}
+.sx-split .sx-r.sx-snz>.sx-opw{grid-row:3;grid-column:2/4}
+.sx-lcol .sx-undo{min-block-size:44px;padding-inline:14px}
+.sx-lcol .sx-r:not(:has(.sx-when))>.sx-opw{grid-row:1/3;align-self:center}
+.sx-lcol .sx-r:not(:has(.sx-when))>.sx-name,.sx-lcol .sx-r:not(:has(.sx-when))>.sx-rt{grid-column:2}
+.sx-lcol .sx-r>.sx-opw>.sx-opt:not(.sx-sz){min-inline-size:88px}
+.sx-lcol .sx-r>.sx-rt:empty{display:none}
+.sx-split .sx-lcol .sx-opt.go{background:var(--card2);border-color:var(--card2);color:var(--ink);font-weight:700}   /* מחשב: הליים של הכרטיס בצד הוא היחיד במסך */
+.sx-tlm>summary{list-style:none;cursor:pointer;gap:4px;min-block-size:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.86rem;font-weight:600;border-top:1px solid var(--line)}
+.sx-tlm>summary::-webkit-details-marker{display:none}.sx-tlm[open]>summary{display:none}
+.cl-opps .pill{background:var(--card2);color:var(--muted);border-color:transparent}   /* שלב ליד בתיק לקוח: מידע, לא התראה */
+.cl-opps .fold{padding:0;border:0;background:transparent}.cl-opps .fold summary{min-block-size:44px;justify-content:center}
+.cl-sites>.stack{margin-top:4px}
+.ctc .ct-ed{flex:none;margin-inline-start:-4px}
+.ct-rm{display:block;inline-size:100%;min-block-size:44px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.ct-off{margin-top:6px;padding:8px 14px}.ct-off .lrow{border:0;border-block-start:1px solid var(--line);border-radius:0;background:transparent;padding-inline:0}
+.cl-kind{margin-top:-10px}.cl-site .ct-ib{inline-size:40px;block-size:40px}.cl-site .pill{text-decoration:none}   /* r2: סוג הלקוח מתחת לשם; אתר = שורה אחת */
 
 /* גרסה תקועה בטלפון: כפתור עדכון קבוע מעל הסרגל התחתון */
 .vstuck{position:fixed;bottom:calc(92px + var(--safe-b));left:50%;transform:translateX(-50%);z-index:40;background:var(--lime);color:#111;border:0;border-radius:999px;padding:12px 20px;font:inherit;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;max-width:90vw}
@@ -3343,3 +3389,39 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .cl-sbtn::after{content:" ‹";color:var(--muted);font-weight:400}
 .cl-end{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 .lrow.cl-sub{padding-inline-start:22px}
+/* 203: כרטיס מסירה ממכירות (lib/handoff.js). חסר = צהוב, לא אדום */
+.ho .ho-ls{display:flex;flex-direction:column;gap:6px}
+.ho-ln{display:flex;gap:10px;align-items:baseline;font-size:14px;line-height:1.45}
+.ho-ln>.muted{flex:0 0 78px;font-size:13px}
+.ho-ln>.grow{min-width:0;overflow-wrap:anywhere}
+.ho-miss{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:12px;background:var(--warnbg);color:var(--warn);font-size:14px;font-weight:600}
+.ho-warn{box-shadow:inset 0 0 0 1px var(--warnbg)}
+.ho-fin summary{cursor:pointer;padding:4px 0}
+.ho-fin .ho-ls{margin-top:6px}
+.sx-opt.wa{display:inline-flex;align-items:center;gap:4px}
+.sx-ask{display:flex;gap:6px;align-items:center}
+.ho-miss .btn.sm{flex:none;padding:6px 14px;min-height:0}
+.ho-ack{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:12px;border:1px solid var(--line)}.ho-ack .btn.sm{flex:none;padding:6px 14px;min-height:0}   /* 208 */
+.ho-ct{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ho-ct .ct-ib{width:40px;height:40px}
+.ho a:not(.ct-ib),.ho-ec a{color:var(--ink);text-decoration:none;font-weight:600;border-bottom:1px solid var(--line)}
+.ho-ec{margin:-4px 0 4px}
+a.sx-opt{text-decoration:none}
+/* 205: גובה עבודה — 4 אריחים 2×2 */
+.wxaltrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wxtiles.four{grid-template-columns:repeat(2,1fr)} .wxtiles.four .wxt:nth-child(n){grid-column:auto}
+.wxtiles.four .wxt small+small+small{font-size:.72rem}
+/* 209: אנשים בעסקה / ארגונים באתר — תגי תפקיד שקטים בשורה אחת, חוסר בכתום */
+.op-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0 4px;font-size:.86rem}
+.op-h b{font-weight:700}
+.op-miss{display:inline-flex;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
+.op-miss button.sx-tag{border:0;font:inherit;font-size:.68rem;font-weight:700;cursor:pointer;min-height:24px}
+.op-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.so-a{color:inherit;text-decoration:none}
+/* 210: הסכם שירות + הזדמנויות בקבוצה (lib/agreements.js) */
+.agr-f .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px} .agr-f .row2>*{min-width:0} .agr-f .row2 input{width:100%;min-width:0;box-sizing:border-box}
+.agr-f .seg{align-self:flex-start}
+.agr-mon{margin-top:8px} .agr-mon .chip{min-width:48px;justify-content:center}
+.agr-row,.agr-add{width:100%;text-align:start;background:transparent;border:0;font:inherit;color:inherit;cursor:pointer}
+.agr-ask .chip{flex:none}
+.ws-row{gap:8px} .ws-row .chip{flex:none} .ws-row .pill{flex:none}
