@@ -5,7 +5,7 @@
 // (רישום ביומן + משימת המשך אחת, בשרת). סכומים מגיעים רק מהשרת — לא מחושבים כאן. המערכת לא שולחת ללקוח כלום בעצמה: נוסח = העתקה,
 // או "שלח בוואטסאפ" (203) שפותח wa.me עם הנוסח הממולא, והשליחה עצמה בלחיצה של המשתמש בוואטסאפ. בחזרה: "נשלח?" כן = כמו "סמנתי שנשלח".
 // פונקציה שעוד לא קיימת בשרת → "לא זמין עדיין" (לא קריסה). בלי קליטה: opp_act נכנס לתור השליחה; שינוי שלב דורש קליטה (בדיקות השער).
-import { hideMoneyText, sb, state, isPartner, isRep, hasSales, isAssigner, $, $$, esc, icon, toast, ask, confirmBox, sheet, dm, isoDay, backBtn, haptic, replaceHash, enqueue, cache, uid, timeAgo, pendingItems } from '../lib/core.js';
+import { hideMoneyText, sb, state, isPartner, isRep, hasSales, isAssigner, $, $$, esc, icon, toast, ask, confirmBox, sheet, dm, isoDay, backBtn, haptic, replaceHash, enqueue, cache, uid, timeAgo, pendingItems, signedUrls } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
 import { addMic } from '../lib/mic.js';
@@ -87,6 +87,7 @@ const creditTxt = (d, body, nm) => {
     d.source && typeof d.source === 'object' ? `${d.credit || d.origin ? 'מקור הליד: ' : ''}${sL(d.source.to) || 'ללא'}${was(d.source.from, sL)}` : ''].filter(Boolean);
   return x.length ? x.join(' · ') : String(body || '').replace(/\s*→\s*/g, ' ← ');
 };
+const MON_HE = { 'Avihai Swisa': 'אביחי סויסה', 'Tal Hadar': 'טל חדר', 'Gal Hadar': 'גל חדר', 'Dima Soloduhin': 'דימה סולודוחין' };   // כותבי עדכונים שיובאו ב-26.11
 const EV_K = { call: 'שיחה', meeting: 'פגישה', note: 'הערה', assign: 'אחראי', credit: 'קרדיט', stage: 'שלב', quote: 'הצעה', followup: 'משימה', outreach: 'פנייה' };
 
 // ---------- עזרים ----------
@@ -1704,6 +1705,44 @@ async function deckSheet(c, h, pre = null) {
       if (res.queued) toast('נשמר · יירשם ביומן כשתחזור קליטה', 2400); else if (!res.ok) explain(res, c); h?.stage?.(); } });
 }
 // המצגות שנשלחו לליד: dg_deck_link_summary.opp_id (db/188). השרת מחזיר לאיש מכירות רק את הקישורים שלו
+// 225 (ADR 0011): "קבצים" בכרטיס הליד — מה שעלה במאנדי (קובץ הצעה, טופס אפיון, קבצים מעדכונים) ובעתיד מהאפליקציה.
+// RLS מחליט: שותף הכל, נציג רק בליד שלו ובלי קובץ הצעה, תפעול כלום. אין קבצים (או הטבלה עוד לא קיימת) = לא מוצג כלום
+// rc174: קובץ ממאנדי = שותפים בלבד עד ששותף מאשר שאין בו מחיר (price_cleared_at, RLS). השותף מאשר כאן: "אין מחיר · לאשר לנציג"
+const FKIND = { quote: 'הצעה', spec: 'אפיון', doc: '', image: '', other: '' };
+async function oppFiles(box, id) {
+  if (!box) return;
+  const { data, error } = await sb.from('opp_files').select('id,kind,name,ext,storage_path,thumb_path,source,author_name,at,price_cleared_at').eq('opp_id', id).eq('hidden', false).order('at', { ascending: false }).limit(60);
+  if (!box.isConnected || error || !data?.length) { box.remove(); return; }
+  const imgs = data.filter(f => f.thumb_path), docs = data.filter(f => !f.thumb_path);
+  const U = imgs.length ? await signedUrls('sales', imgs.map(f => f.thumb_path), 3600) : {};
+  if (!box.isConnected) return;
+  // שם בלי הסיומת (".pdf" בסוף שם עברי נשבר ב-RTL), והסיומת כתג קטן
+  const base = f => String(f.name || '').replace(/\.[a-z0-9]{2,5}$/i, ''), ext = f => (f.ext || (String(f.name).match(/\.([a-z0-9]{2,5})$/i) || [])[1] || '').toUpperCase();
+  const meta = f => [ext(f), FKIND[f.kind], dm(String(f.at).slice(0, 10)), f.source === 'monday' ? 'ממאנדי' : ''].filter(Boolean).join(' · ');
+  const held = f => isPartner() && f.source === 'monday' && f.kind !== 'quote' && !f.price_cleared_at;   // הצעה לא נחשפת לנציג בכל מקרה
+  const CLR = 'אין מחיר · לאשר לנציג', imgHeld = imgs.filter(held);
+  box.innerHTML = `<details class="fold sx-z sx-files"${data.length <= 4 ? ' open' : ''}><summary><span class="sh">קבצים</span><span class="fmeta">${data.length}</span></summary>
+    ${imgs.length ? `<div class="sx-fgrid">${imgs.map(f => `<button type="button" class="sx-ft" data-f="${f.id}" aria-label="${esc(f.name)}"><img loading="lazy" alt="" src="${esc(U[f.thumb_path] || '')}"></button>`).join('')}</div>` : ''}
+    ${imgHeld.length ? `<div class="sx-fclr"><button type="button" class="chip sm" data-clr="${imgHeld.map(f => f.id).join(',')}">${CLR}</button></div>` : ''}
+    ${docs.map(f => `<div class="sx-ln sx-fdr"><button type="button" class="sx-lnb sx-fd" data-f="${f.id}">${icon('file', 18)}<span class="grow"><b>${esc(base(f))}</b><small>${esc(meta(f))}</small></span></button>${held(f) ? `<button type="button" class="chip sm" data-clr="${f.id}">${CLR}</button>` : ''}</div>`).join('')}</details>`;
+  box.addEventListener('click', async ev => {
+    const c = ev.target.closest('[data-clr]');
+    if (c) {
+      const ids = c.dataset.clr.split(',');
+      if (!navigator.onLine) return toast('אישור דורש קליטה', 2400, 'error');
+      if (!await confirmBox(ids.length > 1 ? `אין מחיר ב-${ids.length} התמונות?` : 'אין מחיר בקובץ?', { body: 'אחרי האישור איש המכירות של הליד יראה אותו', ok: 'אין מחיר · לאשר' })) return;
+      c.disabled = true;
+      const { data: u, error: e } = await sb.from('opp_files').update({ price_cleared_at: new Date().toISOString() }).in('id', ids).is('price_cleared_at', null).select('id');
+      if (e || !u?.length) { c.disabled = false; return toast(e ? errText(e) : 'לא נשמר', 2600, 'error'); }
+      data.forEach(f => { if (ids.includes(f.id)) f.price_cleared_at = 'now'; }); c.remove(); haptic?.(); toast('אושר לנציג', 1800); return;
+    }
+    const b = ev.target.closest('[data-f]'); if (!b) return;
+    const f = data.find(x => x.id === b.dataset.f); if (!f?.storage_path) return toast('הקובץ עוד לא עלה');
+    const w = window.open('', '_blank');
+    const u = (await signedUrls('sales', [f.storage_path], 300))[f.storage_path];
+    if (u && w) w.location = u; else { w?.close(); toast('הקובץ לא נפתח'); }
+  });
+}
 async function oppDecks(box, id) {
   if (!box) return;
   const { data: S, error } = await sb.from('dg_deck_link_summary').select('id,deck_title,recipient_name,recipient_org,created_at,last_open_at,sessions,revoked_at').eq('opp_id', id).order('created_at', { ascending: false }).limit(50);
@@ -1980,10 +2019,14 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       if (e.kind === 'system' && d.owner_to) lb = EV_K.assign;
       if (lb && String(b).startsWith(lb + ':')) b = String(b).slice(lb.length + 1).trim();   // declutter: "אחראי אחראי: X" → "אחראי X"
       if (e.kind === 'credit' && isRep()) return '';   // תיקון קרדיט = החלטת שותפים
-      return `<div class="sx-ev k-${esc(e.kind)}${e.kind === 'source' || e.kind === 'import' ? ' muted' : ''}"><span class="sx-d">${num(dm(day10(e.at)))}</span><span class="grow small pre">${lb ? `<b>${esc(lb)}</b> ` : ''}${esc(b)}${nx}</span>${e.kind === 'followup' && !e.done_at && !ro ? `<button class="chip sm" data-fud="${e.id}">בוצע</button>` : ''}${av(e.who?.full_name || 'מערכת')}</div>`; };
+      // 225 (ADR 0011): עדכון / תגובה ממאנדי — בתאריך המקורי, עם הכותב המקורי. "כותב: טקסט" → הכותב באווטאר
+      let who = e.who?.full_name || 'מערכת';
+      if (e.kind === 'note' && d.src === 'monday') { const m = String(b).match(/^([^:\n]{2,40}):\s*/); if (m) b = String(b).slice(m[0].length);
+        lb = d.parent_update_id ? 'תגובה ממאנדי' : 'ממאנדי'; who = d.author || MON_HE[m?.[1]] || m?.[1] || 'מאנדי'; }
+      return `<div class="sx-ev k-${esc(e.kind)}${e.kind === 'source' || e.kind === 'import' ? ' muted' : ''}${d.src === 'monday' ? ' k-mon' : ''}"><span class="sx-d">${num(dm(day10(e.at)))}</span><span class="grow small pre">${lb ? `<b>${esc(lb)}</b> ` : ''}${esc(b)}${nx}</span>${e.kind === 'followup' && !e.done_at && !ro ? `<button class="chip sm" data-fud="${e.id}">בוצע</button>` : ''}${av(who)}</div>`; };
     const EVR = (ev || []).map(evRow).filter(Boolean), EV5 = 5;
     const tl = `<section class="sx-blk"><h5>ציר זמן</h5><div class="sx-tl">${EVR.slice(0, EV5).join('')}${EVR.length > EV5 ? `<details class="sx-tlm"><summary>עוד ${num(EVR.length - EV5)}</summary>${EVR.slice(EV5).join('')}` : ''}
-      <div class="sx-ev k-open"><span class="sx-d">${num(dm(day10(o.created_at)))}</span><span class="grow small"><b>${opened}</b>${o.lead_source ? ' · ' + esc(LSRC_LBL[o.lead_source] || o.lead_source) : ''}</span>${av(nm(o.created_by) || 'מערכת')}</div>${EVR.length > EV5 ? '</details>' : ''}</div></section><div id="ochat"></div>`;
+      <div class="sx-ev k-open"><span class="sx-d">${num(dm(day10(o.created_at)))}</span><span class="grow small"><b>${opened}</b>${o.lead_source ? ' · ' + esc(LSRC_LBL[o.lead_source] || o.lead_source) : ''}</span>${av(nm(o.created_by) || 'מערכת')}</div>${EVR.length > EV5 ? '</details>' : ''}</div></section><div id="ofiles"></div><div id="ochat"></div>`;
     const phoneLn = p => p?.phone ? `<a class="sx-tel" href="tel:${esc(telNorm(p.phone))}"${OUTA && OUTA + ' data-out="tel"'}><bdi dir="ltr" class="sx-n">${esc(telNorm(p.phone))}</bdi></a>` : '';
     // 202: אנשי קשר — הראשי והאיש באתר: לחיצה = עריכה, "החלפה" = בחירה מאנשי הלקוח (כל הרמות), "+ איש קשר". נציג: רק בליד שבאחריותו
     const who = (p, slot, label) => p ? `<div class="sx-ln${canC ? ' sx-lnb' : ''}"${canC ? ` data-ce="${slot}" role="button" tabindex="0"` : ''}>${av(p.name)}<span class="grow"><b>${esc(p.name || p.role || '')}</b><small>${esc([label, p.role, CT.layerName(p.layer), p.active === false ? 'לא פעיל' : ''].filter(Boolean).join(' · '))}</small>${phoneLn(p)}</span>${callBtns(p)}${canC ? `<button class="chip sm" data-cp="${slot}" type="button">החלפה</button>` : ''}</div>`
@@ -2086,7 +2129,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obpull', el) && ($('#obpull', el).onclick = () => bankPull(id, o.bank_rep, bankNm, after));
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
-  if (lead) { oppDecks($('#odecks', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
+  if (lead) { oppDecks($('#odecks', el), id); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
   // סבב A: ימים בשלב / דחיות / רדום (207) ו"כדי לעבור ל…" (השערים של 208 כפי שהשרת מחשב). אחרי הציור, בלי לעכב את הכרטיס
   if (lead && !shut && isOpen(o)) {
     Promise.all([ageLoad(), slipsOf([{ id, next_action: o.next_action, at: o.next_action_at }])]).then(([A, S]) => { const b = $('#oage', el), g = A?.m.get(id);

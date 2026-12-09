@@ -1,8 +1,8 @@
 // שולחן ניהול (#/desk, מנהל תפעול ומעלה): המבט הרחב למחשב — שורה לכל פרויקט פעיל בשבוע, וכל מספר נפתח בפאנל צד
 // עם הפריטים עצמם ותיקון בלחיצה (ניהול יום, אישור תיקון, "טופל", "סופק", סימון מוכנות). מטריצת התקדמות לפי חזית.
 // המצב (שבוע, מסננים, מיון, פריט פתוח) בכתובת — קישור פותח בדיוק את אותו מקום. j/k שורות · Enter פאנל · Esc סגירה · / חיפוש.
-// קריאה אחת לשרת (desk_week, db/121) + תחזית. בלי כסף.
-import { sb, state, isManager, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, timeAgo, shortName, backBtn, stLabel, replaceHash, nf } from '../lib/core.js';
+// קריאה אחת לשרת (desk_week, db/121) + תחזית. בלי כסף — חוץ מ"להוצאת חשבונית" (invoice_queue, db/220+222): שותפים בלבד, השרת אוכף.
+import { sb, state, isManager, isPartner, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, timeAgo, shortName, backBtn, stLabel, replaceHash, nf } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { wxKey } from '../lib/night.js';
 import { dtTag } from '../lib/daytype.js';
@@ -73,7 +73,15 @@ export async function renderDesk(el, qs = '') {
   D.el = $('#dk', el); D.el.addEventListener('click', onClick);
   // תצוגות שמורות: סינון + מיון + לשונית, בשם, לכל משתמש. Alt+1…9 מעבר מהיר
   import('../lib/views.js').then(V => { if (D?.el.isConnected) D.vb = V.viewsBar($('#dkv', D.el), 'desk', { get: () => Object.fromEntries(VK.map(k => [k, D.S[k] === DEF[k] ? '' : D.S[k]])), apply: applyView }); }).catch(() => {});
+  if (isPartner()) loadInv();
   await load();
+}
+// 220/222: תור "להוצאת חשבונית" — לשותפים בלבד (גל). קריאה בלבד: אין כתיבה למורנינג ולמאנדי מכאן
+async function loadInv() {
+  const my = D, { data, error } = await sb.rpc('invoice_queue').then(r => r, e => ({ error: e }));
+  if (my !== D) return;
+  D.inv = error || !data ? null : data;
+  if (D.data) { kpis(); if (D.S.sel === '*~inv') panel(); }
 }
 function skeleton() { return `<div class="dksk">${'<i></i>'.repeat(7)}</div>`; }
 
@@ -196,8 +204,40 @@ function kpis() {
   const V = D.view, s = f => V.reduce((a, r) => a + f(r), 0);
   const K = [['days', 'ימי שטח', `${s(r => r.done)}/${s(r => r.days.length)}`, ''], ['crew', 'ימי אדם', s(r => r.crewDays), ''], ['m2', 'מ״ר השבוע', nf(Math.round(s(r => r.m2))), ''],
     ['rep', 'תיקונים לאישור', s(r => r.pend.length), 'warn'], ['iss', 'תקלות וחוסרים', s(r => r.iss), V.some(r => r.crit) ? 'bad' : 'warn'], ['unc', 'ימים שלא נסגרו', s(r => r.unc.length), 'bad']];
-  $('#dkk', D.el).innerHTML = K.map(([k, l, v, tone]) => `<button type="button" class="dkkp ${v && v !== '0/0' && v !== '0' ? tone : ''}" data-c="*~${k}"><b>${v}</b><span>${l}</span></button>`).join('');
+  const I = D.inv?.metric;
+  if (I) K.push(['inv', 'לחשבונית', I.waiting || 0, (I.oldest_days || 0) > 14 ? 'bad' : 'warn']);
+  const box = $('#dkk', D.el); box.classList.toggle('dkk7', K.length > 6);
+  box.innerHTML = K.map(([k, l, v, tone]) => `<button type="button" class="dkkp ${v && v !== '0/0' && v !== '0' ? tone : ''}" data-c="*~${k}"><b>${v}</b><span>${l}</span></button>`).join('');
+  if (D.S.sel) $(`.dkkp[data-c="${CSS.escape(D.S.sel)}"]`, D.el)?.classList.add('sel');
 }
+// ---------- להוצאת חשבונית (שותפים) ----------
+const num2 = v => `<bdi class="dknum" dir="ltr">${v}</bdi>`;
+const ils = n => num2('₪' + nf(Math.round(+n)));
+const MON = id => `https://edroneil-force.monday.com/boards/5099780041/pulses/${encodeURIComponent(id)}`;
+function invPanel(p) {
+  const Q = D.inv; if (!Q) { D.S.sel = ''; push(); p.hidden = true; return; }
+  const M = Q.metric || {}, R = Q.rows || [], d = v => num2(Math.round(v));
+  // חציון: מדויק (מורנינג + 078) קודם. משוער (כולל יומן הסטטוס) רק כשאין 5 מדויקים, ומסומן. פחות מ-5 בכלל — "לא מספיק נתונים"
+  const nx = (+M.n_src?.morning || 0) + (+M.n_src?.summary || 0);
+  const med = nx >= 5 && M.median_days_exact != null ? `${d(M.median_days_exact)} ימים <small>${num2("(n=" + Math.round(nx) + ")")}</small>`
+    : M.n >= 5 && M.median_days != null ? `${d(M.median_days)} ימים · משוער <small>${num2("(n=" + Math.round(M.n) + ")")}</small>` : `לא מספיק נתונים <small>${num2("(n=" + Math.round(M.n || 0) + ")")}</small>`;
+  const head = [`${d(R.length)} ממתינים`, M.waiting_sum ? ils(M.waiting_sum) : '', M.oldest_days != null ? `הוותיק ${d(M.oldest_days)} ימים` : '', M.waiting_no_amount ? `${d(M.waiting_no_amount)} בלי סכום` : ''].filter(Boolean).join(' · ');
+  const tags = r => [!r.signed ? `<span class="pill">בלי חתימה</span>${r.why_no_sig ? `<small class="dkinvw">${esc(r.why_no_sig)}</small>` : ''}` : '', r.mon_lag ? `<span class="pill warn">מאנדי לא עודכן</span>` : '', r.hp === false ? `<span class="pill">בלי ח"פ</span>` : ''].filter(Boolean).join(' ');
+  const who = r => [r.payer || r.c, r.payer && r.c && r.payer !== r.c ? r.c : ''].filter(Boolean).join(' · ');
+  const rows = R.map(r => `<div class="dkr dkinv ${r.days > 14 ? 'bad' : ''}"><a class="grow dkinvm" href="#/p/${r.id}"><b>${esc(r.n || 'פרויקט')}</b>
+      ${who(r) ? `<small>${esc(who(r))}</small>` : ''}
+      <small><span class="${r.days > 14 ? 'bad' : ''}">${r.days != null ? `${d(r.days)} ימים מסיום` : 'בלי תאריך סיום'}</span> · ${r.a != null ? ils(r.a) : 'בלי סכום'}</small>
+      ${tags(r) ? `<span class="dkinvt">${tags(r)}</span>` : ''}</a>
+      ${r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}</div>`).join('');
+  p.innerHTML = `<header class="dkph"><div class="grow"><h3>להוצאת חשבונית</h3><small>${head}</small></div><button type="button" class="dkic" id="dkx" aria-label="סגירה">${icon('x', 18)}</button></header>
+    <div class="dkpb"><div class="dkinvk"><span>חציון מסיום לחשבונית</span><b>${med}</b></div>
+    ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}</div>`;
+  const was = p.hidden; p.hidden = false; p.classList.remove('out'); if (was) { act('desk:inv'); p.classList.add('in'); setTimeout(() => p.classList.remove('in'), 220); }
+  document.body.classList.add('dk-open');
+  $('#dkx', p).onclick = close;
+  $$('.dkinvm, [data-inva]', p).forEach(a => a.addEventListener('click', () => act(a.classList.contains('dkinvm') ? 'desk:inv-project' : 'desk:inv-link')));
+}
+const act = n => import('../lib/track.js').then(m => m.act(n)).catch(() => {});
 
 // ---------- מטריצת התקדמות: מבנה × חזית ----------
 function matrix() {
@@ -235,6 +275,7 @@ function panel() {
   if (!D.S.sel) { if (!p.hidden) { p.classList.add('out'); setTimeout(() => { if (!D.S.sel) { p.hidden = true; p.classList.remove('out'); delete p.dataset.proj; D.el.classList.remove('dkwide'); } }, 160); } document.body.classList.remove('dk-open'); return; }
   const [pid, k, b, zk] = D.S.sel.split('~');
   if (k === 'proj') return projPanel(p, pid);
+  if (k === 'inv') { delete p.dataset.proj; D.el.classList.remove('dkwide'); $('.dkkp[data-c="*~inv"]', D.el)?.classList.add('sel'); if (!D.inv) return; return invPanel(p); }
   delete p.dataset.proj; D.el.classList.remove('dkwide');
   const R = pid === '*' ? D.view : D.rows.filter(r => r.id === pid);
   if (!R.length) { D.S.sel = ''; push(); p.hidden = true; return; }
