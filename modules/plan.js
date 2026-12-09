@@ -1,6 +1,6 @@
 // תכנית עבודה כמסמך: יום אחרי יום — מה עושים (כתוב) + תמונות מהאפיון, מדוחות קודמים ומהשטח.
 // המנהל כותב ומשבץ תמונות; הצוות רואה את אותו מסמך (ובמסך היום — את היום שלו). ניתן להדפסה כ-PDF מטעם E-Drone.
-import { sb, state, isManager, sheet, icon, $, $$, esc, nf, toast, signedUrls, thumbUrls, zoom, dm, dayLabel, isoDay, confirmBox } from '../lib/core.js';
+import { sb, state, isManager, sheet, icon, $, $$, esc, nf, toast, signedUrls, thumbUrls, zoom, dm, dayLabel, isoDay, confirmBox, notLoadPh } from '../lib/core.js';
 import { hideMoneyText as noMoney$, moneyPart } from '../lib/core.js';
 import { shrink } from '../lib/store.js';
 import { FACADE_MARKS, FP_REASONS, fpZ, saveFacadeMark, doneStatus, facName } from '../lib/facade.js';
@@ -14,9 +14,9 @@ const KIND = { facade: 'אפיון', site: 'אפיון', obstacle: 'מכשול',
 // כל התמונות של הפרויקט: אפיון האתר, ימי שטח, ודוחות קודמים (מאנדי)
 async function pool(p) {
   const [{ data: ph }, { data: reps }] = await Promise.all([
-    sb.from('photos').select('storage_path,kind,building_id,created_at').or(`project_id.eq.${p.id}${p.site_id ? `,site_id.eq.${p.site_id}` : ''}`).in('kind', ['facade', 'site', 'obstacle', 'before', 'after', 'general']).order('created_at'),
+    sb.from('photos').select('storage_path,kind,building_id,created_at,caption').or(`project_id.eq.${p.id}${p.site_id ? `,site_id.eq.${p.site_id}` : ''}`).in('kind', ['facade', 'site', 'obstacle', 'before', 'after', 'general']).order('created_at'),
     sb.from('field_reports').select('report_date,photos').eq('project_id', p.id).order('report_date')]);
-  const list = (ph || []).map(x => ({ ref: 'f:' + x.storage_path, kind: x.kind, b: x.building_id }))
+  const list = (ph || []).filter(notLoadPh).map(x => ({ ref: 'f:' + x.storage_path, kind: x.kind, b: x.building_id }))   // בלי תמונות ההעמסה (rc183)
     .concat((reps || []).flatMap(r => (r.photos || []).filter(Boolean).map(path => ({ ref: 'm:' + path, kind: 'report', d: r.report_date }))));
   const seen = new Set(); return list.filter(x => !seen.has(x.ref) && seen.add(x.ref));
 }

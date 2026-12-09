@@ -1,5 +1,5 @@
 // Service worker: האפליקציה נפתחת גם בלי קליטה, ותמונות שכבר נצפו זמינות מהטלפון.
-const VERSION = 'edrone-field-v178';
+const VERSION = 'edrone-field-v179';
 const SHELL = ['./', 'index.html', 'tour/ops.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'mark.png', 'lib/agreements.js', 'lib/audit.js', 'lib/avail.js', 'lib/bulk.js', 'lib/capture.js', 'lib/contacts.js', 'lib/core.js', 'lib/daytype.js', 'lib/facade.js', 'lib/gates.js', 'lib/handoff.js', 'lib/issue.js', 'lib/labor.js', 'lib/mic.js', 'lib/night.js', 'lib/pay.js', 'lib/photo.js', 'lib/quick.js', 'lib/readiness.js', 'lib/reasons.js', 'lib/report.js', 'lib/service.js', 'lib/share.js', 'lib/store.js', 'lib/sun.js', 'lib/track.js', 'lib/viewer.js', 'lib/views.js', 'lib/ws.js', 'lib/wx.js', 'modules/activity.js', 'modules/admin.js', 'modules/agenda.js', 'modules/appreports.js', 'modules/attendance.js', 'modules/attention.js', 'modules/chat.js', 'modules/clientreport.js', 'modules/clients.js', 'modules/closereq.js', 'modules/compliance.js', 'modules/costs.js', 'modules/dayadmin.js', 'modules/decks.js', 'modules/desk.js', 'modules/dispatch.js', 'modules/equipment.js', 'modules/expenses.js', 'modules/files.js', 'modules/formreq.js', 'modules/home.js', 'modules/inbox.js', 'modules/knowledge.js', 'modules/live.js', 'modules/login.js', 'modules/maint.js', 'modules/master.js', 'modules/news.js', 'modules/onboarding.js', 'modules/ops.js', 'modules/pfiles.js', 'modules/plan.js', 'modules/prestart.js', 'modules/projects.js', 'modules/purchase.js', 'modules/repairs.js', 'modules/reports.js', 'modules/sales-health.js', 'modules/sales.js', 'modules/signoff.js', 'modules/specs.js', 'modules/staff.js', 'modules/tasks.js', 'modules/today.js', 'modules/tour.js', 'modules/visits.js', 'modules/weather.js', 'modules/welcome.js', 'modules/wizard.js', 'modules/zones.js'];
 
 // קבצי הגרסה נשמרים בהתקנה ישירות מהשרת, כך שכל הגרסה עקבית: cache: 'reload' עוקף את מטמון הדפדפן, ו-?v=גרסה עוקף את ה-CDN של GitHub,
@@ -148,7 +148,7 @@ async function swAuth(d, A, force) {
   return self.navigator?.locks?.request ? navigator.locks.request('lock:edrone-field-auth', refresh) : refresh();
 }
 // זמן הפעולה בטלפון (db/244) — כמו rpcArgs ב-lib/core.js
-const rpcArgs = it => ['set_day_hours', 'confirm_day'].includes(it.fn) && it.args && it.args.t == null && it.at ? { ...it.args, t: new Date(it.at).toISOString() } : it.args;
+const rpcArgs = it => ['set_day_hours', 'confirm_day', 'day_end_shifts'].includes(it.fn) && it.args && it.args.t == null && it.at ? { ...it.args, t: new Date(it.at).toISOString() } : it.args;
 const qKeys = it => [it.qk || (it.kind === 'update' ? `${it.table}:${it.rowId}` : it.kind === 'insert' ? `${it.table}:${it.row?.id}` : it.kind === 'photo' ? `photos:${it.photoId}` : it.kind === 'rpc' ? `rpc:${it.fn}:${it.args?.d || ''}` : `file:${it.path}`), it.meta?.issue_id && `issues:${it.meta.issue_id}`].filter(Boolean);
 async function replay() {
   const d = await idb().catch(() => null); if (!d || !d.objectStoreNames.contains('outbox')) return;

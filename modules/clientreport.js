@@ -1,6 +1,6 @@
 // דוח ללקוח — נבנה לבד מהחתימה האחרונה; "מה נכנס" (פאנל) בוחר מכל מקורות הפרויקט ועורכים בתוך הדוח — נשמר לפרויקט (db/144) (מה שהחותם בחר: ימים, זוגות לפני/אחרי מאותו יום, משימות, כמויות, תקלות שטופלו, דירוג, חתימה). לא נשלח במייל — PDF/קישור/קולאז׳ מהמנהל.
 // כללים: אחריות על משימות = "E-Drone" (לא שמות עובדים); איש קשר בפוטר = החברה; לפני/אחרי = רק זוגות שהמנהל בחר בעריכה (DR.ba, מזהי photos) — אין זיווג אוטומטי (טל, v150).
-import { sb, state, isManager, signedUrls, icon, backBtn, $, $$, esc, toast, dm, coverArt, cache, isoDay, replaceHash, confirmBox, sheet } from '../lib/core.js';
+import { sb, state, isManager, signedUrls, icon, backBtn, $, $$, esc, toast, dm, coverArt, cache, isoDay, replaceHash, confirmBox, sheet, notLoadPh } from '../lib/core.js';
 import { shareIcon, shareFile, sharePrint, pdfFrom } from '../lib/share.js';
 import { terms, serviceOf, siteCtx, fixWorks, cleanPlace, isPilot } from '../lib/service.js';
 import { visitDefault, visitPhotos } from './visits.js';
@@ -228,7 +228,7 @@ export async function renderClientReport(el, pid) {
     q(sb.from('work_days').select('id,day,status,work_types,signoff,gallons,material,weather_stop,report_text').eq('project_id', pid).eq('status', 'done').order('day')),
     q(sb.from('tasks').select('id,title,status,phase,visit_id,buildings(name)').eq('project_id', pid).neq('status', 'dropped').order('day_no').order('seq')),
     q(sb.from('field_reports').select('report_date,work,gallons,notes,photos').eq('project_id', pid).eq('excluded', false).order('report_date')),
-    q(sb.from('photos').select('id,kind,storage_path,work_day_id,created_at').eq('project_id', pid).in('kind', ['before', 'after', 'general']).order('created_at')),
+    q(sb.from('photos').select('id,kind,storage_path,work_day_id,created_at,caption').eq('project_id', pid).in('kind', ['before', 'after', 'general']).order('created_at')).then(L => L.filter(notLoadPh)),   // בלי תמונות ההעמסה (rc183)
     q(sb.from('project_signoffs').select('*').eq('project_id', pid).order('created_at', { ascending: false }).limit(1)),
     sb.from('app_settings').select('value').eq('key', 'company').maybeSingle(),
     cache.get('signoff-last:' + pid).catch(() => null),
@@ -495,7 +495,7 @@ export async function renderWeeklyUpdate(el, pid, ws0, autoShare = false) {
   const vLast = [...vin].reverse().find(v => { const d = visitDefault(v); return d.f.length || d.s; });
   const vDef = new Map(vin.map(v => [v.id, v === vLast ? visitDefault(v) : { id: v.id, f: [], s: false }]));
   const [ph, iss, tk, DR] = await Promise.all([
-    ids.length ? q(sb.from('photos').select('kind,storage_path,work_day_id,created_at').in('work_day_id', ids).in('kind', ['before', 'after', 'general']).order('created_at')) : [],
+    ids.length ? q(sb.from('photos').select('kind,storage_path,work_day_id,created_at,caption').in('work_day_id', ids).in('kind', ['before', 'after', 'general']).order('created_at')).then(L => L.filter(notLoadPh)) : [],
     q(sb.from('issues').select('id,kind,body,resolution,closed_at').eq('project_id', pid).eq('status', 'closed').in('kind', ['site', 'other']).gte('closed_at', ws + 'T00:00:00').lte('closed_at', we + 'T23:59:59')),
     q(sb.from('tasks').select('id,title,visit_id,done_at,buildings(name)').eq('project_id', pid).eq('status', 'done').gte('done_at', ws + 'T00:00:00').lte('done_at', we + 'T23:59:59').order('done_at')),
     loadDraft(pid, 'w:' + ws)]);

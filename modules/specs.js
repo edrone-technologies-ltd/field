@@ -445,7 +445,7 @@ export async function renderSite(el, slug, tab = 'b') {
   import('../lib/audit.js').then(m => m.signature($('#sig'), { site_id: s.id }));
   // 203: מקבל השירות באתר (sites.end_client_id, 202) — שורה אחת. מי שלא רואה את הארגון — לא מוצג
   if (s.end_client_id) sb.from('clients').select('id,name').eq('id', s.end_client_id).maybeSingle().then(({ data: ec }) => { const x = $('#secl'); if (!x || !ec?.name) return;
-    x.innerHTML = `מקבל שירות: ${isManager() ? `<a href="#/client/${ec.id}">${esc(ec.name)}</a>` : esc(ec.name)}`; x.hidden = false; }).catch(() => {});
+    x.innerHTML = `מקבל שירות: ${isManager() ? `<a href="#/client/${ec.id}/sites">${esc(ec.name)}</a>` : esc(ec.name)}`; x.hidden = false; }).catch(() => {});
   siteBrief($('#sbrief'), s);
   import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr'), s.id)).catch(() => {});   // 210: מועד הבא / הסכם שירות
   $$('.tabs button', el).forEach(b => b.onclick = () => replaceHash(`#/site/${slug}${b.dataset.t === 'c' ? '/chat' : ''}`));

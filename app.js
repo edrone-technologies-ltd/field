@@ -92,6 +92,8 @@ function renderMenu() {
     ['שטח', [
       // מזג אוויר: בכרטיס היום ובשיבוץ. המסך #/weather נשאר (קישורים ו-Ctrl+K), בלי אריח
       ['#/kb', 'book', 'מרכז ידע', 'הדרכות וסרטוני תפעול'],
+      // rc181 (ADR 0014): תיק לקוח = כרטיס משותף לכל הענפים, לא פריט של מכירות או של ניהול. נציג: הלקוחות שלו
+      (isManager() || hasSales()) && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח: אנשים, אתרים ועבודות'],
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       // ימי שטח שבוצעו: בתיק הפרויקט (לשונית הימים). המסך #/reports נשאר, בלי אריח
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
@@ -106,7 +108,6 @@ function renderMenu() {
       isManager() && ['#/compliance', 'shield', 'תוקף ותעודות', 'רישיונות, תעודות, ביטוח וטיפולים'],
       hasSales() && ['#/sales', 'activity', 'מכירות', 'לידים, הצעות ולקוחות'],   // שותפים ואיש מכירות (my_sales_access), לא כל admin
       isPartner() && ['#/bids', 'report', 'מכרזים ומענקים', 'מכרזים, מענקים ומועדי הגשה'],
-      isManager() && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח והיסטוריית עבודות'],
       can('finance') && ['#/costs', 'cash', 'עלויות', 'עלות לכל יום שטח ולפרויקט'],
       hasSales() && ['#/decks', 'send', 'מצגות', 'מי פתח, מתי ובאילו שקפים'],   // איש מכירות: המצגות שהשרת מתיר לו
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
@@ -116,9 +117,9 @@ function renderMenu() {
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.length = 0;   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן רק פרופיל, התראות, יציאה וגרסה
+  if (lean) groups.splice(0, groups.length, ['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי']]]);   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
-  const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/equipment', '#/purchase']);
+  const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
   const more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
   if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
   const moreOpen = (() => { try { return localStorage.getItem('edrone-menu-more') === '1'; } catch { return false; } })();
@@ -341,13 +342,14 @@ async function routeInner() {
   $('#sheet').hidden = true;
   // מסך שורש של לשונית (בלי תת-נתיב) — בלי כפתור חזרה בכותרת
   if (h.length === 1 && tabs().some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
-  if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' ? 'menu' : h[0]);
+  if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' || h[0] === 'client' || h[0] === 'clients' ? 'menu' : h[0]);
   else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
   const guard = m => can(m) || deny();
-  const MGR = { attendance: 1, dispatch: 1, clients: 1, client: 1, staff: 1, files: 1 };   // client-report: הבדיקה במודול (מנהל או ראש צוות)
+  const MGR = { attendance: 1, dispatch: 1, staff: 1, files: 1 };   // client-report: הבדיקה במודול (מנהל או ראש צוות)
   if (MGR[h[0]] && !isManager()) return deny();
+  if (['clients', 'client'].includes(h[0]) && !(isManager() || hasSales())) return deny();   // rc181: תיק לקוח — מנהל או מכירות (נציג: הלקוחות שלו, RLS)
   if (h[0] === 'activity' && state.profile.role !== 'admin') return deny();
   if (['sales', 'opp'].includes(h[0]) && !hasSales()) return deny();   // מכירות: שותפים ואיש מכירות (db/188 my_sales_access). admin שאינו שותף לא נכנס
   // מצגות: אותו שער, בתוך המודול (decks.js) — admin שאינו שותף מקבל "שותפים בלבד"
@@ -386,7 +388,7 @@ async function routeInner() {
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);
-    case 'client': return (await import('./modules/clients.js')).renderClient(app, h[1]);
+    case 'client': return (await import('./modules/clients.js')).renderClient(app, h[1], h[2] || '');   // #/client/<id>/<חלק> (rc181)
     case 'activity': return (await import('./modules/activity.js')).renderActivity(app, h[1] || '');
     case 'decks': return (await import('./modules/decks.js')).renderDecks(app, h[1] || '');   // מעקב מצגות — #/decks/<link> נפתח מהתראה
     case 'tour': return (await import('./modules/tour.js')).renderTour(app, h[1] || 'ops');

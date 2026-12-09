@@ -1688,8 +1688,8 @@ button.arow:not(.card-like):not(.more-row){background:transparent}   /* שורת
 .bar .bsq small{font-size:var(--t-cap);font-weight:700;line-height:1}
 .bar .bsq.bad{background:var(--bad);border-color:var(--bad);color:#fff}
 .bar .bsq:active{transform:scale(.96)}
-.bar #start.needs{background:var(--warnbg);color:var(--ink);border:1.5px dashed var(--warn);opacity:1}
-.bar #start .need{font-size:var(--t-b);font-weight:700;color:var(--warn)}
+.bar #start.needs,.bar #out.needs{background:var(--warnbg);color:var(--ink);border:1.5px dashed var(--warn);opacity:1}
+.bar #start .need,.bar #out .need{font-size:var(--t-b);font-weight:700;color:var(--warn)}
 body:has(.bar .bsq) #app{padding-bottom:110px}
 /* ds: גלולת הרשת יושבת מעל הבר התחתון (לא מכסה כותרות); הודעה צפה עולה מעליה */
 body:not(.has-nav) .net{bottom:calc(92px + var(--safe-b))}

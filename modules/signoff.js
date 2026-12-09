@@ -1,6 +1,6 @@
 // החתמת לקוח: הכל נמשך לבד מהדוחות היומיים (ימי שטח באפליקציה + דוחות ממאנדי), המנהל/ראש הצוות בוחר מה נכלל, הלקוח חותם.
 // שלב 1 "מה נכלל" (ימים · תמונות · משימות · מקטעים) → שלב 2 חתימה. הבחירה נשמרת עם החתימה (include + snapshot), החתימה סוגרת את הפרויקט (db/081).
-import { sb, state, enqueue, uid, $, $$, esc, icon, toast, dm, isoDay, thumbUrls, signedUrls, zoom, backBtn, goUp, cache } from '../lib/core.js';
+import { sb, state, enqueue, uid, $, $$, esc, icon, toast, dm, isoDay, thumbUrls, signedUrls, zoom, backBtn, goUp, cache, notLoadPh } from '../lib/core.js';
 import { terms, serviceOf, siteCtx, fixWorks, isPilot } from '../lib/service.js';
 import { visitDefault, visitPhotos } from './visits.js';
 
@@ -15,7 +15,7 @@ export async function renderSignoff(el, pid, dayId = null) {
     sb.from('projects').select('id,name,client_name,client_id,site_id,service,engagement,sites(name,contact_name,contact_phone,service)').eq('id', pid).single(),
     q(sb.from('work_days').select('id,day,status,work_types,gallons,material,weather_stop').eq('project_id', pid).eq('status', 'done').order('day')),
     q(sb.from('field_reports').select('monday_item_id,report_date,work,crew,gallons,notes,issues,photos').eq('project_id', pid).eq('excluded', false).order('report_date')),
-    q(sb.from('photos').select('id,storage_path,kind,work_day_id,created_at').eq('project_id', pid).in('kind', ['before', 'after', 'general']).order('created_at')),
+    q(sb.from('photos').select('id,storage_path,kind,work_day_id,created_at,caption').eq('project_id', pid).in('kind', ['before', 'after', 'general']).order('created_at')).then(L => L.filter(notLoadPh)),   // בלי תמונות ההעמסה (rc183)
     q(sb.from('tasks').select('id,title,buildings(name)').eq('project_id', pid).eq('status', 'done').order('seq')),
     q(sb.from('issues').select('id,body,resolution').eq('project_id', pid).eq('status', 'closed')),
     q(sb.from('project_visits').select('id,kind,visit_date,findings,summary,summary_client').eq('project_id', pid).order('visit_date')),   // מנהלים בלבד (RLS)

@@ -231,7 +231,7 @@ async function surveyVisits(t) {
   } catch { return []; }
 }
 // כרטיס יום ראשי: היום (פתיחה/המשך) או השיבוץ הבא (מחר / יום ד׳ 14.10) — שעות, כתובת, מי איתי, תחזית ואישור הגעה
-// "מה הבא שלי": פעולה אחת לפי השעה והמצב — אישור ← העמסה ← יציאה ← הגעה ← עבודה ← סגירה (ראש צוות) / יציאה מהמשמרת (צוות)
+// "מה הבא שלי": פעולה אחת לפי השעה והמצב — אישור ← יציאה (עם רשימת ההעמסה) ← הגעה ← עבודה ← סגירה (ראש צוות) / יציאה מהמשמרת (צוות)
 // s = השלב (0 בוקר … 5 נסגר) · act = מה הכפתור עושה: go (ליום) · load / close (ליום, ישר לשלב) · arrive · photo · out
 const iLeadOf = w => !w.crew_lead_id || w.crew_lead_id === state.user.id;
 // עצירה לפני תחילת העבודה (חריג בבדיקה, db/130): ממתינים להחלטה · הופסקה · הרחפן הושבת ועוד לא הוחלף — במקום "סיום יום"/"מתחילים לעבוד"
@@ -264,8 +264,7 @@ function nextStep(w, L) {
   if (['working', 'issue'].includes(w.status)) return lead ? { s: 3, act: 'close', cta: 'סיום יום' } : { s: 3, act: 'photo', cta: 'צילום מהעבודה' };
   if (w.arrived_at || w.status === 'on_site') return { s: 2, act: 'go', cta: 'מתחילים לעבוד' };
   if (w.departed_at || w.status === 'en_route') return { s: 2, act: 'arrive', cta: 'הגענו לאתר' };
-  if (L?.stage === 1) return { s: 1, act: 'go', cta: 'יוצאים לאתר' };
-  return { s: 0, act: isToday ? 'load' : 'go', cta: 'מתחילים העמסה' };
+  return { s: 0, act: 'go', cta: 'יוצאים' };   // רשימת ההעמסה בתוך הבוקר (rc183), לא שלב נפרד
 }
 const minsTo = hm => { if (!hm) return null; const [h, m] = hm.split(':').map(Number), at = new Date(); at.setHours(h, m, 0, 0); return Math.round((at - Date.now()) / 6e4); };
 // כרטיס יום ראשי: תמונה, שם, שעות, מי איתי, תחזית — ומתחת כפתור אחד גדול: הדבר הבא שלי
@@ -276,7 +275,7 @@ function dayHero(w, pr, cover, L, next) {
   const left = isToday && w.status === 'planned' && N.s <= 1 ? minsTo(w.report_time) : null;
   const when = left == null ? '' : left > 0 && left < 240 ? `עוד ${left >= 60 ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : left + ' דק׳'}` : left <= 0 ? 'זמן לצאת' : '';
   const chip2 = w.status !== 'planned' ? DAY_ST[w.status] : no ? 'לא אגיע' : okd && !isToday ? 'אישרת ✓' : when;
-  const steps = N.s >= 0 && w.kind !== 'report' ? `<span class="hsteps" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i class="${i < N.s ? 'd' : i === N.s ? 'n' : ''}"></i>`).join('')}</span>` : '';
+  const steps = N.s >= 0 && w.kind !== 'report' ? `<span class="hsteps" aria-hidden="true">${[0, 2, 3, 4].map(i => `<i class="${i < N.s ? 'd' : i === N.s ? 'n' : ''}"></i>`).join('')}</span>` : '';
   const btn = N.confirm ? `<div class="row-btns nxb" data-act="${w.id}"><button class="btn ghost" data-cant="${w.id}">לא אוכל</button><button class="btn primary nxgo" data-confirm="${w.id}">אגיע ✓</button></div>`
     : N.act === 'photo' ? `<label class="btn primary block nxgo">${icon('photo', 22)} ${N.cta}<input type="file" accept="image/*" capture="environment" multiple hidden data-nxph="${w.id}"></label>`
     : `<button class="btn ${N.ghost ? 'ghost' : 'primary'} block nxgo" data-nx="${N.act}" data-id="${w.id}"${N.done ? ' data-done="1"' : ''}${N.wait ? ' data-wait="1"' : ''}>${N.cta}</button>`;
@@ -295,7 +294,7 @@ function bindNext(root, days) {
   const setStage = async (id, n) => { const k = 'day:' + id + ':local', L = (await cache.get(k).catch(() => null)) || { stage: null, checks: {}, loaded: null }; L.stage = n; await cache.set(k, L).catch(() => {}); };
   $$('[data-nx]', root).forEach(b => b.onclick = async () => {
     if (b.disabled) return; const id = b.dataset.id, w = days.find(x => x.id === id), a = b.dataset.nx; haptic('tap');
-    if (a === 'load') { await setStage(id, 1); location.hash = '#/day/' + id; return; }
+    if (a === 'load') { location.hash = '#/day/' + id; return; }   // כפתור ישן במטמון (לפני rc183): ההעמסה בבוקר
     if (a === 'close') { if (w?.kind !== 'report') await setStage(id, 4); location.hash = '#/day/' + id; return; }
     if (a === 'arrive') { b.disabled = true; await enqueue({ kind: 'update', table: 'work_days', rowId: id, patch: { arrived_at: new Date().toISOString(), status: 'on_site' } }); haptic('success');
       await flush().catch(() => {});   // יום השטח נטען אחרי שהשרת קיבל (בלי קליטה — מהתור)

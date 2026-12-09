@@ -1,5 +1,5 @@
 // פרויקטים: מרכז הביצוע. סקירה ממאנדי + אתר ואפיון, תכנית עבודה מהאפיון, שיבוץ ימים, צ׳אט צוות, תקלות וסיכום.
-import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner } from '../lib/core.js';
+import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, seesMoney } from '../lib/core.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { availability } from '../lib/avail.js';
 import { facadeOrder } from '../lib/sun.js';
@@ -521,7 +521,7 @@ export async function renderProject(el, id, tab = 'o') {
     const f = D.fin, s = p.sites;
     const kv = (ic, label, val, act = '') => `<div class="lrow kv" ${act ? `data-act="${act}" role="button" tabindex="0"` : ''}><span class="mic">${icon(ic, 19)}</span><span class="grow"><small>${label}</small><b>${val}</b></span>${act ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</div>`;
     box.innerHTML = `<div class="menu">
-        ${M && p.client_id ? `<a class="lrow kv" href="#/client/${p.client_id}"><span class="mic">${icon('users', 19)}</span><span class="grow"><small>לקוח</small><b>${esc(p.client_name || '')}</b></span><span class="chev">${icon('chev', 18)}</span></a>` : ''}
+        ${M && p.client_id ? `<a class="lrow kv" href="#/client/${p.client_id}/${seesMoney() && /חשבונית|תשלום/.test(p.status_label || '') ? 'money' : 'sites'}"><span class="mic">${icon('users', 19)}</span><span class="grow"><small>לקוח</small><b>${esc(p.client_name || '')}</b></span><span class="chev">${icon('chev', 18)}</span></a>` : ''}
         ${p.scope ? kv('report', 'היקף', esc(noMoney$(p.scope))) : ''}
         ${kv('pin', 'אתר', s ? esc(s.name) + (s.address ? ` <span class="muted small">· ${esc(s.address)}</span>` : '') : '<span class="muted">לא משויך</span>', M ? 'site' : '')}
         ${M && p.site_id ? '<button class="lrow kv" type="button" id="sban" hidden></button>' : ''}

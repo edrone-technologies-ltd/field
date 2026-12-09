@@ -58,6 +58,9 @@ export async function myOpenShift() {
   } catch { s = await cache.get('open-shift'); }
   if (pendingIn && !closed.has(pendingIn.id)) s = pendingIn;
   if (s && closed.has(s.id)) s = null;
+  // ראש הצוות לחץ "סיום יום" בטלפון הזה והבקשה עוד בתור (db/270): המשמרת שנפתחה לפני הלחיצה נסגרת בשרת — לא מציגים "יציאה"
+  const ends = (await outbox.all()).filter(x => x.kind === 'rpc' && x.fn === 'day_end_shifts' && x.args?.t);
+  if (s && ends.some(x => { const g = Date.parse(x.args.t) - Date.parse(s.start_at); return g >= 0 && g < 864e5; })) s = null;
   await cache.set('open-shift', s); return s;
 }
 const km = m => m >= 1000 ? (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' ק״מ' : Math.round(m) + ' מ׳';

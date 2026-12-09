@@ -1,4 +1,5 @@
-// יום שטח: בוקר ← העמסה ← באתר ← בעבודה ← סיום. השלב נגזר ממה שכבר נשמר, כל פעולה נכנסת לתור ונשלחת כשיש קליטה.
+// יום שטח: בוקר (כולל רשימת ההעמסה) ← באתר ← בעבודה ← סיום. השלב נגזר ממה שכבר נשמר, כל פעולה נכנסת לתור ונשלחת כשיש קליטה.
+// כפתור ליים אחד בתחתית שמשתנה לפי השלב: יוצאים ← הגענו ← מתחילים ← סיום יום (rc183, "שחרור הצוות").
 import { coverArt, icon, leadMark, navButtons, thumbUrls } from '../lib/core.js';
 import { act } from '../lib/track.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
@@ -9,7 +10,7 @@ import { loadZones, dayZones, zonePrefill, zonesHtml, bindZones, zonesPayload, z
 import { FACADE_MARKS, FP_REASONS, fpZ, loadFacadeProgress, saveFacadeMark, doneStatus, facName, bidi } from '../lib/facade.js';
 import { terms, serviceOf, workChoices } from '../lib/service.js';
 import { SEC, needsDrone, pulseRoles, mySection, decideSheet, afterDecide } from './prestart.js';
-import { last, can, sb, state, cache, enqueue, sendsLabel, pendingPhotos, signedUrls, addFieldPhoto, sheet, uid, isManager, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, isoDay, dayLabel, dm, ask, confirmBox, haptic } from '../lib/core.js';
+import { last, can, sb, state, cache, enqueue, sendsLabel, pendingPhotos, signedUrls, addFieldPhoto, sheet, uid, isManager, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, isoDay, dayLabel, dm, ask, confirmBox, haptic, LOAD_CAP } from '../lib/core.js';
 
 const STEPS = ['בוקר', 'העמסה', 'באתר', 'בעבודה', 'סיום'];
 const ISSUE_KIND = { 'רחפן': 'equipment', 'ציוד': 'equipment', 'בטיחות': 'safety', 'כמעט תאונה': 'near_miss', 'אתר': 'site', 'לקוח': 'site', 'אחר': 'other' };
@@ -33,7 +34,7 @@ export async function loadDay(id) {
     sb.from('work_days').select(DAY_SEL).eq('id', id).single(),
     sb.from('tasks').select('*').eq('work_day_id', id).order('seq'),
     sb.from('safety_checks').select('*').eq('work_day_id', id),
-    sb.from('photos').select('id,kind,storage_path').eq('work_day_id', id).order('created_at'),
+    sb.from('photos').select('id,kind,storage_path,caption').eq('work_day_id', id).order('created_at'),
     sb.from('issues').select('*').eq('work_day_id', id).order('created_at'),
     sb.from('missing_items').select('*').eq('work_day_id', id).order('created_at'),
     sb.from('app_settings').select('*'),
@@ -85,7 +86,7 @@ export async function renderDay(el, id) {
     <div class="stack"><div class="card stack tight"><b>היום בוטל · ${dayLabel(D.day.day)}</b>${cancelWhy(D.day) ? `<small class="muted">${esc(cancelWhy(D.day))}${cancelNote(D.day) ? ' · ' + esc(cancelNote(D.day)) : ''}</small>` : ''}</div>
     <a class="btn ghost" href="#/schedule">הלו״ז שלי</a></div>`; return; }
   // תמונות שעוד בתור (צולמו בלי קליטה) נספרות ומוצגות. תמונה שכבר עלתה (קישור מקומי ישן) נשארת ברשימה בלי הקישור — לא נעלמת
-  try { const pend = await pendingPhotos(m => m.work_day_id === id); D.photos = D.photos.filter(p => !pend.some(x => x.photoId === p.id)).map(p => p.url ? { id: p.id, kind: p.kind, storage_path: p.storage_path } : p).concat(pend.map(x => ({ id: x.photoId, kind: x.meta.kind, storage_path: x.path, url: URL.createObjectURL(x.blob) }))); } catch {}
+  try { const pend = await pendingPhotos(m => m.work_day_id === id); D.photos = D.photos.filter(p => !pend.some(x => x.photoId === p.id)).map(p => p.url ? { id: p.id, kind: p.kind, storage_path: p.storage_path, caption: p.caption } : p).concat(pend.map(x => ({ id: x.photoId, kind: x.meta.kind, caption: x.meta.caption, storage_path: x.path, url: URL.createObjectURL(x.blob) }))); } catch {}
   // מה שעוד בתור גובר על מה שהשרת (או העותק השמור ממנו) אומר — אחרת אחרי פתיחה מחדש בלי קליטה היום "חוזר לבוקר" ועושים הכל פעמיים
   await overlayPending(D).catch(() => {});
   D.local = (await cache.get(ck + ':local')) || { stage: null, checks: {}, loaded: null };
@@ -105,6 +106,7 @@ export async function renderDay(el, id) {
   const dry = () => light() && !REPORT;              // טופס מקוצר: שעות + מה בוצע למעלה, בלי שלבים
   // סגירת היום = ראש הצוות (או מנהל). שאר הצוות ממשיכים לעבוד ורואים שראש הצוות סוגר
   const canClose = () => isManager() || !D.day.crew_lead_id || D.day.crew_lead_id === state.user.id;
+  const iLead = () => D.day.crew_lead_id === state.user.id;   // ראש הצוות (לא מנהל): חותם על הבדיקות בשם, עם שם המאשר
   const leadName = () => (D.day.work_day_crew.find(c => c.user_id === D.day.crew_lead_id)?.profiles?.full_name || '').split(' ')[0];
   function stage() {
     const d = D.day;
@@ -113,7 +115,7 @@ export async function renderDay(el, id) {
     if ((D.local.stage === 4 && canClose()) || d.finished_at) return 4;
     if (d.status === 'working' || (d.status === 'issue' && d.opened_at)) return 3;   // הופסק לפני שהתחילו (דופק לפני עבודה) — נשארים ב"באתר"
     if (d.arrived_at || d.status === 'on_site' || d.departed_at) return 2;
-    return D.local.stage === 1 && !isCoord(d) ? 1 : 0;   // יום תיאום — בלי שלב העמסה
+    return 0;   // ההעמסה היא רשימה בתוך הבוקר (rc183), לא שלב נפרד. D.local.stage === 1 ישן = בוקר
   }
   // חזרה לשלב שעבר (אביחי 17/10): עד סגירת היום אפשר לפתוח כל שלב קודם ולהשלים/לתקן — בלי להזיז את היום אחורה
   const VIEWS = 3;   // אפשר לחזור לצפייה רק לבוקר, העמסה ואתר (לשלב העבודה אין מסך צפייה — לחיצה עליו הפילה את המסך, אוריאל 03/11)
@@ -121,7 +123,16 @@ export async function renderDay(el, id) {
   const reqEquip = () => D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []);
   const openMissing = () => D.missing.filter(m => m.status !== 'handled');
   const noBefore = () => isWorkDay(D.day) && !D.photos.some(p => p.kind === 'before');
-  const gap = i => i === 1 ? openMissing().some(m => reqEquip().includes(m.item)) : i === 2 ? noBefore() : false;   // נקודה כתומה על שלב שנשאר בו חסר
+  const gap = i => i === 0 ? !isCoord(D.day) && openMissing().some(m => reqEquip().includes(m.item)) : i === 2 ? noBefore() : false;   // נקודה כתומה על שלב שנשאר בו חסר
+  // ---------- רשימת העמסה (rc183): ברירת מחדל "יש", מסמנים רק חוסר. פריטים קריטיים (app_settings.equip_photo_required) עם תמונה ----------
+  // התמונה נשמרת כ-general עם כיתוב "העמסה · <פריט>" (בלי שינוי באילוץ של photos). לא עולה למאנדי / לקוח (שם רק לפני / אחרי)
+  const isLoadPh = p => String(p?.caption || '').startsWith(LOAD_CAP);
+  const photoReq = () => { const w = D.S.equip_photo_required || ['ערכת עזרה ראשונה', 'סוללות', 'מחבר לברז', 'מתאם הידרנט'];
+    return reqEquip().filter(x => w.includes(x) || w.some(y => x.startsWith(y + ' ·'))); };
+  const hasLoadPh = x => D.photos.some(p => p.caption === LOAD_CAP + x);
+  // ריק = לא נרשם (יום תיאום / יציאה מטלפון אחר), לא "הכל חסר" (כורדני 14/10: 12 מתוך 12 "חסרים" ביום רחפן)
+  const loadedNow = () => D.local.loaded ||= (D.day.equip_loaded?.length ? [...D.day.equip_loaded] : [...reqEquip()]);
+  const needPh = () => photoReq().filter(x => loadedNow().includes(x) && !hasLoadPh(x));   // סומן "חסר" — אין מה לצלם
   // חזרה מיום השטח = לפרויקט (אביחי 18/10). עובד בלי גישה לפרויקט (RLS לא מחזיר אותו) — הביתה כמו קודם
   const P = D.day.projects || {}, site = P.sites || {}, TT = terms(serviceOf(P));   // שפת השירות: פנלים → "מערך", ברירת מחדל "שטיפת פנלים סולאריים"
   const photoUrls = {};
@@ -141,7 +152,7 @@ export async function renderDay(el, id) {
         <a class="back glass" href="${P.id ? '#/p/' + P.id : '#/'}" ${P.id ? 'data-up="1"' : ''} aria-label="${P.id ? 'לפרויקט' : 'חזרה'}">${icon('back', 20)}</a>
         <span class="ph-bottom"><span class="row"><span class="chip-dark">${REPORT || dry() ? 'סיכום היום · ' : ''}${isNight(D.day) ? nightTag(D.day) + ' ' + esc(nightRange(D.day)) : dayLabel(D.day.day)}${dtTag(D.day)}</span>${statusPill(D.day)}</span>
         <b>${esc(P.name || '')}</b>${D.day.day_goal ? `<small>${esc(noMoney$(D.day.day_goal))}</small>` : ''}</span></div>
-      ${REPORT || dry() ? '' : `<ol class="steps">${STEPS.map((t, i) => [t, i]).filter(([, i]) => i !== 1 || !isCoord(D.day)).map(([t, i], n) => {
+      ${REPORT || dry() ? '' : `<ol class="steps">${STEPS.map((t, i) => [t, i]).filter(([, i]) => i !== 1).map(([t, i], n) => {
         const back = i < s && i < VIEWS && s < 5, inner = `<i>${i < s ? icon('check', 16) : n + 1}</i><span>${t}</span>${back && gap(i) ? '<em class="gap"></em>' : ''}`;
         return `<li class="${i < s ? 'done' : i === s ? 'now' : ''}${i === viewing() ? ' view' : ''}">${back ? `<button type="button" data-view="${i}" aria-label="${gap(i) ? 'חסר ב' : 'חזרה ל'}${t}">${inner}</button>` : inner}</li>`; }).join('')}</ol>`}`;
   }
@@ -150,11 +161,11 @@ export async function renderDay(el, id) {
   function bindViews(root) {
     $$('[data-view]', root).forEach(b => b.onclick = () => { const v = +b.dataset.view;
       if (v === stage()) return;
-      if (v === 1) D.local.loaded = [...(D.day.equip_loaded || [])];   // עריכה מתחילה ממה שנשמר ביציאה
+      if (v === 0 && !isCoord(D.day)) D.local.loaded = D.day.equip_loaded?.length ? [...D.day.equip_loaded] : [...reqEquip()];   // עריכה מתחילה ממה שנשמר ביציאה (ריק = לא נרשם, לא "הכל חסר")
       D.local.view = v; keep(); draw(); scrollTo(0, 0); });
   }
   function photoStrip(kind, label, min = 0) {
-    const mine = D.photos.filter(p => p.kind === kind);
+    const mine = D.photos.filter(p => p.kind === kind && !isLoadPh(p));   // תמונות ההעמסה — בכרטיס הציוד, לא ב"תמונות מהעבודה"
     return `<div class="stack"><div class="row"><b class="grow">${label}</b>${min ? `<span class="pill ${mine.length >= min ? 'ok' : 'warn'}">${mine.length}/${min}+</span>` : ''}</div>
       <div class="photos">${mine.map(p => `<button class="ph" data-z="${esc(p.url || photoUrls[p.storage_path]?.f || '')}"><img src="${esc(p.url || photoUrls[p.storage_path]?.t || '')}" data-full="${esc(p.url || photoUrls[p.storage_path]?.f || '')}" alt="">${p.url ? '<span class="q">בתור</span>' : ''}</button>`).join('')}
         <label class="addph">צילום<input type="file" accept="image/*" capture="environment" multiple data-kind="${kind}"></label></div></div>`;
@@ -192,6 +203,7 @@ export async function renderDay(el, id) {
         <div class="opcrew">${isManager() && D.day.status !== 'done' ? `<button type="button" class="opc" onclick="import('./modules/dayadmin.js').then(m => m.openDayAdmin('${D.day.id}', () => dispatchEvent(new HashChangeEvent('hashchange'))))" aria-label="שינוי צוות ושעות">✎ צוות ושעות</button>` : ''}${crew.map(c => c.ph ? `<a class="opc ${c.st}" href="tel:${esc(c.ph)}" aria-label="חיוג ל${esc(c.n)}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</a>` : `<span class="opc ${c.st}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</span>`).join('')}${D.day.drone ? (can('equipment') ? `<a class="opc" href="#/equipment/${D.day.drone.id}">${icon('drone', 14)} ${esc(D.day.drone.name)}</a>` : `<span class="opc">${icon('drone', 14)} ${esc(D.day.drone.name)}</span>`) : ''}</div>
         ${navButtons(site.lat || P.lat, site.lng || P.lng, D.day.address || site.address || site.name || P.name)}
       </div>
+      ${D.day.day <= isoDay() || isManager() ? loadBlock() : ''}
       ${opsStrip()}
       ${noMoney$(P.work_notes) ? (isManager() && P.id && noMoney$(P.work_notes) === P.work_notes ? `<button type="button" class="note notego" id="wnedit"><span class="grow"><b>דגשים מהמשרד:</b> ${esc(noMoney$(P.work_notes))}</span><span class="chev">${icon('pen', 15)}</span></button>` : `<div class="note"><b>דגשים מהמשרד:</b> ${esc(noMoney$(P.work_notes))}</div>`) : ''}
       ${noMoney$(site.access_notes) && !(site.access_notes === site.access_auto && opsStrip()) ? `<div class="note">${esc(noMoney$(site.access_notes))}</div>` : ''}
@@ -283,14 +295,33 @@ export async function renderDay(el, id) {
       <label class="tog"><span>קראתי ואני מאשר יציאה עם הכלי</span><span class="sw"><input type="checkbox" id="ack" ${D.day.drone_ack ? 'checked' : ''}><i></i></span></label>`;
     return A('', `<span class="dot ok"></span><span class="grow"><b>${esc(dr.name)} תקין</b></span>`);
   }
-  function sLoad() {
-    const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []);
-    D.local.loaded ||= D.day.equip_loaded?.length ? [...D.day.equip_loaded] : [...req];   // ממולא מראש: הכל בפנים, לחיצה על פריט = חסר
-    const n = D.local.loaded.filter(x => req.includes(x)).length;
-    return `${droneGate()}
-      <div class="row"><h3 class="grow">ציוד להעמסה</h3><span class="pill ${n === req.length ? 'ok' : 'warn'}">${n}/${req.length}</span></div>
-      ${n < req.length ? `<button class="btn ghost block eqall" id="eqall">${icon('check', 18)} הכל בפנים</button>` : ''}
-      <div class="eqgrid">${req.map(x => `<button class="eqb" aria-pressed="${D.local.loaded.includes(x)}" data-eq="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+  // כרטיס הציוד בבוקר (rc183): הרחפן, פריטים עם תמונה, ושאר הציוד מקופל — "הכל בפנים" כברירת מחדל, לוחצים רק על מה שחסר
+  function loadBlock() {
+    if (isCoord(D.day)) return '';
+    const req = reqEquip(), L = loadedNow(), miss = req.filter(x => !L.includes(x)), crit = photoReq(), rest = req.filter(x => !crit.includes(x));
+    if (!req.length) return droneGate();
+    const critRow = (x, i) => { const on = L.includes(x), ph = hasLoadPh(x);
+      return `<div class="lrow"><span class="grow"><b>${esc(x)}</b><small>${!on ? 'חסר · יירשם למשרד' : ph ? 'צולם' : 'צילום לפני היציאה'}</small></span>
+        ${on ? (ph ? `<span class="pill ok">${icon('check', 14)}</span>` : `<label class="btn sm ghost">${icon('photo', 16)} צילום<input type="file" accept="image/*" capture="environment" data-lph="${i}" hidden></label>`) : ''}
+        <button type="button" class="chip${on ? '' : ' warn'}" data-eqx="${i}" aria-pressed="${!on}">חסר</button></div>`; };
+    return `<section class="card stack" id="loadc">${droneGate()}
+      <div class="row"><h3 class="grow">ציוד</h3><span class="pill ${miss.length ? 'warn' : 'ok'}">${miss.length ? 'חסר ' + miss.length : 'הכל בפנים'}</span></div>
+      ${crit.length ? `<div class="list">${crit.map(critRow).join('')}</div>` : ''}
+      ${rest.length ? `<details class="cmore"${rest.some(x => !L.includes(x)) ? ' open' : ''}><summary><span class="grow">שאר הציוד · ${rest.length}</span><small class="muted">לוחצים רק על מה שחסר</small></summary>
+        <div class="eqgrid">${rest.map(x => `<button type="button" class="eqb" aria-pressed="${L.includes(x)}" data-eq="${esc(x)}">${esc(x)}</button>`).join('')}</div></details>` : ''}</section>`;
+  }
+  const sLoad = () => sMorning();   // שלב ההעמסה הישן (אינדקס 1) = הבוקר
+  function bindLoad(root) {
+    const crit = photoReq(), tog = x => { const L = loadedNow(); L.includes(x) ? L.splice(L.indexOf(x), 1) : L.push(x); haptic('tap'); keep(); draw(); };
+    $$('[data-eq]', root).forEach(b => b.onclick = () => tog(b.dataset.eq));
+    $$('[data-eqx]', root).forEach(b => b.onclick = () => tog(crit[+b.dataset.eqx]));
+    $$('[data-lph]', root).forEach(inp => inp.onchange = async () => {
+      const x = crit[+inp.dataset.lph], f = inp.files?.[0]; inp.value = ''; if (!f || !x) return;
+      try { const ph = await addFieldPhoto(f, { kind: 'general', caption: LOAD_CAP + x, work_day_id: D.day.id, project_id: D.day.project_id });
+        D.photos.push({ id: ph.id, kind: 'general', caption: LOAD_CAP + x, storage_path: ph.path, url: ph.url }); haptic('success'); }
+      catch (e) { toast(e?.quota ? 'אין מקום בטלפון — התמונה לא נשמרה' : 'התמונה לא נשמרה — נסו שוב', 4500, 'error'); }
+      await keep(); draw(); });
+    const ack = $('#ack', root); if (ack) ack.onchange = () => { D.day.drone_ack = ack.checked; keep(); draw(); };
   }
   // ---------- דופק לפני עבודה (אביחי 12/10) ----------
   // בדיקת רחפן = המטיס · בדיקת בטיחות = מפעיל הקרקע. "הכל תקין ✓" בלחיצה; "לא תקין" בפריט = תקלה קריטית שמחכה להחלטת מנהל התפעול
@@ -312,7 +343,7 @@ export async function renderDay(el, id) {
     return S;
   }
   function pulseCard(k) {
-    const S = secState(k), R = roles(), resp = k === 'drone' ? R.pilot : R.ground, mine = mySection(R, k), can = mine || isManager();
+    const S = secState(k), R = roles(), resp = k === 'drone' ? R.pilot : R.ground, mine = mySection(R, k), byLead = !mine && !isManager() && iLead(), can = mine || isManager() || byLead;
     if (k === 'drone' && !R.pilot) return `<div class="card stack prest bad" id="pulse-drone"><div class="row"><span class="pic">${icon(SEC[k].ic, 20)}</span><span class="grow"><b>${SEC[k].t}</b><small>אין מטיס בצוות</small></span><span class="pill bad">חסום</span></div>
       <div class="alert bad"><span class="dot"></span><span class="grow"><b>בלי מטיס אין רחפן</b><small>להוסיף מטיס לצוות או להוריד את הרחפן מהיום</small></span></div>
       ${isManager() ? `<button class="btn ghost block" type="button" onclick="import('./modules/dayadmin.js').then(m => m.openDayAdmin('${D.day.id}', () => dispatchEvent(new HashChangeEvent('hashchange'))))">ניהול הצוות והרחפן</button>` : ''}</div>`;   // אביחי 13/10
@@ -322,17 +353,18 @@ export async function renderDay(el, id) {
     return `<div class="card stack prest ${S.halt ? 'bad' : S.signed ? 'ok' : ''}" id="pulse-${k}">
       <div class="row"><span class="pic">${icon(SEC[k].ic, 20)}</span><span class="grow"><b>${SEC[k].t}</b><small>${SEC[k].who}: ${esc(R.name(resp) || '—')}${resp === state.user.id ? ' (את/ה)' : ''}</small></span>${pill}</div>
       ${S.iss.map(i => `<div class="alert ${i.decision === 'cleared' ? '' : 'bad'}"><span class="dot ${i.decision === 'cleared' ? 'ok' : ''}"></span><span class="grow"><b>${esc(String(i.body || '').replace(/^[^·]*·\s*/, ''))}</b><small>${!i.decision ? 'ממתין להחלטת מנהל התפעול' : esc(i.resolution || '')}</small></span>${!isManager() || i.decision === 'cleared' ? '' : grd(i) ? `<button class="btn sm primary" type="button" data-dadm>רחפן חלופי</button>` : `<button class="btn sm primary" type="button" data-dec="${i.id}">${i.decision ? 'שינוי' : 'החלטה'}</button>`}</div>`).join('')}
-      ${S.last && S.signed ? `<small class="muted">אישר ${esc(fname(S.last.checked_by))}${S.last.on_behalf ? ` במקום ${esc(R.name(resp))}` : ''} · ${S.last.checked_at ? hm(S.last.checked_at) : ''}</small>` : ''}
-      ${!S.signed && can ? `<button class="btn primary block pall" type="button" data-pall="${k}">${S.n ? 'השאר תקין ✓' : 'הכל תקין ✓'}${mine ? '' : `<small>את/ה מאשר/ת · במקום ${esc(R.name(resp) || SEC[k].who)}</small>`}</button>`
+      ${S.last && S.signed ? `<small class="muted">אישר ${esc(fname(S.last.checked_by))}${S.last.on_behalf ? ` במקום ${esc(R.name(resp))}` : ''}${S.last.approved_name ? ` · אישור: ${esc(S.last.approved_name)}` : ''} · ${S.last.checked_at ? hm(S.last.checked_at) : ''}</small>` : ''}
+      ${!S.signed && can ? `<button class="btn ${byLead ? 'ghost' : 'primary'} block pall" type="button" data-pall="${k}"${byLead ? ' data-named="1"' : ''}>${byLead ? `אישור בשם ${esc(R.name(resp) || SEC[k].who)}` : S.n ? 'השאר תקין ✓' : 'הכל תקין ✓'}${mine ? '' : byLead ? '<small>מי אישר? השם נרשם</small>' : `<small>את/ה מאשר/ת · במקום ${esc(R.name(resp) || SEC[k].who)}</small>`}</button>`
         : !S.signed ? `<small class="muted">ממתין ל${esc(R.name(resp) || SEC[k].who)}</small>` : ''}
       <details class="pdet" data-sec="${k}" ${open ? 'open' : ''}><summary>פירוט</summary><div class="list">${S.items.map((t, i) => { const r = S.rows[i];
         // אושר בטעות ("הכל תקין" בלחיצה) — אפשר לתקן לפריט לא תקין גם אחרי האישור
         return `<div class="lrow"><span class="grow">${esc(t)}${r?.note ? `<small>${esc(r.note)}</small>` : ''}</span>${r ? (r.ok ? `<span class="pill ok">${icon('check', 14)}</span>${can ? `<button class="chip" type="button" data-pbad="${k}|${i}">לא תקין</button>` : ''}` : '<span class="pill bad">לא תקין</span>') : can ? `<button class="chip" type="button" data-pbad="${k}|${i}">לא תקין</button>` : ''}</div>`; }).join('')}</div></details></div>`;
   }
-  async function signSection(k) {
+  // named = מי אישר (ראש צוות שחותם בשם המטיס / מפעיל הקרקע, db/270). השרת דורש אותו, ושומר
+  async function signSection(k, named = null) {
     const now = new Date().toISOString(), R = roles(), behalf = !mySection(R, k);
     for (const t of secItems(k)) if (!D.checks.some(c => c.item === t && (!c.section || c.section === k))) {
-      const row = { id: uid(), work_day_id: D.day.id, item: t, ok: true, section: k, checked_by: state.user.id, checked_at: now, on_behalf: behalf };
+      const row = { id: uid(), work_day_id: D.day.id, item: t, ok: true, section: k, checked_by: state.user.id, checked_at: now, on_behalf: behalf, ...(named ? { approved_name: named } : {}) };
       D.checks.push(row); await insert('safety_checks', row); }
   }
   // פריט לא תקין: כמה מילים + תמונה (לא חובה) → תקלה קריטית מקושרת ליום ולרחפן; מנהל התפעול מקבל התראה ומחליט
@@ -357,7 +389,7 @@ export async function renderDay(el, id) {
     });
   }
   function sSite() {
-    return `${!D.day.arrived_at ? `<button class="btn primary block" id="arrive">הגענו לאתר</button>` : `<div class="small muted">הגעתם ב-${new Date(D.day.arrived_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</div>`}
+    return `${D.day.arrived_at ? `<div class="small muted">הגעתם ב-${new Date(D.day.arrived_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</div>` : ''}
       ${secs().map(pulseCard).join('')}
       ${opsStrip(true)}
       ${isWorkDay(D.day) ? baBlock({ after: false }) : ''}
@@ -380,7 +412,7 @@ export async function renderDay(el, id) {
       ${D.issues.length ? `<section><h3 class="sh">תקלות היום</h3><div class="list">${D.issues.map(i => `<button type="button" class="lrow" data-iss="${i.id}"><span class="grow"><b>${esc(i.body)}</b></span><span class="pill ${i.status === 'closed' ? 'ok' : i.severity === 'critical' ? 'bad' : 'warn'}">${i.status === 'closed' ? 'טופלה' : esc(kindHe(i.kind))}</span><span class="chev">${icon('chev', 16)}</span></button>`).join('')}</div></section>` : ''}
       ${openMissing().length ? `<section><div class="sh-row"><h3 class="sh">חסר בשטח</h3><span class="count">${openMissing().length}</span></div><div class="chips">${openMissing().map(m => { const lbl = `${esc(m.item)}${m.qty > 1 ? ` ×${m.qty}` : ''}`;
         // פריט מרשימת ההעמסה → חזרה לשלב ההעמסה (שם מסמנים שנמצא); חוסר אחר → מנהל מסמן "סופק"
-        return !isCoord(D.day) && reqEquip().includes(m.item) ? `<button type="button" class="chip warn" data-view="1">${lbl}</button>` : isManager() ? `<button type="button" class="chip warn" data-mh="${m.id}">${lbl}</button>` : `<span class="pill warn">${lbl}</span>`; }).join('')}</div></section>` : ''}
+        return !isCoord(D.day) && reqEquip().includes(m.item) ? `<button type="button" class="chip warn" data-view="0">${lbl}</button>` : isManager() ? `<button type="button" class="chip warn" data-mh="${m.id}">${lbl}</button>` : `<span class="pill warn">${lbl}</span>`; }).join('')}</div></section>` : ''}
       <div class="sec">${photoStrip('general', 'תמונות מהעבודה')}</div>`;
   }
   // סגירת יום: ערכים נגזרים מחושבים מחדש בכל כניסה (שעון, משימות, שעות); נשמר רק מה שהמשתמש שינה (D.local.close)
@@ -514,7 +546,7 @@ export async function renderDay(el, id) {
     if (T.length) L.push(['clipboard', `בוצע ${done.length}/${T.length}${done.length ? ': ' + done.map(tTitle).join(' · ') : ''}`]);
     if ((C.tomorrow || '').trim()) L.push(['calendar', `${D.day.is_last_day ? 'נשאר פתוח' : 'למחר'}: ${C.tomorrow.trim()}`]);
     else if (open.length && !REPORT) L.push(['calendar', `נשאר: ${open.map(tTitle).join(' · ')}`]);
-    const n = k => D.photos.filter(p => p.kind === k).length, ph = [[n('before'), 'לפני'], [n('after'), 'אחרי'], [n('general'), 'מהעבודה']].filter(([x]) => x);
+    const n = k => D.photos.filter(p => p.kind === k && !isLoadPh(p)).length, ph = [[n('before'), 'לפני'], [n('after'), 'אחרי'], [n('general'), 'מהעבודה']].filter(([x]) => x);
     if (ph.length) L.push(['photo', 'תמונות: ' + ph.map(([x, l]) => `${x} ${l}`).join(' · ')]);
     if (D.issues.length) { const cl = D.issues.filter(i => i.status === 'closed').length;
       L.push(['alert', `${D.issues.length > 1 ? D.issues.length + ' תקלות' : 'תקלה'}: ${D.issues.map(i => i.body || kindHe(i.kind)).join(' · ')}${cl ? ` (${cl === D.issues.length ? (cl > 1 ? 'טופלו' : 'טופלה') : cl + ' טופלו'})` : ''}`]); }
@@ -662,9 +694,9 @@ export async function renderDay(el, id) {
     const bar = document.createElement('div'); bar.className = 'bar';
     if (v != null) { bindReview(bar, v, s); document.body.appendChild(bar); return; }
     if (s === 0 && D.day.day > isoDay() && !isManager()) futureBar(bar);   // יום עתידי: לא מתחילים העמסה — רק אישור הגעה
-    else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים לאתר</button>`; bar.querySelector('#out').onclick = e => depart(e.currentTarget, []); }   // תיאום / סיור — בלי העמסה
-    else if (s === 0) { bar.innerHTML = `<button class="btn primary" id="nx">מתחילים העמסה</button>`; bar.querySelector('#nx').onclick = () => { act('day:load'); D.local.stage = 1; keep(); draw(); }; }
-    if (s === 1) bindLoad(bar);
+    else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים</button>`; bar.querySelector('#out').onclick = e => depart(e.currentTarget, []); }   // תיאום / סיור — בלי העמסה
+    else if (s === 0) departBar(bar);
+    if ((s === 0 && v == null) || v === 0) bindLoad(body);
     if (s === 2) bindSite(bar);
     if (s === 3) bindWork(bar);
     if (s === 4) bindClose(bar);
@@ -694,19 +726,18 @@ export async function renderDay(el, id) {
     bar.querySelector('#fcant').onclick = async () => { const why = await ask('לא אוכל להגיע', { placeholder: 'סיבה (לא חובה)', ok: 'עדכון המנהל', optional: true }); if (why == null) return;
       await enqueue({ kind: 'rpc', fn: 'cant_come', args: { d: D.day.id, reason: why.trim() || null } }); me.cant_come_at = new Date().toISOString(); await keep(); toast('המנהל עודכן'); draw(); };
   }
-  function bindLoad(bar) {
-    $$('[data-eq]').forEach(b => b.onclick = () => { const x = b.dataset.eq, L = D.local.loaded; L.includes(x) ? L.splice(L.indexOf(x), 1) : L.push(x); haptic('tap'); keep(); draw(); });
-    const all = $('#eqall'); if (all) all.onclick = () => { const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []); req.forEach(x => D.local.loaded.includes(x) || D.local.loaded.push(x)); haptic('success'); keep(); draw(); };
-    const ack = $('#ack'); if (ack) ack.onchange = () => { D.day.drone_ack = ack.checked; keep(); draw(); };
+  // "יוצאים": כפתור אחד. חוסם רק רחפן מקורקע / במעקב בלי אישור קריאה (כמו guard_departure בשרת).
+  // פריט קריטי בלי תמונה: הלחיצה פותחת את המצלמה שלו (או מסמנים "חסר"). חוסר = חלון אישור ונרשם למשרד, כמו קודם
+  function departBar(bar) {
     const dr = D.day.drone, blocked = dr?.health === 'grounded' || (dr?.health === 'warning' && !D.day.drone_ack);
-    const req0 = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []), miss0 = req0.filter(x => !D.local.loaded.includes(x)).length;
-    // כלום לא סומן כחסר = כפתור אחד "הכל בפנים · יוצאים". סימון חסר = אותו חלון אישור כמו קודם
-    bar.innerHTML = `<button class="btn ghost" id="bk">חזרה</button><button class="btn primary" id="out" ${blocked ? 'disabled' : ''}>${miss0 ? `יוצאים · חסר ${miss0}` : 'הכל בפנים · יוצאים'}</button>`;
-    bar.querySelector('#bk').onclick = () => { D.local.stage = 0; keep(); draw(); };
+    const miss0 = reqEquip().filter(x => !loadedNow().includes(x)).length, np = needPh();
+    bar.innerHTML = `<button class="btn primary${np.length ? ' needs' : ''}" id="out" ${blocked ? 'disabled' : ''}>${np.length ? `<span class="need">צילום: ${esc(np.join(' · '))}</span>` : miss0 ? `יוצאים · חסר ${miss0}` : 'יוצאים'}</button>`;
     bar.querySelector('#out').onclick = async e => {
       const ob = e.currentTarget; if (ob.disabled) return;
-      const req = D.day.equip_required?.length ? D.day.equip_required : (D.S.equip_default || []);
-      const miss = req.filter(x => !D.local.loaded.includes(x));
+      const np1 = needPh();
+      if (np1.length) { haptic('warn'); const inp = $(`[data-lph="${photoReq().indexOf(np1[0])}"]`, el);
+        inp?.closest('.lrow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp?.click(); return; }
+      const miss = reqEquip().filter(x => !loadedNow().includes(x));
       if (miss.length && !(await confirmBox(`יוצאים בלי ${miss.length} פריטים?`, { body: miss.join(' · ') + ' — יירשם כחוסר ויעבור למשרד', ok: 'יוצאים' }))) return;
       act(miss.length ? 'day:depart-miss' : 'day:depart'); depart(ob, miss);
     };
@@ -716,7 +747,7 @@ export async function renderDay(el, id) {
       for (const m of miss) { if (D.missing.some(r => r.item === m && r.status !== 'handled')) continue;   // כבר נרשם כחוסר — לא פעמיים
         const row = { id: uid(), work_day_id: D.day.id, item: m, qty: 1, reported_by: state.user.id }; D.missing.push(row); await insert('missing_items', row); }
       const now = new Date().toISOString();
-      await save('work_days', { departed_at: now, status: 'en_route', equip_loaded: D.local.loaded || [], drone_ack: !!D.day.drone_ack });
+      await save('work_days', { departed_at: now, status: 'en_route', ...(isCoord(D.day) ? {} : { equip_loaded: reqEquip().filter(x => loadedNow().includes(x)) }), drone_ack: !!D.day.drone_ack });
       for (const c of D.day.work_day_crew) if (!c.clock_in) c.clock_in = now;
       await enqueue({ kind: 'rpc', fn: 'crew_depart', args: { d: D.day.id, t: now } });
       nudged = false; toast('נסיעה טובה'); draw();
@@ -725,9 +756,13 @@ export async function renderDay(el, id) {
       nudged = null; if (here()) clockNudge();   // ויתר על ההסכמה ("לא עכשיו") — יקבל את ההצעה בלחיצה
   }
   function bindSite(bar) {
-    const a = $('#arrive'); if (a) a.onclick = async () => { if (a.disabled) return; a.disabled = true; act('day:arrive'); stopGeo(); await save('work_days', { arrived_at: new Date().toISOString(), status: 'on_site' }); haptic('success'); draw(); };
-    if (a) arrivalWatch(a);
+    // לפני ההגעה: הכפתור בתחתית הוא "הגענו" (עם GPS). אחריה: "מתחילים". הבדיקות פתוחות כבר עכשיו
     bindPulse();
+    if (!D.day.arrived_at) {
+      bar.innerHTML = `<button class="btn primary" id="arrive">הגענו</button>`;
+      const a = bar.querySelector('#arrive'); a.onclick = async () => { if (a.disabled) return; a.disabled = true; act('day:arrive'); stopGeo(); await save('work_days', { arrived_at: new Date().toISOString(), status: 'on_site' }); haptic('success'); draw(); };
+      arrivalWatch(a); pulsePoll(); return;
+    }
     const P0 = secs().map(k => [k, secState(k)]), halt = P0.find(([, S]) => S.stopped || S.grounded);
     // חוסם רק שער בטיחות אמיתי: בדיקת הרחפן/הבטיחות שלא אושרה וחריג שממתין להחלטה (כמו בשרת, wd_prestart_guard).
     // הגעה ותמונת לפני לא עוצרות את היום (אביחי 17/10): "הגעה" נרשמת עם ההתחלה, תמונת לפני מסומנת כחסר בשלב העבודה
@@ -753,7 +788,13 @@ export async function renderDay(el, id) {
   }
   // בדיקות לפני עבודה — אותם כפתורים בשלב "באתר" ובחזרה אליו מהעבודה
   function bindPulse() {
-    $$('[data-pall]').forEach(b => b.onclick = async () => { if (b.disabled) return; b.disabled = true; await signSection(b.dataset.pall); haptic('success'); toast(SEC[b.dataset.pall].t + ' · אושר'); draw(); });
+    $$('[data-pall]').forEach(b => b.onclick = async () => { if (b.disabled) return;
+      // ראש הצוות בשם המטיס / מפעיל הקרקע (db/270): אזהרה עם אישור בשם, לא חסימה. השם חובה (השרת מסרב בלעדיו)
+      let named = null;
+      if (b.dataset.named) { const R = roles(), k = b.dataset.pall, resp = k === 'drone' ? R.pilot : R.ground;
+        named = await ask('מי אישר?', { value: R.name(resp) || '', placeholder: 'שם המאשר', hint: `${SEC[k].t} בשם ${R.name(resp) || SEC[k].who}`, ok: 'אישור' });
+        named = (named || '').trim(); if (!named) return; }
+      b.disabled = true; await signSection(b.dataset.pall, named); haptic('success'); toast(SEC[b.dataset.pall].t + (named ? ' · אושר בשם' : ' · אושר')); draw(); });
     $$('[data-pbad]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.pbad.split('|'); failItem(k, secItems(k)[+i]); });
     $$('details.pdet').forEach(d => d.ontoggle = () => { const L = D.local.popen ||= [], k = d.dataset.sec; if (d.open && !L.includes(k)) L.push(k); if (!d.open && L.includes(k)) L.splice(L.indexOf(k), 1); keep(); });
     $$('[data-dec]').forEach(b => b.onclick = () => { const i = D.issues.find(x => x.id === b.dataset.dec); if (i) decideSheet(i, { who: fname(i.opened_by), after: r => afterDecide(r, () => dispatchEvent(new HashChangeEvent('hashchange'))) }); });
@@ -763,10 +804,9 @@ export async function renderDay(el, id) {
   function bindReview(bar, v, s) {
     const back = () => { D.local.view = null; keep(); draw(); scrollTo(0, 0); };
     const lbl = 'חזרה ל' + ({ 2: 'אתר', 3: 'עבודה', 4: 'סיום' }[s] || STEPS[s]);
-    if (v === 1) {
-      $$('[data-eq]').forEach(b => b.onclick = () => { const x = b.dataset.eq, L = D.local.loaded; L.includes(x) ? L.splice(L.indexOf(x), 1) : L.push(x); haptic('tap'); keep(); draw(); });
-      const all = $('#eqall'); if (all) all.onclick = () => { reqEquip().forEach(x => D.local.loaded.includes(x) || D.local.loaded.push(x)); haptic('success'); keep(); draw(); };
+    if (v === 0 && !isCoord(D.day) && reqEquip().length) {   // הציוד נערך בכרטיס של הבוקר (bindLoad ב-draw)
       $('#ack')?.closest('label')?.remove();   // אישור יציאה עם כלי במעקב — רק לפני היציאה
+      bindLoad(el);
       bar.innerHTML = `<button class="btn ghost" id="bk">${lbl}</button><button class="btn primary" id="sv">שמירת הציוד</button>`;
       bar.querySelector('#sv').onclick = async e => { if (e.currentTarget.disabled) return; e.currentTarget.disabled = true; await saveLoaded(); haptic('success'); toast('הציוד עודכן'); back(); };
     } else {
@@ -777,7 +817,7 @@ export async function renderDay(el, id) {
   }
   // הועמס עכשיו → החוסר שנרשם ביציאה נסגר; הוסר מהרשימה → נרשם (או נפתח שוב) כחוסר
   async function saveLoaded() {
-    const req = reqEquip(), L = D.local.loaded || [];
+    const req = reqEquip(), L = loadedNow();
     for (const x of req) {
       const m = D.missing.find(r => r.item === x);
       if (L.includes(x) && m && m.status !== 'handled') { m.status = 'handled'; await save('missing_items', { status: 'handled' }, m.id); }
@@ -945,8 +985,10 @@ export async function renderDay(el, id) {
         report_text: reportLines().map(x => x[1]).join('\n') || null,   // בדיוק מה שהוצג בתצוגה המקדימה — זה מה שמגיע למאנדי
         ...(ZD().length && !fpOn() ? { zones_done: zonesPayload(C.zones) } : {}) };   // עם facade_progress — השרת כותב את zones_done (טריגר), לא הטלפון
       // תיקון: בלי סטטוס, זמן סגירה וחתימה — רק נתוני הסיכום. יום שעבר: חתימה קיימת לא נדרסת
-      const wasAmend = amend;
+      const wasAmend = amend, live = !amend && !REPORT && !stale();   // לפני השמירה: אחריה היום כבר 'done'
       act(amend ? 'day:amend' : 'day:close'); await save('work_days', amend ? { ...extra, ...fields, monday_dirty: true } : { status: 'done', finished_at: now, ...extra, closed_at: now, ...(light() && !signoff ? {} : { signoff }), ...fields });
+      // "סיום יום" סוגר את השעון לכל הצוות בשעת הלחיצה (db/270). מי שעזב קודם כבר יצא, או מבקש תיקון. רק בסגירה חיה (לא יום שעבר / תיקון / דוח)
+      if (live) await enqueue({ kind: 'rpc', fn: 'day_end_shifts', args: { d: D.day.id, t: now } });
       if (fpOn()) await syncMarks();   // אחרי עדכון היום בתור (סדר יצירה): השרת מקבל סימון רק ביום שהתחיל
       (D.prep || []).forEach(t => { if (!t.work_day_id || t.work_day_id === D.day.id) t.status = 'done'; });   // השרת סוגר את ההכנות עם היום (db/109) — גם כאן, שלא יופיעו מחר
       D.local = { stage: null, checks: {}, loaded: null }; D.tried = false; amend = false; await keep();
