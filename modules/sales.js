@@ -1048,7 +1048,7 @@ function handleOpt(c, code, h) {
 // 203: מסירה לתפעול — ליד שאושר ואין לו פרויקט (opp_create_project; שותפים, השרת אוכף)
 async function handoff(c, after) {
   if (isRep()) return toast('פתיחת פרויקט: שותפים בלבד', 2400);
-  if (!await confirmBox('לפתוח פרויקט בתפעול?', { body: 'הפרויקט נכנס לשיבוץ, ונפתח גם בלוח הפרויקטים במאנדי (בשביל החשבוניות)', ok: 'פתח פרויקט' })) return;
+  if (!await confirmBox('לפתוח פרויקט בתפעול?', { body: 'הפרויקט נכנס לשיבוץ', ok: 'פתח פרויקט' })) return;
   if (await createProject({ id: c.id }, 'פרויקט')) after?.('נפתח פרויקט בתפעול');
 }
 // 203: השלמה למסירה — הפרויקט של הליד (זכייה / פיילוט) → גיליון ההשלמה (lib/handoff.js)

@@ -10,6 +10,8 @@ import { sb, state, can, isManager, cache, enqueue, signedUrls, covers, coverArt
 
 const ARCHIVE = 'group_mm5052gw';
 const ADMIN = () => can('finance');   // סכומים (מחיר, עלות, הוצאות) — 234: can_see_money() = שותף פעיל. לא admin שאינו שותף, לא מנהל תפעול
+// rc180: התוויות שאפשר לבחור (אותה רשימה כמו project_set_status בשרת, db/250)
+const ST_ALL = ['קביעת מועד', 'אושר מול לקוח', 'תואם - ממתין לביצוע', 'בביצוע', 'תקוע', 'הסתיים — להוצאת חשבונית', 'הסתיים — ממתין לתשלום', 'שולם ✓', 'פיילוט הסתיים'];
 const TONE = { 'בביצוע': 'lime', 'תקוע': 'bad', 'הסתיים — ממתין לתשלום': 'ok', 'הסתיים — להוצאת חשבונית': 'ok' };   // שלבי עבודה = אפור
 const T_STATUS = { todo: ['לביצוע', ''], in_progress: ['בעבודה', 'lime'], done: ['בוצע', 'ok'], blocked: ['נתקע', 'bad'], dropped: ['בוטל', ''] };
 const NEXT = { todo: 'in_progress', in_progress: 'done', done: 'todo', blocked: 'in_progress', dropped: 'todo' };
@@ -329,12 +331,20 @@ export async function renderProject(el, id, tab = 'o') {
     const work = live().filter(d => isWorkDay(d)), lg = legacyReps().length, doneW = work.filter(isPast).length + lg, up = upcoming(), nx = up[0], tot = work.length + lg;
     const cur = Math.min(tot, doneW + (up.some(d => isWorkDay(d)) ? 1 : 0));
     const curDay = up.find(d => isWorkDay(d)) || work.filter(isPast).at(-1);
-    const pill = `<b class="sttxt ${TONE[p.status_label] ?? ''}">${esc(stLabel(p.status_label))}</b>`;   // מצב ממאנדי — מידע, לא לחיץ
+    // rc180 (db/250): הסטטוס שייך לאפליקציה. שותף משנה כאן (project_set_status). לכל השאר — מידע, לא לחיץ
+    const pill = isPartner() ? `<button type="button" class="sttxt slink ${TONE[p.status_label] ?? ''}" data-setst>${esc(stLabel(p.status_label) || 'סטטוס')}</button>`
+      : `<b class="sttxt ${TONE[p.status_label] ?? ''}">${esc(stLabel(p.status_label))}</b>`;
     const dayTxt = tot ? (doneW >= tot ? (tot === 1 ? 'יום העבודה בוצע' : `${mono(String(tot))} ימי עבודה בוצעו`) : `יום ${mono(String(cur))} מתוך ${mono(String(tot))} ימי עבודה`) : '';
     $('#pjstat', el).innerHTML = `${p.engagement === 'פיילוט' ? '<b class="sttxt pilot">פיילוט</b>' : ''}${pill}
       ${dayTxt ? `<button type="button" class="slink" data-goday="${curDay?.id || ''}">${dayTxt}</button>` : ''}
       ${nx ? `<a class="slink strong" href="#/day/${nx.id}">${nx.day === T0 ? 'היום' : 'הבא: ' + esc(dayLabel(nx.day))}${nx.report_time ? ', יציאה ' + mono(nx.report_time.slice(0, 5)) : ''}${nx.site_arrival ? ' · באתר ' + mono(nx.site_arrival.slice(0, 5)) : ''}</a>` : ''}`;
     const g = $('[data-goday]', el); if (g) g.onclick = () => focusDay(g.dataset.goday);
+    const st = $('[data-setst]', el); if (st) st.onclick = () => sheet(`<h3>סטטוס הפרויקט</h3><div class="list">${ST_ALL.map(x => `<button type="button" class="lrow" data-st="${esc(x)}"><b class="grow">${esc(x)}</b>${p.status_label === x ? `<span class="pill ok">${icon('check', 16)}</span>` : ''}</button>`).join('')}</div><button class="btn ghost block" data-close>סגירה</button>`, (s, close) => {
+      $$('[data-st]', s).forEach(y => y.onclick = async () => {
+        if (!navigator.onLine) return toast('שינוי סטטוס רק עם קליטה', 2400, 'error');
+        const { data: r, error } = await sb.rpc('project_set_status', { p: id, label: y.dataset.st });
+        if (error || !r?.ok) return toast(r?.reason === 'monday_on' ? 'הסטטוס מתעדכן ממאנדי' : 'לא נשמר — נסו שוב', 2400, 'error');
+        p.status_label = y.dataset.st; close(); toast('עודכן'); refresh(); }); });
     const C = counts(), ns = nextStep();
     const cnt = (k, n, t, tone) => n ? `<button type="button" class="cnt ${tone}" data-cnt="${k}"><b>${mono(String(n))}</b><span>${t}</span></button>` : `<div class="cnt zero"><b>${mono('0')}</b><span>${t}</span></div>`;   // 0 = אין מקור ללחוץ אליו → טקסט
     $('#pjcnt', el).innerHTML = `${cnt('issue', C.issueN, C.issueN > C.issue ? `תקלות · ${mono(String(C.issue))} נושאים` : 'תקלות', 'bad')}${cnt('miss', C.miss, 'חוסרים', 'warn')}${cnt('task', C.task, 'משימות', 'blue')}

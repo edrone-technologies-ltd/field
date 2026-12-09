@@ -1043,6 +1043,7 @@ async function overlayPending(D) {
   const id = D.day.id, crew = D.day.work_day_crew || [];
   const lists = { issues: D.issues, missing_items: D.missing, safety_checks: D.checks, tasks: D.tasks };
   for (const x of await outbox.all()) {
+    if (x.stuck && x.perm) continue;   // השרת סירב (db/243): לא מציגים כאילו נשמר — הפריט מופיע בתור כ"לא נשלח"
     // סימוני חזית שעוד בתור (כל ימי הפרויקט) — גוברים על מה שהשרת החזיר, לפי סדר יצירה
     if (x.table === 'facade_progress' && Array.isArray(D.fp)) { const m = x.kind === 'delete' ? x.match : x.row; if (!m || (x.row && x.row.project_id !== D.day.project_id)) continue;
       const i = D.fp.findIndex(r => r.work_day_id === m.work_day_id && r.building_id === m.building_id && r.facade_key === m.facade_key); if (i >= 0) D.fp.splice(i, 1);

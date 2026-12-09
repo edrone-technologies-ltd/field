@@ -49,7 +49,7 @@ const ST = {
   ],
   admin: [
     { art: mock(`<div class="wl-kpi"><span><b>3</b><small>צוותים בשטח</small></span><span><b>12</b><small>ימי עבודה השבוע</small></span></div>${mrow('activity', 'הכל בזמן אמת', '')}`), t: 'כל העסק בכף היד', s: 'מי בשטח, מה התקדם, מה תקוע' },
-    { art: mock(`<div class="wl-sync"><b>מאנדי</b>${icon('sync', 30)}<b>שטח</b></div>`), t: 'מאנדי מסונכרן', s: 'הנתונים זורמים לבד — בלי העתקות' },
+    { art: mock(`<div class="wl-sync"><b>משרד</b>${icon('sync', 30)}<b>שטח</b></div>`), t: 'הכל במקום אחד', s: 'הנתונים זורמים לבד — בלי העתקות' },
     { art: mock(`<div class="wl-fun">${[['הוזמנו', 100], ['נכנסו', 80], ['התקינו', 60], ['התראות', 45]].map(([l, w]) => `<span><small>${l}</small><i style="--w:${w}%"></i></span>`).join('')}</div>`), t: 'ההשקה במעקב', s: 'מי נכנס, התקין והפעיל התראות' },
   ],
 };

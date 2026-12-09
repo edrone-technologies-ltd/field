@@ -2,6 +2,7 @@
 // חוסרים, ביקורים (ממצאים, תמונות, סטטוס תיקונים), החתמות, איכות ונוכחות. ההקלדה היחידה: "לקחים ומסקנות" (טיוטה scope='internal').
 // "הפקה": תבנית "לקוח" = הדוח ללקוח הקיים, בלי שינוי. כסף — רק seesMoney() (234: שותף פעיל), ובשום תבנית ללקוח
 import { sb, state, isManager, seesMoney, signedUrls, icon, $, esc, dm, sheet, stLabel } from '../lib/core.js';
+import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { sharePrint, shareIcon } from '../lib/share.js';
 import { loadDraft, draftSaver, bindEdits, saveReport, bdi, pp, fmt } from './clientreport.js';
 import { visitPhotos } from './visits.js';
@@ -63,7 +64,7 @@ export async function renderMaster(el, pid) {
       <div class="cr-tx mr-lessons" data-ek="lessons">${DR.txt.lessons ? pp(DR.txt.lessons) : '<p class="mr-ph">מה למדנו, מה לעשות אחרת בפעם הבאה</p>'}</div></div>${foot()}</div>`;
 
   const moreDays = extra.length ? `<div class="mr-kv mr-more">${ADMIN()
-    ? `<b>${num("+" + extra.length)} ימים במאנדי</b> · ${extra.map(x => x.mid ? `<a href="https://edroneil-force.monday.com/boards/5099882177/pulses/${esc(x.mid)}" target="_blank" rel="noopener">${num(dm(x.day))}</a>` : num(dm(x.day))).join(' · ')}`
+    ? `<b>${num("+" + extra.length)} ימים במאנדי</b> · ${extra.map(x => MONDAY_UI && x.mid ? `<a href="https://edroneil-force.monday.com/boards/5099882177/pulses/${esc(x.mid)}" target="_blank" rel="noopener">${num(dm(x.day))}</a>` : num(dm(x.day))).join(' · ')}`
     : `<a href="#/p/${pid}/d"><b>${num("+" + extra.length)} ימים מדוחות קודמים</b></a> · ${extra.map(x => num(dm(x.day))).join(' · ')}`}</div>` : '';
   const dayBlocks = done.map(d => { const crew = (d.work_day_crew || []), ph = photos.filter(x => x.work_day_id === d.id).slice(0, 6);
     return `<div class="ba"><div class="band"><span class="t">${esc(fmt(d.day))}</span><span class="d">${esc([d.kind === 'report' ? 'סיכום ידני' : '', d.day_type && d.day_type !== 'work' ? d.day_type : ''].filter(Boolean).join(' · '))}</span><span class="ln"></span></div>

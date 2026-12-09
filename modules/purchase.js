@@ -1,5 +1,6 @@
 // רכש ומלאי: חומרי ניקוי וביגוד/ציוד מגן, ופריטים שנפתחו כאן ("פריט חדש", db/168 + פונקציית stock-item). כניסה למלאי + שרשור לכל בקשה (db/163). בקשה מהקטלוג → לוח הרכש. אישור דו-שלבי כאן (צורך → מעל הסף אישור סופי, db/162) → נדחף למאנדי; "הוזמן" כאן; ספירת מלאי כאן (מנהלים) → לוח המלאי.
 import { sb, state, isManager, enqueue, flush, sheet, uid, icon, $, $$, esc, toast, dm, backBtn, replaceHash, mon, signedUrls, zoom, fmtTime } from '../lib/core.js';
+import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 
 const ST = { draft: ['טיוטה', ''], submitted: ['ממתין לאישור', 'warn'], pending: ['ממתין לאישור', 'warn'], approved: ['אושר', 'lime'], sent: ['הוזמן', 'lime'], partial: ['התקבל חלקית', 'lime'], received: ['התקבל', 'ok'], rejected: ['נדחה', 'bad'], cancelled: ['בוטל', ''] };
 const nis = x => '₪' + Math.round(x || 0).toLocaleString('he-IL');
@@ -9,7 +10,7 @@ const isAdmin = () => state.profile?.role === 'admin';
 const OPEN = ['submitted', 'pending'];
 // שגיאות השרת (db/159) → משפט אחד
 const ERR = { received_in_monday: 'הקבלה נרשמה במאנדי. ממשיכים שם', not_ordered: 'הבקשה עוד לא אושרה', bad_photo: 'התמונה לא נשמרה — נסו שוב', bad_input: 'לא נשמר — נסו שוב', empty: 'אין מה לשלוח', too_many: 'הגעת למגבלה של השעה האחרונה — אפשר להמשיך בעוד כמה דקות', forbidden: 'הבקשה לא מחכה לך', already_decided: 'כבר הוחלט', no_lines: 'השורות עוד לא הגיעו — לנסות שוב בעוד רגע', reason_required: 'צריך לכתוב סיבה', not_approved: 'הבקשה עוד לא אושרה', bad_qty: 'כמות לא תקינה', not_found: 'לא נמצא',
-  exists: 'כבר יש פריט בשם הזה', bad_name: 'צריך שם לפריט', bad_unit: 'צריך יחידה', bad_category: 'צריך קטגוריה', cat_admin: 'קטגוריה חדשה נפתחת רק ע״י שותף — בחרו מהקיימות', busy: 'כבר נשלח — רגע', monday: 'מאנדי לא ענה — נסו שוב', not_ready: 'לא נשמר — נסו שוב',
+  exists: 'כבר יש פריט בשם הזה', bad_name: 'צריך שם לפריט', bad_unit: 'צריך יחידה', bad_category: 'צריך קטגוריה', cat_admin: 'קטגוריה חדשה נפתחת רק ע״י שותף — בחרו מהקיימות', busy: 'כבר נשלח — רגע', monday: 'מאנדי לא ענה — נסו שוב', monday_off: 'פריט חדש ועריכת פריט מושבתים זמנית: הקטלוג עובר לאפליקציה', not_ready: 'לא נשמר — נסו שוב',
   bad_min: 'מינימום לא תקין — מספר 0 ומעלה, או ריק' };
 const NOCAT = 'ללא קטגוריה';
 const errMsg = e => ERR[(e?.message || '').trim()] || (/fetch|network|load failed/i.test(e?.message || '') ? 'אין קליטה — נסו שוב' : 'לא נשמר — נסו שוב');
@@ -69,7 +70,7 @@ async function requestSheet(r, done) {
   const sup = [...new Set(lines.map(l => l.supplier).filter(Boolean))].join(', ');
   const after = isAdmin() && ['approved', 'sent', 'partial'].includes(status) ? `<section class="pr-next"><h4>מה עכשיו</h4><ol>
       <li class="${status !== 'approved' ? 'done' : ''}">מזמינים מ${esc(sup || 'הספק')} בטלפון או בוואטסאפ, ומסמנים "הוזמן"</li>
-      <li>כשהסחורה מגיעה: לוחצים "התקבל" ומסמנים כמה הגיע מכל פריט. המלאי מתעדכן לבד, גם במאנדי</li></ol>
+      <li>כשהסחורה מגיעה: לוחצים "התקבל" ומסמנים כמה הגיע מכל פריט. המלאי מתעדכן לבד</li></ol>
       ${status === 'approved' && d?.can_order ? `<button class="btn primary block" id="rord">${icon('check', 18)} הוזמן</button>` : ''}</section>` : '';
   sheet(`<div class="pr-head"><h3 class="grow">${esc(r.title)}</h3><span class="pill ${c}">${t}</span></div>
     ${meta ? `<p class="pr-meta">${meta}</p>` : ''}
@@ -85,7 +86,7 @@ async function requestSheet(r, done) {
     ${canAct ? `<div id="rj" hidden><label class="field">סיבת הדחייה<textarea id="rjn" rows="2" maxlength="300"></textarea></label></div>
       <div class="row-btns"><button class="btn ghost" id="rno">דחייה</button><button class="btn primary" id="rok">${icon('check', 18)} ${fin ? 'אישור' : 'אישור צורך'}</button></div>`
       : `<div class="row-btns"><button class="btn ghost" data-close>סגירה</button></div>`}
-    ${isAdmin() && r.monday_item_id ? `<a class="pr-mon" href="https://edroneil-force.monday.com/boards/5099908084/pulses/${esc(r.monday_item_id)}" target="_blank" rel="noopener">פתיחה במאנדי</a>` : ''}`, (s, close) => {
+    ${MONDAY_UI && isAdmin() && r.monday_item_id ? `<a class="pr-mon" href="https://edroneil-force.monday.com/boards/5099908084/pulses/${esc(r.monday_item_id)}" target="_blank" rel="noopener">פתיחה במאנדי</a>` : ''}`, (s, close) => {
     const decide = async (ok, btn) => {
       const note = ok ? null : $('#rjn', s).value.trim();
       if (!ok && !note) { $('#rjn', s).focus(); return toast('צריך לכתוב סיבה'); }
@@ -127,7 +128,7 @@ function timeline(th, status) {
     end ? `<li class="done end"><b>${EV[end.kind]}</b><small>${esc(end.who || '')}${end.who ? ' · ' : ''}<bdi dir="ltr">${fmtTime(end.at)}</bdi></small></li>` : step('אושר', first('approved')),
     end ? '' : step('הוזמן', first('ordered')),
     end ? '' : step(rc ? EV[rc.kind] : 'התקבל', rc),
-    end ? '' : `<li class="${stocked ? 'done' : ''}"><b>נכנס למלאי</b>${stocked ? `<small><bdi dir="ltr">${fmtTime(stocked.at)}</bdi> · ${th.moves_pending ? 'מתעדכן במאנדי' : 'עודכן בלוח המלאי'}</small>` : ''}</li>`];
+    end ? '' : `<li class="${stocked ? 'done' : ''}"><b>נכנס למלאי</b>${stocked ? `<small><bdi dir="ltr">${fmtTime(stocked.at)}</bdi> · ${MONDAY_UI && th.moves_pending ? 'מתעדכן במאנדי' : 'עודכן במלאי'}</small>` : ''}</li>`];
   return `<ol class="pr-tl">${rows.join('')}</ol>`;
 }
 function thread(th, urls) {

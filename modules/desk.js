@@ -3,6 +3,7 @@
 // המצב (שבוע, מסננים, מיון, פריט פתוח) בכתובת — קישור פותח בדיוק את אותו מקום. j/k שורות · Enter פאנל · Esc סגירה · / חיפוש.
 // קריאה אחת לשרת (desk_week, db/121) + תחזית. בלי כסף — חוץ מ"להוצאת חשבונית" (invoice_queue, db/220+222): שותפים בלבד, השרת אוכף.
 import { sb, state, isManager, isPartner, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, timeAgo, shortName, backBtn, stLabel, replaceHash, nf } from '../lib/core.js';
+import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { errText } from '../lib/audit.js';
 import { wxKey } from '../lib/night.js';
 import { dtTag } from '../lib/daytype.js';
@@ -222,13 +223,13 @@ function invPanel(p) {
   const med = nx >= 5 && M.median_days_exact != null ? `${d(M.median_days_exact)} ימים <small>${num2("(n=" + Math.round(nx) + ")")}</small>`
     : M.n >= 5 && M.median_days != null ? `${d(M.median_days)} ימים · משוער <small>${num2("(n=" + Math.round(M.n) + ")")}</small>` : `לא מספיק נתונים <small>${num2("(n=" + Math.round(M.n || 0) + ")")}</small>`;
   const head = [`${d(R.length)} ממתינים`, M.waiting_sum ? ils(M.waiting_sum) : '', M.oldest_days != null ? `הוותיק ${d(M.oldest_days)} ימים` : '', M.waiting_no_amount ? `${d(M.waiting_no_amount)} בלי סכום` : ''].filter(Boolean).join(' · ');
-  const tags = r => [!r.signed ? `<span class="pill">בלי חתימה</span>${r.why_no_sig ? `<small class="dkinvw">${esc(r.why_no_sig)}</small>` : ''}` : '', r.mon_lag ? `<span class="pill warn">מאנדי לא עודכן</span>` : '', r.hp === false ? `<span class="pill">בלי ח"פ</span>` : ''].filter(Boolean).join(' ');
+  const tags = r => [!r.signed ? `<span class="pill">בלי חתימה</span>${r.why_no_sig ? `<small class="dkinvw">${esc(r.why_no_sig)}</small>` : ''}` : '', MONDAY_UI && r.mon_lag ? `<span class="pill warn">מאנדי לא עודכן</span>` : '', r.hp === false ? `<span class="pill">בלי ח"פ</span>` : ''].filter(Boolean).join(' ');
   const who = r => [r.payer || r.c, r.payer && r.c && r.payer !== r.c ? r.c : ''].filter(Boolean).join(' · ');
   const rows = R.map(r => `<div class="dkr dkinv ${r.days > 14 ? 'bad' : ''}"><a class="grow dkinvm" href="#/p/${r.id}"><b>${esc(r.n || 'פרויקט')}</b>
       ${who(r) ? `<small>${esc(who(r))}</small>` : ''}
       <small><span class="${r.days > 14 ? 'bad' : ''}">${r.days != null ? `${d(r.days)} ימים מסיום` : 'בלי תאריך סיום'}</span> · ${r.a != null ? ils(r.a) : 'בלי סכום'}</small>
       ${tags(r) ? `<span class="dkinvt">${tags(r)}</span>` : ''}</a>
-      ${r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}</div>`).join('');
+      ${MONDAY_UI && r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}</div>`).join('');
   p.innerHTML = `<header class="dkph"><div class="grow"><h3>להוצאת חשבונית</h3><small>${head}</small></div><button type="button" class="dkic" id="dkx" aria-label="סגירה">${icon('x', 18)}</button></header>
     <div class="dkpb"><div class="dkinvk"><span>חציון מסיום לחשבונית</span><b>${med}</b></div>
     ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}</div>`;

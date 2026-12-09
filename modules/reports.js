@@ -1,6 +1,7 @@
 // מערכת הדוחות: כל דוח נפתח מתוך פרויקט (או מהבית ← בחירת פרויקט).
 // יומי (מסך יום השטח במצב דוח) · תקלה / אירוע בטיחות · החתמת לקוח · סיכום פרויקט פנימי · אפיון.
 import { last, sb, state, isManager, can, cache, enqueue, signedUrls, addFieldPhoto, sheet, uid, icon, coverArt, $, $$, esc, nf, toast, zoom, isoDay, dayLabel, dm, confirmBox, goUp, thumbUrls, backBtn } from '../lib/core.js';
+import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { errText } from '../lib/audit.js';
 
 const ROLE_CAN_SIGN = () => isManager() || state.profile.role === 'crew_lead';
@@ -195,7 +196,7 @@ export async function reportsTab(box, D, { reload }) {
     sheet(`<h3>סיכום היום · ${dm(r.report_date)}</h3><div class="small muted">${esc(r.crew || '')}</div>
       <div class="menu">${[['עבודה', r.work], ['שעות', r.hours], ['גלונים', r.gallons], ['בעיות', r.issues], ['הערות', r.notes]].filter(x => x[1]).map(([k, v]) => `<div class="lrow kv"><span class="grow"><small>${k}</small><b>${esc(String(v))}</b></span></div>`).join('')}</div>
       <div class="gallery">${(r.photos || []).filter(Boolean).map(x => `<button data-z="${esc(u[x])}"><img src="${esc(u[x])}" alt=""></button>`).join('')}</div>
-      ${state.profile.role === 'admin' ? `<a class="more center" href="https://edroneil-force.monday.com/boards/5099882177/pulses/${r.monday_item_id}" target="_blank" rel="noopener">פתיחה במאנדי</a>` : ''}<button class="btn ghost block" data-close>סגירה</button>`, sh => $$('[data-z]', sh).forEach(z => z.onclick = () => zoom(z.dataset.z, ''))); });
+      ${MONDAY_UI && state.profile.role === 'admin' ? `<a class="more center" href="https://edroneil-force.monday.com/boards/5099882177/pulses/${r.monday_item_id}" target="_blank" rel="noopener">פתיחה במאנדי</a>` : ''}<button class="btn ghost block" data-close>סגירה</button>`, sh => $$('[data-z]', sh).forEach(z => z.onclick = () => zoom(z.dataset.z, ''))); });
   $$('[data-is]').forEach(b => b.onclick = async () => { const i = D.issues.find(x => x.id === b.dataset.is);
     const { data: ip } = await sb.from('photos').select('storage_path').eq('issue_id', i.id); const u = await signedUrls('field', (ip || []).map(x => x.storage_path));
     sheet(`<h3>תקלה · ${dm(isoDay(new Date(i.created_at)))}</h3><div>${esc(i.body)}</div>${i.resolution ? `<div class="note">טיפול: ${esc(i.resolution)}</div>` : ''}

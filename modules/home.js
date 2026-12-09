@@ -69,7 +69,8 @@ const DRANK = { planned: 0, en_route: 1, on_site: 2, working: 3, issue: 3, done:
 async function overlayDays(ws, offline) {
   if (!ws?.length) return;
   const { outbox } = await import('../lib/store.js'); const q = await outbox.all();
-  const forDay = id => q.filter(x => x.rowId === id || x.args?.d === id || x.row?.work_day_id === id || x.meta?.work_day_id === id);
+  // פריט שהשרת סירב לו (db/243) לא מוצג כאילו נשמר
+  const forDay = id => q.filter(x => !(x.stuck && x.perm)).filter(x => x.rowId === id || x.args?.d === id || x.row?.work_day_id === id || x.meta?.work_day_id === id);
   for (const w of ws) {
     if (!mineDay(w)) continue;
     const mine = forDay(w.id); if (!mine.length && !offline) continue;
