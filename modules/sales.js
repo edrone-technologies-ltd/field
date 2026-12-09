@@ -44,9 +44,9 @@ const DROPS = {
 };
 // מעברים מותרים = opp_next_ok (db/185). רמז לממשק בלבד; השרת מכריע
 const NEXT = {
-  lead: { new: ['contact', 'survey_wait', 'pilot_wait', 'quote_sent', 'hold', 'lost'], contact: ['survey_wait', 'spec_done', 'pilot_wait', 'quote_sent', 'hold', 'lost'],
-    survey_wait: ['contact', 'spec_done', 'hold', 'lost'], spec_done: ['survey_wait', 'sub_quote', 'pilot_wait', 'quote_sent', 'hold', 'lost'], sub_quote: ['spec_done', 'quote_sent', 'hold', 'lost'],
-    pilot_wait: ['pilot_ok', 'spec_done', 'hold', 'lost'], pilot_ok: ['pilot_done', 'lost'], pilot_done: ['quote_sent', 'hold', 'lost'], quote_sent: ['discuss', 'won', 'hold', 'lost'],
+  lead: { new: ['contact', 'survey_wait', 'quote_sent', 'hold', 'lost'], contact: ['survey_wait', 'spec_done', 'quote_sent', 'hold', 'lost'],   // rc184: פיילוט / הדגמה רק דרך כרטיס הניסיון (lib/trials.js)
+    survey_wait: ['contact', 'spec_done', 'hold', 'lost'], spec_done: ['survey_wait', 'sub_quote', 'quote_sent', 'hold', 'lost'], sub_quote: ['spec_done', 'quote_sent', 'hold', 'lost'],
+    pilot_wait: ['spec_done', 'hold', 'lost'], pilot_ok: ['lost'],   // rc184: אישור ותוצאה בכרטיס הניסיון pilot_done: ['quote_sent', 'hold', 'lost'], quote_sent: ['discuss', 'won', 'hold', 'lost'],
     discuss: ['quote_sent', 'won', 'hold', 'lost'], won: ['handed', 'discuss', 'lost'], hold: ['contact', 'lost'], lost: ['contact'], handed: [] },
   tender: { new: ['verified', 'no_go'], verified: ['go', 'no_go'], go: ['questions', 'visit', 'submitted', 'no_go'], questions: ['visit', 'submitted', 'no_go'], visit: ['submitted', 'no_go'],
     submitted: ['won', 'lost'], won: ['handed'], no_go: ['verified'], lost: [], handed: [] },
@@ -228,7 +228,7 @@ const KIND = {
   no_next: ['work', o_('called|התקשרתי, סוכם…|1', 'no_answer|לא ענה, מחר', 'snooze|דחה')],   // db/188: יש אחראי, אין פעולה הבאה
   quote_followup: ['work', o_('copy_template:quote_followup|העתק נוסח מעקב|1', 'called|התקשרתי, סוכם…', 'set_stage:discuss|עבר לדיון', 'close_lost|סגור')],
   spec_await_quote: ['work', o_('quote_draft|רשום הצעה|1', 'set_stage:sub_quote|קבלן משנה', 'open_spec|השלם אפיון', 'snooze|דחה')],
-  pilot_await: ['work', o_('approve_pilot|אשר פיילוט|1', 'reject_pilot|לא מאשר', 'snooze|דחה')],
+  pilot_await: ['work', o_('trial_open|לאישור הניסיון|1', 'snooze|דחה')],   // rc184: האישור בכרטיס (מדדים, מי מחליט, תאריך)
   new_untouched: ['work', o_('copy_template:first_contact|העתק פנייה ראשונית|1', 'called|התקשרתי…', 'request_survey|סיור אפיון', 'close_lost|לא רלוונטי')],
   hold_due: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה שוב', 'close_lost|סגור')],
   revival: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה', 'close_lost|סגור')],
@@ -624,7 +624,7 @@ async function dayView(box, again) {
   const split = wide();
   box.innerHTML = `${FALLBACK ? `<div class="sx-fb">${icon('alert', 16)}<span>${NA}. מוצג חישוב זמני מהנתונים; הפעולות יפעלו כשהשרת יעודכן.</span></div>` : ''}
     <div class="${split ? 'sx-split' : ''}"><div class="sx-lcol"><div id="sxvd" hidden></div><div class="sx-day sx-dech" id="sxdech" hidden>החלטות שלך</div><div class="sx-dcs" id="sxdc"><div id="sxmq" hidden></div><div id="sxbk" hidden></div></div>
-      <div class="sx-list" id="sxlist"></div><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
+      <div class="sx-list" id="sxlist"></div><div id="sxtr"></div><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
   let lime = true;
   const rowHtml = (r, g) => {
     const id = r.opp_id; IDX.set(id, r);
@@ -708,6 +708,7 @@ async function dayView(box, again) {
     addEventListener('keydown', KEYS); }
   OUTBACK = { el: box, fn: again };
   draw();
+  import('../lib/trials.js').then(m => m.trialsList($('#sxtr', box))).catch(() => {});   // rc184: "ההדגמות והפיילוטים שלי" (באיחור למעלה, באדום)
   // סבב A: ימים בשלב / דחיות / רדום — אחרי הציור הראשון (לא מעכב את הרשימה)
   (async () => { const A = await ageLoad(); if (!A || !box.isConnected) return;
     const S = await slipsOf(rows.map(r => ({ id: r.opp_id, next_action: r.next_action, at: K.get(r.opp_id)?.next_action_at || null })));
@@ -1068,8 +1069,8 @@ function handleOpt(c, code, h) {
 // 203: מסירה לתפעול — ליד שאושר ואין לו פרויקט (opp_create_project; שותפים, השרת אוכף)
 async function handoff(c, after) {
   if (isRep()) return toast('פתיחת פרויקט: שותפים בלבד', 2400);
-  if (!await confirmBox('לפתוח פרויקט בתפעול?', { body: 'הפרויקט נכנס לשיבוץ', ok: 'פתח פרויקט' })) return;
-  if (await createProject({ id: c.id }, 'פרויקט')) after?.('נפתח פרויקט בתפעול');
+  const TR = await import('../lib/trials.js'), k = await TR.handoffAsk(); if (!k) return;   // rc184: עבודה / פיילוט בתחילת עבודה (שער קטע ראשון)
+  if (await createProject({ id: c.id }, 'פרויקט', k.pilot ? pid => TR.gateSave(pid, k.gate) : null)) after?.(k.pilot ? 'נפתח פרויקט · פיילוט בתחילת עבודה' : 'נפתח פרויקט בתפעול');
 }
 // 203: השלמה למסירה — הפרויקט של הליד (זכייה / פיילוט) → גיליון ההשלמה (lib/handoff.js)
 async function fixFrom(c, after) {
@@ -2116,7 +2117,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       : s === 'hold' ? tag(stName(o) + (o.recontact_at ? ' עד ' + dm(day10(o.recontact_at)) : ''), 'warn') : s === 'lost' ? ''   // הפסד: השם כבר בשורת "מצב" (בלי אדום, בלי כפילות)
       : /^pilot_/.test(s) ? tag(stName(o), 'vio') : s === 'sub_quote' ? tag(stName(o), 'warn') : '';
     return `<div class="sx sx-card sx-v2">${embedded ? `<div class="sx-ph">${pill}<span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${pill}</header>`}
-      ${head1}${hero}${tools}${z4}${tl}${z5}${z6}</div>`;
+      ${head1}${hero}${tools}<div id="otrial"></div>${z4}${tl}${z5}${z6}</div>`;
   };
   if (lead) el.innerHTML = cardV2(); else el.innerHTML = `<div class="sx sx-card">${embedded ? `<div class="sx-ph"><span class="pill ${stTone(o)}">${esc(stName(o))}</span><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span><span class="pill ${stTone(o)}">${esc(stName(o))}</span></header>`}
     <div class="sx-ttl"><span class="grow"><h1>${esc(short(o.title))}</h1><div class="sx-meta">${typeTag(o.type)}${dnc ? DNC_CHIP() : ''}${sub.map(x => `<span>${esc(x)}</span>`).join('')}</div></span>${av(o.owner?.full_name, 'lg')}</div>
@@ -2186,6 +2187,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obpull', el) && ($('#obpull', el).onclick = () => bankPull(id, o.bank_rep, bankNm, after));
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
+  if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re })).catch(() => {});   // rc184: הדגמה / פיילוט עצמאי
   if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
   // סבב A: ימים בשלב / דחיות / רדום (207) ו"כדי לעבור ל…" (השערים של 208 כפי שהשרת מחשב). אחרי הציור, בלי לעכב את הכרטיס
   if (lead && !shut && isOpen(o)) {
@@ -2288,9 +2290,10 @@ async function surveyReqSheet(c, h) {
   });
 }
 
-async function createProject(o, eng) {
+async function createProject(o, eng, then = null) {
   const { data, error } = await sb.rpc('opp_create_project', { o: o.id, engagement: eng });
   if (error) { toast(errText(error, 'הפרויקט לא נפתח')); return false; }
+  if (then) await then(data);   // rc184: סימון פיילוט בתחילת עבודה על הפרויקט שנפתח
   toast(eng === 'פיילוט' ? 'נפתח פרויקט פיילוט' : 'נפתח פרויקט בתפעול', 2200, 'success');
   location.hash = '#/p/' + data; return true;
 }

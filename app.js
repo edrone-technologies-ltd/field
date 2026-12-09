@@ -9,6 +9,7 @@ const WIDE = matchMedia('(min-width:1100px)');
 const wsOn = () => WIDE.matches && !!state.profile && isManager() && !document.body.classList.contains('client-mode');
 const isWs = () => !!WS && document.body.classList.contains('ws');
 let WS = null;
+let BR = null;   // rc185: מפת הענפים (lib/branches.js) — לשונית "ענפים" ו"עוד" של השותף
 async function wsSync() {
   const on = wsOn();
   if (on) { WS ||= await import('./lib/ws.js'); document.body.classList.add('ws'); WS.mount({ quickAdd, setTheme }); }
@@ -18,7 +19,8 @@ async function wsSync() {
 const TABS = [
   { k: '', t: 'בית', ic: 'home', ok: () => true },
   { k: 'schedule', t: 'לו״ז', ic: 'calendar', ok: () => can('today') || isManager() },   // מנהל: לוח השיבוץ · עובד: הימים שלו
-  { k: 'projects', t: 'פרויקטים', ic: 'folder', ok: () => can('projects') && state.profile?.role !== 'crew' },   // עובד שטח: היום שלו מגיע מהבית
+  { k: 'projects', t: 'פרויקטים', ic: 'folder', ok: () => can('projects') && state.profile?.role !== 'crew' && !isPartner() },   // עובד שטח: היום שלו מגיע מהבית
+  { k: 'branches', t: 'ענפים', ic: 'clipboard', ok: () => isPartner() },   // rc185: שותף — "ענפים" במקום "פרויקטים" (פרויקטים = בתוך ענף התפעול)
   { k: 'inbox', t: 'הודעות', ic: 'chat', ok: () => true },
   { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true },
 ];
@@ -27,7 +29,7 @@ const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true 
 const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task']);   // משימות: גם התראה #/task/<id> נפתחת
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
+const WITH_NAV = new Set(['mgmt', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -120,8 +122,17 @@ function renderMenu() {
   if (lean) groups.splice(0, groups.length, ['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי']]]);   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
   const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
-  const more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
-  if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
+  let more = [], moreT = 'ניהול ועוד';
+  if (isPartner() && BR) {
+    // rc185: שותף — מה שבתוך ענף נמצא בלשונית "ענפים" (ובמסך ההנהלה). כאן נשארים: שלי · משותף (ידע, לקוחות) · מערכת (מקופל)
+    const inBr = BR.branchHrefs();
+    for (const g of groups) if (g[0] !== 'שלי') g[1] = g[1].filter(x => !inBr.has(x[0]));
+    const sys = groups.find(g => g[0] === 'ניהול'); if (sys) { more = sys[1]; sys[1] = []; moreT = 'מערכת'; }
+    const sh = groups.find(g => g[0] === 'שטח'); if (sh) sh[0] = 'משותף';
+  } else {
+    more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
+    if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
+  }
   const moreOpen = (() => { try { return localStorage.getItem('edrone-menu-more') === '1'; } catch { return false; } })();
   const th = document.documentElement.dataset.theme || '';
   app.innerHTML = `<header class="phead">${backBtn('#/')}<h1>עוד</h1></header>
@@ -129,7 +140,7 @@ function renderMenu() {
       <div class="card prof"><span class="avatar lg">${esc(initials(p.full_name))}</span><div class="grow"><b>${esc(p.full_name)}</b><small>${esc([ROLE_HE[p.role], p.phone].filter(Boolean).join(' · '))}</small>
         ${p.is_pilot && p.pilot_license_expiry ? `<small class="${new Date(p.pilot_license_expiry) - Date.now() < 45 * 864e5 ? 'err' : ''}">רישיון מטיס ${esc(p.pilot_license_no || '')} · בתוקף עד ${new Date(p.pilot_license_expiry).toLocaleDateString('he-IL')}</small>` : ''}</div></div>
       ${groups.filter(([, rows]) => rows.length).map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}><h3 class="sh">${g}</h3><div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
-      ${more.length ? `<details class="mmore" id="g-more"${moreOpen ? ' open' : ''}><summary><h3 class="sh grow">ניהול ועוד <small class="muted num">${more.length}</small></h3><span class="chev">${icon('chev', 18)}</span></summary><div class="mgrid">${more.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></details>` : ''}
+      ${more.length ? `<details class="mmore" id="g-more"${moreOpen ? ' open' : ''}><summary><h3 class="sh grow">${moreT} <small class="muted num">${more.length}</small></h3><span class="chev">${icon('chev', 18)}</span></summary><div class="mgrid">${more.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></details>` : ''}
       ${lean ? `<div class="menu"><div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div></div>` : `<section><h3 class="sh">הגדרות</h3><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
         <span class="seg">${[['', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']].map(([v, l]) => `<button data-th="${v}" aria-pressed="${th === v}">${l}</button>`).join('')}</span></div>
         <button class="lrow" id="qrow"><span class="mic">${icon('sync', 20)}</span><span class="grow"><b>סנכרון</b></span><span class="chev">${icon('chev', 18)}</span></button>
@@ -375,6 +386,7 @@ async function routeInner() {
   // מסך שורש של לשונית (בלי תת-נתיב) — בלי כפתור חזרה בכותרת
   if (h.length === 1 && tabs().some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
   if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' || h[0] === 'client' || h[0] === 'clients' ? 'menu' : h[0]);
+  else if (isPartner() && !['branches', 'schedule', 'dispatch', 'today'].includes(h[0]) && BR?.branchOf(h[0])) nav(WITH_NAV.has(h[0]), 'branches');   // rc185: שותף בתוך ענף — הלשונית "ענפים"
   else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
@@ -388,7 +400,10 @@ async function routeInner() {
   if (h[0] === 'bids' && !isPartner()) return deny();   // מכרזים ומענקים: שותפים בלבד
   const home = () => import('./modules/home.js');
   switch (h[0]) {
-    case '': return (await home()).renderHome(app);
+    case '': if (isPartner()) return (await import('./modules/mgmt.js')).renderMgmt(app);   // rc185: הבית של השותפים = מסך ההנהלה. בית התפעול: #/ops
+      return (await home()).renderHome(app);
+    case 'mgmt': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderMgmt(app);
+    case 'branches': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderBranches(app);
     case 'ops': return (await import('./modules/ops.js')).renderOps(app);
     case 'live': if (!isManager()) return deny(); return (await import('./modules/live.js')).renderLive(app);
     case 'desk': if (!isManager()) return deny(); return (await import('./modules/desk.js')).renderDesk(app, h.slice(1).join('/'));   // שולחן ניהול (מחשב)
@@ -467,6 +482,7 @@ async function boot(how = 'open') {
   if (!(await loadMe())) return renderLogin(popOutMsg());
   if (!state.profile.is_active) return forceOut();
   await loadSalesAccess().catch(() => {});
+  BR = await import('./lib/branches.js').catch(() => null);
   await wsSync().catch(e => console.error(e));
   WIDE.addEventListener('change', () => wsSync().then(() => route(NOANIM)).catch(() => {}));
   addEventListener('hashchange', route);

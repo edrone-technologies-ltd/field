@@ -212,7 +212,7 @@ export async function renderHome(el) {
     <div id="pulse">${pulseHtml(await cache.get('pulse').catch(() => null))}</div>`;
   const gone = openToday.find(w => w.status !== 'planned' && w.crew_lead_id !== state.user.id);
   import('./agenda.js').then(m => m.todayCard($('#myday'), { skip: heroDays.map(w => w.id) })).catch(() => {});   // היום שלי: סיורים ומשימות לצד יום השטח
-  bindConfirm(box); bindNext(box, heroDays); extras(gone ? { label: `${(byId.get(gone.project_id)?.name || 'הצוות')} · הצוות ${gone.status === 'en_route' ? 'בדרך' : 'באתר'}`, project_id: gone.project_id } : null); pastOpen($('#openpast'));
+  bindConfirm(box); bindNext(box, heroDays); heroReady(box); extras(gone ? { label: `${(byId.get(gone.project_id)?.name || 'הצוות')} · הצוות ${gone.status === 'en_route' ? 'בדרך' : 'באתר'}`, project_id: gone.project_id } : null); pastOpen($('#openpast'));
   import('./appreports.js').then(m => m.fixedHome($('#repfix'))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
   othersPending().then(o => { const b = $('#qown'); if (b && o.length) b.innerHTML = o.map(othersCard).join(''); }).catch(() => {});
   fillGlance(box, P);
@@ -267,6 +267,21 @@ function nextStep(w, L) {
   return { s: 0, act: 'go', cta: 'יוצאים' };   // רשימת ההעמסה בתוך הבוקר (rc183), לא שלב נפרד
 }
 const minsTo = hm => { if (!hm) return null; const [h, m] = hm.split(':').map(Number), at = new Date(); at.setHours(h, m, 0, 0); return Math.round((at - Date.now()) / 6e4); };
+// rc186: שורת "מוכן" מתחת לכרטיס של יום עתידי (מחר): מה פתוח ואצל מי, החלטת הרוח, או "לא בוצע". בלי קליטה / שגיאה = לא מוצג
+async function heroReady(root) {
+  const els = [...root.querySelectorAll('[data-rdy]')]; if (!els.length || !navigator.onLine) return;
+  try {
+    const m = await import('../lib/readiness.js');
+    for (const a of els) {
+      const r = await m.dayReady(a.dataset.rdy); if (!r || !a.isConnected) continue;
+      const open = (r.items || []).filter(i => i.st === 'open'), who = [...new Set(open.map(i => i.own === 'crew' ? 'הצוות' : (i.own_name || '').split(' ')[0]).filter(Boolean))].join(', ');
+      const dec = r.wind?.decision, wind = dec ? (dec.go && dec.covers ? 'רוח: יוצאים' : dec.go ? 'רוח: התחזית החמירה, ממתין להחלטה' : '') : r.wind?.verdict === 'risk' ? 'רוח מעל הסף · ההחלטה עד ' + new Date(r.due?.wind).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+      const t = m.readyHead(r), sub = [open.length && who ? 'אצל ' + who : '', wind].filter(Boolean).join(' · ');
+      const tn = r.color === 'red' ? 'bad' : r.color === 'yellow' ? 'warn' : '';
+      a.innerHTML = `<i class="dot ${tn}" aria-hidden="true"></i><span class="grow"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`; a.hidden = false;
+    }
+  } catch { /* לא תוקעים את הבית */ }
+}
 // כרטיס יום ראשי: תמונה, שם, שעות, מי איתי, תחזית — ומתחת כפתור אחד גדול: הדבר הבא שלי
 function dayHero(w, pr, cover, L, next) {
   const isToday = isCurrent(w, today()), crew = (w.work_day_crew || []).filter(c => c.user_id !== state.user.id && c.profiles?.full_name);
@@ -287,7 +302,7 @@ function dayHero(w, pr, cover, L, next) {
         <span class="hero-times">${w.report_time && N.s < 2 ? `<span><small>יציאה</small><b>${w.report_time.slice(0, 5)}</b></span>` : ''}${w.site_arrival && N.s < 3 ? `<span><small>באתר</small><b>${w.site_arrival.slice(0, 5)}</b></span>` : ''}${isNight(w) && w.site_end && N.s < 4 ? `<span><small>סיום${carryNight(w) ? '' : ' · למחרת'}</small><b>${w.site_end.slice(0, 5)}</b></span>` : ''}${N.s < 4 ? `<span class="wxg" data-wxg="${esc(pr.site_id || pr.id || '')}|${wxKey(w)}"></span>` : ''}</span>
         ${crew.length ? `<span class="hero-crew">${crew.slice(0, 4).map(c => `<span class="avatar xs">${esc(initials(c.profiles.full_name))}</span>`).join('')}<small>${esc(crew.map(c => c.profiles.full_name.split(' ')[0] + (c.user_id === w.crew_lead_id ? ' ★' : '')).join(', '))}</small></span>` : ''}
         ${steps}</span></a>
-    ${btn}${nx}</div>`;
+    ${btn}${nx}${w.day > today() && w.status === 'planned' ? `<a class="hrdy" href="#/day/${w.id}" data-rdy="${w.id}" hidden></a>` : ''}</div>`;
 }
 // הכפתור הראשי: ישר לשלב ביום (בלי לחיצה נוספת שם), הגעה / צילום בלחיצה מהבית, יציאה מהמשמרת
 function bindNext(root, days) {
@@ -420,7 +435,7 @@ export async function renderSchedule(el) {
   const M = isManager();
   if (!M) return (await import('./agenda.js')).renderMy(el);   // עובד: הלו״ז שלי (ימי שטח + סיורים + משימות)
   // מנהל: הלשונית היא לוח השיבוץ של השבוע (+ פרויקטים שמחכים לתאריך). עובד: הימים שלו.
-  if (M) { const { renderDispatch } = await import('./dispatch.js'); await renderDispatch(el, null, { title: 'לו״ז' }); }
+  if (M) { const { renderDispatch } = await import('./dispatch.js'); if (await renderDispatch(el, null, { title: 'לו״ז' }) === 'board') return; }   // הלוח החדש: "ממתינים לתאריך" כבר במגש
   else el.innerHTML = `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1>לו״ז</h1></header>`;
   el.insertAdjacentHTML('beforeend', '<div id="sc" class="stack lg" style="margin-top:28px"></div>');
   const d = await load(); const box = $('#sc'); if (!box) return;

@@ -36,7 +36,8 @@ export async function renderOps(el) {
   const q = async p => { try { const { data } = await p; return data || []; } catch { return []; } };
   const admin = state.profile.role === 'admin';
   const CRm = import('./closereq.js'), crCards = CRm.then(m => m.approvalCards()).catch(() => []);   // סגירה בלי חתימה — בקשות לאישור ההנהלה (db/143)
-  const [days0, people, shifts, abs, sreq, oreq, preq, exq, drones, ended, pulls, rdy, crit, miss, lowStock] = await Promise.all([
+  const RDm = import('../lib/readiness.js');   // rc186: מוכן למחר (db/290) — מנוע אחד
+  const [days0, people, shifts, abs, sreq, oreq, preq, exq, drones, ended, pulls, rdy, crit, miss, lowStock, rlist, tray] = await Promise.all([
     q(sb.from('work_days').select('id,day,status,night,site_arrival,site_end,report_time,crew_lead_id,drone_id,project_id,weather_alerted,gust_max,projects(name,site_id,planned_from,planned_to,readiness),work_day_crew(user_id,role,confirmed_at,cant_come_at,cant_come_reason)').gte('day', y).lte('day', wk).neq('status', 'cancelled').order('day').order('report_time')),   // גם אתמול — לילה שעוד בעיצומו
     q(sb.from('profiles').select('id,full_name,role,is_active,is_pilot').eq('is_active', true)),
     q(sb.from('shifts').select('id,user_id,start_at,end_at,status,start_dist_m,start_place,note').or(`status.eq.open,start_at.gte.${new Date(y + 'T00:00:00').toISOString()}`).order('start_at', { ascending: false }).limit(80)),
@@ -48,12 +49,15 @@ export async function renderOps(el) {
     q(sb.from('equipment').select('id,name,health').eq('kind', 'drone')),
     q(sb.from('work_days').select('id,day,signoff,project_id,projects!inner(id,name,closed_summary,monday_group)').eq('is_last_day', true).eq('status', 'done').is('projects.closed_summary', null).gte('day', addDays(t, -30))),
     q(sb.from('sync_log').select('created_at,status').eq('entity', 'full_pull').order('created_at', { ascending: false }).limit(6)),
-    q(sb.rpc('readiness_list')),
+    [],   // rc186: readiness_list (095) הוחלף במנוע day_ready_list למטה
     // מהשטח: תקלה קריטית פתוחה · חסר בשטח שעוד לא סופק · מלאי מתחת למינימום — לטפל מכאן בלחיצה, לא לחפש בפרויקט
     q(sb.from('issues').select('id,body,kind,project_id,work_day_id,equipment_id,opened_by,created_at,prestart,decision,resolution,projects(name)').eq('status', 'open').eq('severity', 'critical').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false })),
     q(sb.from('missing_items').select('id,item,qty,created_at,work_day_id,work_days(day,project_id,projects(name))').eq('status', 'open').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at')),
     q(sb.from('catalog_items').select('name,stock,min_qty').eq('in_app', true).not('min_qty', 'is', null)).then(r => r.filter(c => c.stock != null && Number(c.stock) <= Number(c.min_qty))),
+    q(sb.rpc('day_ready_list', { p_from: t, p_to: tm })),   // היום ומחר: פריטים עם בעלים ו"עד מתי", רוח, אישורי הגעה, גישה / מים / מרחב אווירי
+    q(sb.rpc('days_to_replace')),   // המגש: "לא בוצע" בלי יום חלופי
   ]);
+  const RL = new Map((rlist || []).filter(Boolean).map(r => [r.id, r]));
   // לילה שהתחיל אתמול ועוד פתוח (עד סוף החלון) = 'היום בשטח' גם אחרי חצות — כמו בבית הצוות (home.js)
   const carried = days0.filter(w => carryNight(w, t)), days = days0.filter(w => w.day >= t);
   const P = new Map(people.map(p => [p.id, p])), name = id => first(P.get(id)?.full_name) || '—';
@@ -75,13 +79,13 @@ export async function renderOps(el) {
     if (!crew.length) issues.push({ tone: 'bad', ic: 'users', t: `לא שובץ צוות · ${when}`, s: pn, href , ...fix });
     else if (!ppl.some(id => P.get(id)?.is_pilot)) issues.push({ tone: 'bad', ic: 'drone', t: `אין מטיס בצוות · ${when}`, s: pn, href , ...fix });
     if (busy.get(w.day + w.drone_id) > 1) issues.push({ tone: 'bad', ic: 'drone', t: `${D.get(w.drone_id)?.name || 'רחפן'} משובץ פעמיים · ${when}`, s: pn, href: `#/dispatch/${w.day}`, ...fix });
-    if (w.weather_alerted && w.status === 'planned') issues.push({ tone: 'warn', ic: 'sun', t: `תחזית לא לטוס · ${when}`, s: `${pn}${w.gust_max != null ? ' · משבים עד ' + w.gust_max + ' קמ״ש' : ''}`, href, ...fix });
+    if (w.weather_alerted && w.status === 'planned' && !RL.has(w.id)) issues.push({ tone: 'warn', ic: 'sun', t: `תחזית לא לטוס · ${when}`, s: `${pn}${w.gust_max != null ? ' · משבים עד ' + w.gust_max + ' קמ״ש' : ''}`, href, ...fix });
     const pf = w.projects?.planned_from, pt = w.projects?.planned_to || pf;
     if (pf && w.status === 'planned' && (w.day < pf || w.day > pt)) issues.push({ tone: 'warn', ic: 'calendar', t: `${mon('במאנדי', 'מתוכנן')} ${dm(pf)}${pt !== pf ? '–' + dm(pt) : ''}, משובץ ${when}`, s: pn, href: `#/p/${w.project_id}` });
     // "לא יכול להגיע" — הכי דחוף: צריך מחליף. לחיצה = ניהול היום (הסרה / הוספת אדם)
     crew.filter(c => c.cant_come_at && w.status === 'planned').forEach(c => issues.push({ tone: 'bad', ic: 'users', t: `${name(c.user_id)} לא יכול להגיע · ${when}`, s: [pn, c.cant_come_reason].filter(Boolean).join(' · '), href, ...fix }));
     const un = crew.filter(c => c.role !== 'lead' && !c.confirmed_at && !c.cant_come_at && w.status === 'planned');
-    if (un.length && w.day === tm) issues.push({ tone: 'warn', ic: 'clock', t: `${un.length > 1 ? un.length + ' לא אישרו' : name(un[0].user_id) + ' לא אישר'} הגעה למחר`, s: pn + (un.length > 1 ? ' · ' + un.map(c => name(c.user_id)).join(', ') : ''), href, ...fix });
+    if (un.length && w.day === tm && !RL.has(w.id)) issues.push({ tone: 'warn', ic: 'clock', t: `${un.length > 1 ? un.length + ' לא אישרו' : name(un[0].user_id) + ' לא אישר'} הגעה למחר`, s: pn + (un.length > 1 ? ' · ' + un.map(c => name(c.user_id)).join(', ') : ''), href, ...fix });
     for (const c of crew) { const a = absOn(c.user_id, w.day); if (a) issues.push({ tone: 'bad', ic: 'calendar', t: `${name(c.user_id)} ב${ABS[a.kind] || 'היעדרות'} ומשובץ ${when}`, s: pn, href, ...fix }); }
     const dr = D.get(w.drone_id); if (dr?.health === 'grounded') issues.push({ tone: 'bad', ic: 'drone', t: `רחפן ${dr.name} מקורקע ומשובץ ${when}`, s: pn, href: `#/equipment/${dr.id}`, ...fix });
     issues.slice(i0).forEach(i => { i.d = w.day; i.w = when; });
@@ -94,20 +98,21 @@ export async function renderOps(el) {
       const n = { ...i, base: i.t.replace(i.w, '').replace(/[\s·]+$/, ''), ds: [i.d] }; G.set(k, n); out.push(n); }
     for (const g of G.values()) if (g.ds.length > 1) g.t = `${g.base} · ${g.ds.length} ימים מ${g.w === 'היום' || g.w === 'מחר' ? g.w : '-' + dm(g.ds[0])}`;
     issues.splice(0, issues.length, ...out); }
-  // מוכנות להיום/מחר (project_readiness — אותה רשימה כמו בפרויקט): מה שלא מכוסה כבר בשורות למעלה (צוות/רחפן/תחזית/אישורים).
-  // רק מרחב אווירי חסר → סימון בלחיצה מכאן. אחרת → רשימת המוכנות בפרויקט
-  const PREP = ['אפיון', 'תכנית עבודה', 'מקור מים', 'מכלית מים', 'תיאום כניסה לאתר', 'מרחב אווירי'];
-  for (const r of rdy.filter(x => x.next_day && x.next_day <= tm)) {
-    const miss = (r.miss || []).filter(m => PREP.includes(m)); if (!miss.length) continue;
-    const w = days.find(x => x.project_id === r.project_id && x.day === r.next_day), nm = shortName(w?.projects?.name || ''), when = r.next_day === t ? 'היום' : 'מחר';
-    const pd = days.filter(x => x.project_id === r.project_id && x.status === 'planned').map(x => x.day);
-    const onlyAir = miss.length === 1 && miss[0] === 'מרחב אווירי';
-    issues.push({ tone: 'warn', ic: onlyAir ? 'drone' : 'clipboard', ds: [r.next_day], t: onlyAir ? `מרחב אווירי לא תואם · ${when}` : `לא מוכן ל${when} · ${nm}`, s: onlyAir ? nm : miss.join(' · '),
-      ...(onlyAir ? { act: async () => {
-        if (!(await confirmBox('מרחב אווירי תואם?', { body: nm, ok: 'סימון כתואם' }))) return;
-        const { error } = await sb.rpc('set_readiness', { p: r.project_id, k: 'airspace', on_: true, days: [...new Set([...(w?.projects?.readiness?.airspace?.days || []), ...pd])] });
-        if (error) return toast(errText(error)); toast('סומן — מרחב אווירי תואם', 1800, 'success'); renderOps(el); } } : { href: `#/p/${r.project_id}` }) });
+  // מוכן להיום / מחר (db/290, מנוע אחד): מה שהגיע זמנו ועוד פתוח — גישה / מים / מרחב אווירי מ-12:00 ביום שלפני, אישורי הגעה מ-20:00,
+  // רוח מעל הסף מיד (אדום עד go / no-go). צוות / רחפן / היעדרות כבר בשורות למעלה. הקשה = גיליון היום עם הסימונים
+  const RD = await RDm;
+  for (const r of RL.values()) {
+    const n = RD.readyNeeds(r); if (!n.length) continue;
+    const red = n.some(i => i.lvl === 'risk' || i.lvl === 'block'), when = r.day === t ? 'היום' : 'מחר';
+    issues.push({ tone: red ? 'bad' : 'warn', ic: n.every(i => i.g === 'wind') ? 'sun' : 'clipboard', ds: [r.day],
+      t: n.length === 1 && n[0].g === 'wind' ? `${n[0].t} · ${when}` : `לא מוכן ל${when} · ${shortName(r.project || '')}`,
+      s: n.length === 1 && n[0].g === 'wind' ? `${shortName(r.project || '')} · ${n[0].s || ''}` : n.map(i => i.t).join(' · '),
+      act: () => RD.readySheet(r.id, () => renderOps(el)) });
   }
+  // לא בוצע בלי יום חלופי (מיד): למגש / יום חלופי / "לא צריך"
+  for (const x of tray || []) issues.push({ tone: 'warn', ic: 'calendar', ds: [x.day], t: `${x.legacy ? 'בוטל' : 'לא בוצע'} בלי יום חלופי · ${shortName(x.project || '')}`,
+    s: `${dm(x.day)} · ${x.label}${x.suggest ? ' · פנוי ' + dm(x.suggest) : ''}`,
+    act: () => x.legacy ? RD.notDoneSheet({ id: x.id, day: x.day, project: x.project }, () => renderOps(el)) : RD.replaceSheet({ id: x.id, day: x.day, project: x.project, label: x.label, suggest: x.suggest }, () => renderOps(el)) });
   // תקלה קריטית מהשטח: הקשה = גיליון עם "טופל" (ומה נעשה) או מעבר ליום עצמו
   const KIND = { equipment: 'ציוד', site: 'אתר', safety: 'בטיחות', near_miss: 'כמעט תאונה', other: 'תקלה' };
   // חריג בבדיקה לפני עבודה: הצוות באתר ומחכה — ראשון ברשימה, והקשה = "כשיר לעבוד" / "השבתה"
@@ -179,6 +184,12 @@ export async function renderOps(el) {
   };
   const dToday = [...carried, ...days.filter(w => w.day === t)], dTom = days.filter(w => w.day === tm);
   // בבית: שורה אחת לכל יום שטח (שעה · מקום · צוות · רק חריגים). הכרטיס המלא — בפירוט
+  // rc186: שורת "מוכן" לכל יום של מחר — ניטרלי כשהכל סגור, צהוב לפריט פתוח, אדום רק לחוסם / רוח מעל הסף. הקשה = הפריטים והסימונים
+  const tomReady = r => { if (!r) return '';
+    const open = (r.items || []).filter(i => i.st === 'open'), who = [...new Set(open.map(i => i.own === 'crew' ? 'הצוות' : first(i.own_name)).filter(Boolean))].join(', ');
+    const dec = r.wind?.decision, wv = r.wind ? (dec?.go && dec.covers ? 'רוח: יוצאים · ' + first(dec.by) : r.wind.verdict === 'risk' ? 'רוח מעל הסף' : r.wind.verdict === 'none' ? 'רוח: עוד אין תחזית' : 'רוח בטווח') : '';
+    const sub = [open.length ? (who ? 'אצל ' + who : '') : '', wv].filter(Boolean).join(' · ');
+    return `<button type="button" class="hrdy" data-rdo="${r.id}"><i class="dot ${r.color === 'red' ? 'bad' : r.color === 'yellow' ? 'warn' : ''}" aria-hidden="true"></i><span class="grow"><b>${esc(RD.readyHead(r))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="chev">${icon('chev', 16)}</span></button>`; };
   const dayRow = w => { const ppl = [...new Set([w.crew_lead_id, ...(w.work_day_crew || []).map(c => c.user_id)].filter(Boolean))];
     const cc = u => (w.work_day_crew || []).find(c => c.user_id === u)?.cant_come_at, nc = ppl.filter(cc).length;
     const miss = w.status === 'done' ? 0 : isCurrent(w, t) ? ppl.filter(u => !cc(u) && !openBy.has(u) && !wasIn(w, u)).length : ppl.filter(u => u !== w.crew_lead_id && !cc(u) && !(w.work_day_crew || []).find(c => c.user_id === u)?.confirmed_at).length;
@@ -240,7 +251,7 @@ export async function renderOps(el) {
       ${W ? `<section id="sec-wait" class="stack"><div class="sh-row"><h3 class="sh">מחכה לך</h3><span class="count">${W}</span></div>${needsList(Nd, { limit: 3, head: false })}${approvals.length ? `<div id="sec-appr" class="stack">${approvals.join('')}</div>` : ''}</section>` : ''}
       ${Ni.length ? `<details class="fold" id="sec-info"><summary><span class="sh">לידיעה</span></summary>${needsList(Ni, { limit: 99, head: false, id: 'needs-info' })}</details>` : ''}
       <section id="sec-today"><div class="sh-row"><h3 class="sh">היום בשטח</h3><a class="more" href="#/schedule">לו״ז</a></div>${dToday.length ? `<div class="list">${dToday.map(dayRow).join('')}</div>` : `<div class="empty-line">אין ימי שטח היום${nextDay ? ` · הבא ${dm(nextDay.day)} ${esc(shortName(nextDay.projects?.name))}` : ''}</div>`}</section>
-      ${dTom.length ? `<section><h3 class="sh">מחר</h3><div class="list">${dTom.map(dayRow).join('')}</div></section>` : ''}
+      ${dTom.length ? `<section id="sec-tom"><h3 class="sh">מוכן למחר</h3><div class="stack tight">${dTom.map(w => `<div class="list">${dayRow(w)}</div>${tomReady(RL.get(w.id))}`).join('')}</div></section>` : ''}
       <div id="mytasks"></div><div id="yday"></div>`;
   // מדד = כניסה לפירוט המלא (לא קפיצה למה שכבר על המסך)
   const shead = (t, n) => `<div class="sh-row"><h3 class="sh">${t}</h3>${n ? `<span class="count">${n}</span>` : ''}</div>`;
@@ -260,6 +271,7 @@ export async function renderOps(el) {
 
   const nb = $('#needs', el), ib = $('#needs-info', el);
   if (nb) bindNeeds(nb, Nd, () => renderOps(el)); if (ib) bindNeeds(ib, Ni, () => renderOps(el));
+  $$('[data-rdo]', el).forEach(b => b.onclick = () => RD.readySheet(b.dataset.rdo, () => renderOps(el)));   // rc186: מוכן למחר
   const hn = $('#hnstep', el); if (hn && !NS.href) hn.onclick = async () => {
     if (NS.appr) return $('#sec-appr', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (NS.list) return sheet(`<h3>${esc(NS.title)}</h3><div class="list">${NS.list.map(l => `<a class="lrow" href="${l.href}" data-close><span class="grow"><b>${esc(l.t)}</b>${l.s ? `<small>${esc(l.s)}</small>` : ''}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div>`);

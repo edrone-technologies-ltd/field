@@ -83,8 +83,11 @@ export async function renderDay(el, id) {
   if (!D) { el.innerHTML = `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">יום שטח</h1></header><div class="empty-line">היום לא נמצא או שאין קליטה</div>`; return; }
   // יום שבוטל (db/155) — קישור ישן מהתראה: רק שבוטל ולמה. בלי תהליך העבודה
   if (D.day.status === 'cancelled') { el.innerHTML = `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">${esc(D.day.projects?.name || 'יום שטח')}</h1></header>
-    <div class="stack"><div class="card stack tight"><b>היום בוטל · ${dayLabel(D.day.day)}</b>${cancelWhy(D.day) ? `<small class="muted">${esc(cancelWhy(D.day))}${cancelNote(D.day) ? ' · ' + esc(cancelNote(D.day)) : ''}</small>` : ''}</div>
-    <a class="btn ghost" href="#/schedule">הלו״ז שלי</a></div>`; return; }
+    <div class="stack"><div class="card stack tight" id="dnd"><b>לא בוצע · ${dayLabel(D.day.day)}</b>${cancelWhy(D.day) ? `<small class="muted">${esc(cancelWhy(D.day))}${cancelNote(D.day) ? ' · ' + esc(cancelNote(D.day)) : ''}</small>` : ''}</div>
+    <a class="btn ghost" href="#/schedule">הלו״ז שלי</a></div>`;
+    // rc186: הסיבה מהרשימה הסגורה ולאן הועבר (יום חלופי / ממתין). בלי קליטה נשאר הכרטיס הישן
+    import('../lib/readiness.js').then(async m => { const r = await m.dayReady(id); const h = $('#dnd', el); if (r?.nd && h) { h.className = ''; await m.readyBox(h, id, r, { project: D.day.projects?.name }); } }).catch(() => {});
+    return; }
   // תמונות שעוד בתור (צולמו בלי קליטה) נספרות ומוצגות. תמונה שכבר עלתה (קישור מקומי ישן) נשארת ברשימה בלי הקישור — לא נעלמת
   try { const pend = await pendingPhotos(m => m.work_day_id === id); D.photos = D.photos.filter(p => !pend.some(x => x.photoId === p.id)).map(p => p.url ? { id: p.id, kind: p.kind, storage_path: p.storage_path, caption: p.caption } : p).concat(pend.map(x => ({ id: x.photoId, kind: x.meta.kind, caption: x.meta.caption, storage_path: x.path, url: URL.createObjectURL(x.blob) }))); } catch {}
   // מה שעוד בתור גובר על מה שהשרת (או העותק השמור ממנו) אומר — אחרת אחרי פתיחה מחדש בלי קליטה היום "חוזר לבוקר" ועושים הכל פעמיים
@@ -664,9 +667,9 @@ export async function renderDay(el, id) {
       import('./plan.js').then(m => m.planForDay(pb, D.day, D.plan, facO)).then(r => { if (r !== undefined && r !== D.plan) { D.plan = r; keep(); } }).catch(() => {});   // תכנית היום: טקסט + תמונות מהאפיון
       if (D.day.projects?.site_id) { const wb = document.createElement('div'); wb.id = 'daywx'; wb.innerHTML = `<span data-wxcard="${D.day.projects.site_id}|${wxKey(D.day)}|${isNight(D.day) ? 'תחזית לשעות הלילה' : 'תחזית לשעות העבודה'}"></span>`; top.appendChild(wb); import('../lib/wx.js').then(m => m.fillWx(wb)).catch(() => {}); }
     }
-    // כשירות ליום מתוכנן (db/233): צוות רואה, מנהל / שותף גם "מאשר בכל זאת". בלי קליטה = כלום
+    // מוכן ליום מתוכנן (db/290, מנוע אחד): הצוות רואה מה פתוח, אצל מי ועד מתי, ואת החלטת הרוח; מנהל / שותף גם מסמנים. בלי קליטה = כלום
     if (D.day.status === 'planned' && !REPORT) { const rd = document.createElement('div'); rd.id = 'dayrd'; $('#body', el).prepend(rd);
-      import('../lib/readiness.js').then(m => m.readinessBox(rd, D.day.id)).catch(() => {}); }
+      import('../lib/readiness.js').then(m => m.readyBox(rd, D.day.id, undefined, { project: D.day.projects?.name })).catch(() => {}); }
     if (isManager()) { const sg = document.createElement('div'); sg.className = 'sigline'; sg.id = 'daysig'; el.appendChild(sg);
       import('../lib/audit.js').then(m => m.signature(sg, { work_day_id: D.day.id })); }
   }

@@ -150,6 +150,7 @@ export async function renderProject(el, id, tab = 'o') {
     <div class="pjcnt" id="pjcnt"></div>
     <div class="pjgrid">
       <div class="pjcol stack" id="pjmain">
+        <div id="pjeng"></div>
         ${p.opp_id && (M || isPartner()) ? '<div id="pjho"></div>' : ''}
         <section id="pjopen"></section>
         <div id="pjready"></div>
@@ -172,6 +173,8 @@ export async function renderProject(el, id, tab = 'o') {
   const lo = isoDay(new Date(Date.now() - 7 * 864e5)), hi = isoDay(new Date(Date.now() + 3 * 864e5));
   if (!M && D.days.some(d => d.crew_lead_id === state.user.id && d.status !== 'cancelled' && d.day >= lo && d.day <= hi))
     import('./pfiles.js').then(m => m.safetyRow($('#pjsafe', el), id)).catch(() => {});
+  // rc184: סוג הפרויקט (הדגמה / פיילוט עצמאי / פיילוט בתחילת עבודה), מדדי הניסיון ושער הקטע הראשון (lib/trials.js, db/280–281)
+  if (OPENP || p.engagement === 'פיילוט') import('../lib/trials.js').then(m => m.engagementCard($('#pjeng', el), id, { onChange: () => reload('s') })).catch(() => {});
   // 203: מסירה ממכירות — כרטיס אחד, פעולה אחת (lib/handoff.js)
   if ($('#pjho', el)) import('../lib/handoff.js').then(m => m.handoffCard($('#pjho', el), id)).catch(() => {});
   lazy('fspec', () => specTab($('#pjspec', el)));
@@ -871,7 +874,7 @@ export async function renderProject(el, id, tab = 'o') {
     };
     const cq = $('#clsreq'); if (cq) cq.onclick = async () => { if (await CR.requestClose(id)) reload('s'); };
     const c = $('#cls'); if (c) c.onclick = async () => {
-      // פיילוט: האפליקציה רק מדווחת שבוצע. ההחלטה אם להמשיך להצעה — ניהולית, במאנדי (הליד עובר ל"פיילוט בוצע — ממתין להצעה")
+      // פיילוט / הדגמה: כאן רק "בוצע" (טל סוגר). התוצאה המסחרית (הומר / לא הומר / נדחה) נרשמת בכרטיס הניסיון בעסקה (rc184)
       if (p.engagement === 'פיילוט') { if (!(await confirmBox('סיום הפיילוט?', { ok: 'סיום הפיילוט' }))) return;
         const { error } = await sb.rpc('close_pilot', { p: id, ok: true }); if (error) return toast(errText(error, 'לא נסגר — נסו שוב')); toast('הפיילוט הסתיים'); return reload('s'); }
       const openDays = live().some(d => d.status !== 'done');

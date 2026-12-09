@@ -29,6 +29,8 @@ let W = null;   // המסך הפתוח
 export async function renderWizard(el, start) {
   if (!isManager()) { el.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>למנהל תפעול ומעלה</b></span></div>`; return; }
   start = sunday(/^\d{4}-\d\d-\d\d$/.test(start || '') ? start : addDays(isoDay(), dow(isoDay()) >= 4 ? 7 : 0));   // מחמישי — השבוע הבא
+  // מהדורה 7 (rc187): הקוסם מוסתר מאחורי הדגל — כל כניסה ישנה (שולחן הניהול, קישור שמור) נוחתת בלוח השבועיים. app_settings.dispatch.legacy_board=true מחזיר
+  if (!(await (await import('./dispatch.js')).legacyBoard())) return replaceHash('#/dispatch/' + start);
   const saved = store.get('wz:' + start) || {};
   W = { el, start, fri: !!saved.fri, P: saved.P || {}, locks: saved.locks || {}, extra: saved.extra || [], out: saved.out || [] };
   el.innerHTML = `<div class="wz">

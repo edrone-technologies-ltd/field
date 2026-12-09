@@ -1,6 +1,7 @@
 // לוח שיבוץ שבועי (מנהלים): מי עובד איפה בכל יום. התנגשויות (שני פרויקטים באותו יום) והיעדרויות מסומנות. הקשה על תא ריק = שיבוץ.
 import { sb, isManager, sheet, icon, $, $$, esc, toast, confirmBox, HE_D1, isoDay, dm, replaceHash, leadMark, isOpenProject, heAnd } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
+import { rpcWarn } from '../lib/movewarn.js';
 import { availability } from '../lib/avail.js';
 import { nightTag, wxKey } from '../lib/night.js';
 import { dtTag } from '../lib/daytype.js';
@@ -19,9 +20,27 @@ const specVisits = (from, to) => { const q = sel => sb.from('sites').select(sel)
 const svDone = v => (v.buildings || []).length > 0 && v.buildings.every(b => [].concat(b.specs || []).some(x => x.status === 'done'));
 const inPulse = (x, d) => Array.isArray(x.pulses) && x.pulses.length > 1 ? x.pulses.some(([f, t]) => f <= d && d <= t) : !!x.planned_from && x.planned_from <= d && (x.planned_to || x.planned_from) >= d;
 
+// מהדורה 7 (rc187): לוח שבועיים ומגש (board.js) במקום הלוח השבועי והקוסם. הישנים מוסתרים, לא נמחקו:
+// app_settings.dispatch.legacy_board=true מחזיר אותם (בלי פריסה). נזכר במכשיר כדי שהמסך ייפתח מיד.
+let LEGACY = null;
+export async function legacyBoard() {
+  if (LEGACY != null) return LEGACY;
+  let v = null; try { v = localStorage.getItem('board:legacy'); } catch { /* */ }
+  const fetchIt = sb.from('app_settings').select('value').eq('key', 'dispatch').maybeSingle()
+    .then(({ data }) => { LEGACY = data?.value?.legacy_board === true; try { localStorage.setItem('board:legacy', LEGACY ? '1' : '0'); } catch { /* */ } return LEGACY; }, () => LEGACY ?? false);
+  if (v != null) { LEGACY = v === '1'; return LEGACY; }
+  return fetchIt;
+}
+
 export async function renderDispatch(el, start, o = {}) {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">למנהלים בלבד</div>'; return; }
+  const legacy = await legacyBoard(); RB = !legacy;
   if (start === 'm' || start === 'y') return rangeView(el, start, location.hash.split('/')[3] || '', o);   // #/dispatch/m/2026-11 · #/dispatch/y/2026
+  if (!legacy) {
+    const [, , d0, wid] = location.hash.split('/');   // קישור עמוק מהתראה: #/dispatch/<day>/<work_day> → ניהול היום
+    if (/^[0-9a-f-]{36}$/.test(wid || '')) { replaceHash('#/dispatch/' + (d0 || ''), false); setTimeout(() => openAdmin(wid, () => dispatchEvent(new HashChangeEvent('hashchange'))), 60); }
+    return (await import('./board.js')).renderBoard(el, /^\d{4}-\d\d-\d\d$/.test(start || '') ? start : null, o, { rangeBar, bindRange, specVisits, openAdmin });
+  }
   start = sunday(start || isoDay());
   const days = [0, 1, 2, 3, 4, 5].map(i => addDays(start, i)), end = days.at(-1), nowWk = start <= isoDay() && isoDay() <= addDays(start, 6), anchor = nowWk ? isoDay() : start;
   el.innerHTML = `<header class="phead">${o.title ? '' : `<a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a>`}<h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${start}">${icon('star', 16)} הקוסם</a></header>
@@ -107,7 +126,7 @@ export async function renderDispatch(el, start, o = {}) {
     if (t.d !== d && t.u !== u) return toast('גוררים ליום אחר באותה שורה, או לאדם אחר באותו יום');
     if (t.d === d) { const { error } = await sb.rpc('swap_crew', { w, out_u: u, in_u: t.u }); if (error) return toast(errText(error, 'ההחלפה לא נשמרה'), 5000); toast(`${NM(t.u)} במקום ${NM(u)} · שניהם קיבלו עדכון`, 2200, 'success'); return reload(); }
     if (new Date(t.d + 'T12:00').getDay() === 6) return toast('לא עובדים בשבת');
-    const { error } = await sb.rpc('move_day', { w, d: t.d }); if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
+    const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
   });
   $$('td[data-u]', el).forEach(td => td.onclick = () => {
     const p = staff.find(x => x.id === td.dataset.u), d = td.dataset.d, mine = (wds || []).filter(w => w.day === d && (w.crew_lead_id === p.id || (w.work_day_crew || []).some(c => c.user_id === p.id)));
@@ -149,7 +168,7 @@ export async function renderDispatch(el, start, o = {}) {
     dnd('td[data-pd]', td => { const [pid, d] = td.dataset.pd.split('|'); return { pid, d }; }, async (src, t) => {
       const [w, pid, d] = src.split('|'); if (t.d === d) return; if (t.pid !== pid) return toast('גוררים ליום אחר באותה שורה');
       if (new Date(t.d + 'T12:00').getDay() === 6) return toast('לא עובדים בשבת');
-      const { error } = await sb.rpc('move_day', { w, d: t.d }); if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
+      const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
     });
     $$('[data-pw]', el).forEach(b => b.onclick = () => b.dataset.st === 'planned' ? openAdmin(b.dataset.pw, reload) : (location.hash = '#/day/' + b.dataset.pw));
     import('../lib/wx.js').then(m => m.fillWx($('#db'))).catch(() => {});
@@ -205,7 +224,7 @@ const allRows = async q => { const out = []; for (let i = 0; ; i += 1000) { cons
 const wdRange = (from, to, sel) => allRows(() => sb.from('work_days').select(sel).gte('day', from).lte('day', to).neq('status', 'cancelled').order('day').order('id'));
 const shortName = n => (n || '').split(/\s[—–-]\s/)[0].trim();
 // יום שנלחץ בחודש: מסומן בשבוע שנפתח (בטלפון גם גלילה אליו). פעם אחת — ניווט אחר לא מסמן
-let focusDay = '';
+let focusDay = '', RB = false;   // RB: הלוח החדש פעיל
 function focusMark(el) {
   const d = focusDay; focusDay = ''; if (!d) return;
   $$(`[data-fday="${d}"]`, el).forEach(x => x.classList.add('dfocus'));
@@ -214,7 +233,7 @@ function focusMark(el) {
 
 // מתג שבוע/חודש/שנה + "היום" (מוסתר בתקופה של היום — visibility, בלי קפיצה)
 function rangeBar(mode, isNow) {
-  return `<div class="drange"><div class="tabs" role="tablist">${[['w', 'שבוע'], ['m', 'חודש'], ['y', 'שנה']].map(([k, l]) => `<button type="button" role="tab" data-rg="${k}" aria-selected="${mode === k}">${l}</button>`).join('')}</div>
+  return `<div class="drange"><div class="tabs" role="tablist">${[['w', RB ? 'שבועיים' : 'שבוע'], ['m', 'חודש'], ['y', 'שנה']].map(([k, l]) => `<button type="button" role="tab" data-rg="${k}" aria-selected="${mode === k}">${l}</button>`).join('')}</div>
     <button type="button" class="btn ghost sm" data-rg="now"${isNow ? ' style="visibility:hidden" tabindex="-1" aria-hidden="true"' : ''}>היום</button></div>`;
 }
 function bindRange(el, mode, anchor) {
@@ -229,7 +248,7 @@ async function rangeView(el, mode, arg, o) {
   const isNow = arg === (mode === 'm' ? t.slice(0, 7) : t.slice(0, 4)), anchor = isNow ? t : mode === 'm' ? arg + '-01' : arg + '-01-01';
   const shift = n => mode === 'y' ? String(+arg + n) : isoDay(new Date(+arg.slice(0, 4), +arg.slice(5, 7) - 1 + n, 1, 12)).slice(0, 7);
   const unit = mode === 'm' ? 'חודש' : 'שנה', label = mode === 'm' ? `${MONTHS[+arg.slice(5, 7) - 1]} ${mono(arg.slice(0, 4))}` : mono(arg);
-  el.innerHTML = `<header class="phead">${o.title ? '' : `<a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a>`}<h1 class="grow">${o.title || 'לוח שיבוץ'}</h1><a class="btn primary sm wzbtn" href="#/wizard/${sunday(anchor)}">${icon('star', 16)} הקוסם</a></header>
+  el.innerHTML = `<header class="phead">${o.title ? '' : `<a class="back" href="#/schedule" aria-label="חזרה">${icon('back', 20)}</a>`}<h1 class="grow">${o.title || 'לוח שיבוץ'}</h1>${RB ? '' : `<a class="btn primary sm wzbtn" href="#/wizard/${sunday(anchor)}">${icon('star', 16)} הקוסם</a>`}</header>
     ${rangeBar(mode, isNow)}
     <div class="monthbar"><button id="rp" aria-label="${unit} קודם">${icon('back', 18)}</button><b>${label}</b><button id="rn" aria-label="${unit} הבא">${icon('chev', 18)}</button></div>
     <div id="db"><div class="skel tall"></div></div>`;
@@ -259,7 +278,7 @@ async function monthGrid(ym) {
       <span class="mdn">${mono(+d.slice(8, 10))}</span>${chips.slice(0, n > MAX ? MAX - 1 : MAX).join('')}${n > MAX ? `<span class="mmore">${mono('+' + (n - MAX + 1))}</span>` : ''}</button>`;
   };
   box.innerHTML = `${sum}<div class="mcal" role="grid"><div class="mhead">${HE_D1.map((x, i) => `<span${i === 6 ? ' class="sat"' : ''}>${x}</span>`).join('')}</div><div class="mbody">${cells.map(cell).join('')}</div></div>`;
-  $$('[data-go]', box).forEach(b => b.onclick = () => { focusDay = b.dataset.go; location.hash = '#/dispatch/' + b.dataset.go; });
+  $$('[data-go]', box).forEach(b => b.onclick = () => { focusDay = b.dataset.go; try { sessionStorage.setItem('board:focus', b.dataset.go); } catch { /* */ } location.hash = '#/dispatch/' + b.dataset.go; });
 }
 
 // שנה: 12 חודשים. מספר גדול = ימי שטח, מתחת פרויקטים וסיורי אפיון, עוצמת הצבע לפי העומס. לחיצה = החודש
