@@ -24,7 +24,7 @@ const TABS = [
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
 const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me']);
+const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task']);   // משימות: גם התראה #/task/<id> נפתחת
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
 const WITH_NAV = new Set(['live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
@@ -41,9 +41,10 @@ function nav(show, active = '') {
   if (!n) { n = document.createElement('nav'); n.id = 'tabbar'; n.className = 'tabbar'; n.setAttribute('aria-label', 'ניווט ראשי'); document.body.appendChild(n); }
   document.body.classList.add('has-nav');
   const T = tabs().filter(t => t.ok()).map(t => `<a href="#/${t.k}" class="${t.k === active ? 'on' : ''}" ${t.k === active ? 'aria-current="page"' : ''}>${icon(t.ic, 23)}<span>${t.t}</span>${t.k === 'inbox' ? '<i class="nb" id="nb" hidden></i>' : ''}</a>`);
-  if (!isLeanRep()) T.splice(Math.floor(T.length / 2), 0, '<button class="tabplus" id="tplus" aria-label="חדש">' + icon('plus', 24) + '</button>');   // איש מכירות: "ליד חדש" בתוך המכירות
+  T.splice(Math.floor(T.length / 2), 0, '<button class="tabplus" id="tplus" aria-label="חדש">' + icon('plus', 24) + '</button>');   // לכולם, גם לנציג (rc176): "לזרוק משימה". "ליד חדש" נשאר בתוך המכירות
   n.innerHTML = T.join('');
   $('#tplus') && ($('#tplus').onclick = () => { haptic('medium'); quickAdd(); });
+  if (!CAP) import('./lib/capture.js').then(m => { CAP = m; }).catch(() => {});   // מראש: הגיליון נפתח סינכרונית בלחיצה (אחרת באייפון המקלדת לא עולה)
   // לחיצה על הלשונית הפעילה כשכבר במסך השורש שלה = גלילה לראש (כמו באייפון)
   n.onclick = e => {
     const a = e.target.closest('a'); if (!a) return; haptic('tap');
@@ -51,29 +52,19 @@ function nav(show, active = '') {
   };
   unread();
 }
-// כפתור + : המקום היחיד ליצירת משהו חדש. רשת אחת, מילה אחת לכל פעולה; בתוך פרויקט — הדוח משויך אליו מראש
-const ADD = { daily: ['report', 'סיכום היום'], issue: ['alert', 'תקלה'], expense: ['receipt', 'הוצאה'], spec: ['clipboard', 'אפיון'], signoff: ['pen', 'החתמת לקוח'], visit: ['users', 'ביקור'], summary: ['activity', 'סיכום פרויקט'] };
-async function quickAdd() {
-  import('./lib/report.js').catch(() => {});   // מראש: דיווח על בעיה עובד גם בפעם הראשונה בלי קליטה (הספרייה עצמה נטענת בלחיצה)
-  const { newReport, TYPES } = await import('./modules/reports.js');
-  const pid = (location.hash.match(/^#\/p\/([0-9a-f-]{36})/) || [])[1] || null;
-  const tiles = [...TYPES.filter(t => t.ok() && !(pid && t.noProject)).map(t => `<button class="ctile" data-k="${t.k}">${icon(ADD[t.k]?.[0] || t.ic, 24)}<b>${ADD[t.k]?.[1] || t.t}</b></button>`),
-    `<a class="ctile" href="#/requests/new" data-close>${icon('send', 24)}<b>בקשה למשרד</b></a>`,
-    can('purchase') && `<a class="ctile" href="#/purchase/new" data-close>${icon('cart', 24)}<b>רכש</b></a>`].filter(Boolean);
-  sheet(`<h3 class="sh">${pid ? 'חדש בפרויקט' : 'חדש'}</h3><div class="cgrid">${tiles.join('')}</div>
-    <button class="rpbtn" id="rpopen">${icon('bug', 17)} בעיה באפליקציה</button>`, (s, close) => {
-    const act = n => import('./lib/track.js').then(m => m.act('add:' + n)).catch(() => {});   // מדידה: מה נבחר ב-+
-    $$('[data-k]', s).forEach(b => b.onclick = () => { close(); act(b.dataset.k); newReport(pid, [], b.dataset.k); });
-    $$('a.ctile', s).forEach(a => a.addEventListener('click', () => act(a.getAttribute('href').includes('purchase') ? 'purchase' : 'request')));
-    $('#rpopen', s).onclick = () => { close(); report(); };
-  });
+// כפתור + (rc176): "לזרוק משימה" — שדה אחד בפוקוס. הפעולות הקודמות (סיכום היום, תקלה, הוצאה, בקשה, רכש) = שבבים בראש אותו חלון (lib/capture.js)
+let CAP = null;
+function quickAdd() {
+  import('./lib/report.js').catch(() => {});   // מראש: דיווח על בעיה עובד גם בפעם הראשונה בלי קליטה
+  if (CAP) return CAP.openCapture();
+  import('./lib/capture.js').then(m => { CAP = m; m.openCapture(); }).catch(e => { noteErr(e); toast('לא נפתח — נסו שוב'); });
 }
 // דיווח על בעיה: החלון של + נסגר לפני הצילום, כדי שהצילום יראה את המסך עצמו
 function report() { setTimeout(() => import('./lib/report.js').then(m => m.openReport()).catch(e => { noteErr(e); toast('לא נפתח — נסו שוב'); }), 200); }
 addEventListener('edrone:wait', () => unread());   // הבית של המנהל חישב מחדש את "מחכה לך"
 async function unread() {
   try {
-    const { data } = await sb.rpc('my_inbox'); const n = (data || []).reduce((s, c) => s + (c.unread || 0), 0);
+    const { data } = await sb.rpc('my_inbox'); const n = (data || []).filter(c => c.kind !== 'task').reduce((s, c) => s + (c.unread || 0), 0);   // שרשור משימה — בכרטיס, לא בהודעות
     const b = $('#nb'); if (b) { b.hidden = !n; b.textContent = n > 9 ? '9+' : n; }
     // תג על אייקון האפליקציה: הודעות שלא נקראו + (למנהלים) בקשות שממתינות לאישור
     let pend = 0;
@@ -89,6 +80,7 @@ function renderMenu() {
   // שלוש קבוצות קבועות: מה שלי · עבודה בשטח · ניהול. אייקון אחר לכל פריט
   const groups = [
     ['שלי', [
+      ['#/tasks', 'check', 'משימות', 'היום, הבא ומה ששלחתי'],
       !isManager() && !can('today') && ['#/my', 'calendar', 'הלו״ז שלי', 'ימי שטח, סיורים ומשימות'],   // עובד עם לשונית לו״ז — שם; מנהל — הכרטיס בבית (המסך #/my נשאר)
       ['#/hours', 'clock', 'השעות שלי', 'כניסה, יציאה ובקשות תיקון'],
       ['#/myfile', 'file', 'התיק שלי', 'תלושים ומסמכים'],
@@ -401,12 +393,8 @@ async function routeInner() {
     case 'plan': if (guard('projects')) return (await import('./modules/plan.js')).renderPlan(app, h[1], h[2] === 'print'); return;
     case 'visit': { const m = await import('./modules/visits.js'); return h[1] === 'new' ? m.renderVisitForm(app, h[2]) : h[1] === 'edit' ? m.renderVisitForm(app, h[2], h[3]) : h[2] === 'report' ? m.renderVisitReport(app, h[1]) : h[2] === 'fix' ? m.renderRepairProtocol(app, h[1]) : m.renderVisit(app, h[1]); }
     case 'expenses': await (await import('./modules/expenses.js')).renderExpenses(app); return;
-    case 'tasks': {   // המשימות שלי — אותה רשימה כמו בבית, במסך מלא
-      app.innerHTML = `<header class="phead">${backBtn('#/')}<h1>משימות</h1></header><div id="tk" class="stack lg">${skeleton('list', 4)}</div>`;
-      const box = $('#tk'); await (await import('./modules/tasks.js')).myTasks(box);
-      if (box.isConnected && (!box.children.length || box.querySelector(':scope > .sk'))) box.innerHTML = `<div class="empty-card ok"><span class="ei">${icon('check', 26)}</span><span><b>אין משימות פתוחות</b><small>הכל טופל</small></span></div>`;
-      return;
-    }
+    case 'tasks': return (await import('./modules/tasks.js')).renderTasks(app, h[1]);   // rc176: היום / הבא / לשיוך / שלחתי (במחשב: שלוש עמודות)
+    case 'task': return (await import('./modules/tasks.js')).renderTask(app, h[1]);     // כרטיס משימה + שרשור (התראה: #/task/<id>)
     case 'myfile': return (await import('./modules/files.js')).renderMyFile(app);
     case 'staff': case 'files': { const m = await import('./modules/staff.js'); return h[1] ? m.renderEmployee(app, h[1], h[2]) : m.renderStaff(app); }
     case 'signoff': return (await import('./modules/signoff.js')).renderSignoff(app, h[1], h[2] || null);   // #/signoff/<project>[/<work_day>]

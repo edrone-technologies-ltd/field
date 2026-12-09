@@ -13,6 +13,7 @@ export async function renderInbox(el) {
   let rows;
   try { const { data, error } = await sb.rpc('my_inbox'); if (error) throw error; rows = data || []; await cache.set('inbox', rows); }
   catch { rows = (await cache.get('inbox')) || []; }
+  rows = rows.filter(c => c.kind !== 'task');   // שרשור משימה (rc176) — חי בכרטיס המשימה, לא ברשימת ההודעות
   await kbNames(rows);
   const groups = rows.filter(c => c.kind !== 'dm'), dms = rows.filter(c => c.kind === 'dm');
   const row = c => `<a class="lrow msgrow ${c.unread ? 'unread' : ''}" href="#/c/${c.id}">${av(c)}<span class="grow"><span class="r1"><b>${esc(c.title || '')}${WORK[c.kind] ? `<span class="wk">${WORK[c.kind]}</span>` : ''}</b><small>${c.muted ? `<span class="mutei" aria-label="מושתק">${bell(true, 13)}</span>` : ''}${c.last_message_at ? timeAgo(c.last_message_at) : ''}</small></span>

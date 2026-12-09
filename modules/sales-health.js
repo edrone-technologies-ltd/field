@@ -82,9 +82,9 @@ export async function healthView(box) {
     const el = $('#hldr', box);
     if (!H.sel) { el.innerHTML = P.length ? `<p class="hl-hint">${nb(P.length)} הצעות ממורנינג מחכות לאישור · <button type="button" class="hl-a" data-go="morning">לראות</button></p>` : ''; bindGo(); return; }
     // סבב הפישוט: הצעות ממורנינג לאישור — רשימה משלהן (מהשבב ב"היום"), לא בתחתית "חסרים"
-    if (H.sel === 'morning') { el.innerHTML = `<div class="hl-dh"><h3>הצעות ממורנינג לאישור</h3><small>לקשר כל הצעה לליד שלה</small></div>${P.length ? `<div class="hl-rows">${[...P].sort((a, b) => (URG[a.v] ?? 3) - (URG[b.v] ?? 3)).map(mRow).join('')}</div>` : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הצעות שמחכות</b></span></div>`}`;
+    if (H.sel === 'morning') { el.innerHTML = `<div class="hl-dh"><h3>הצעות ממורנינג לאישור</h3><small>לקשר כל הצעה לליד שלה</small><button type="button" class="chip sm" data-mref>רענון ממורנינג</button></div>${P.length ? `<div class="hl-rows">${[...P].sort((a, b) => (URG[a.v] ?? 3) - (URG[b.v] ?? 3)).map(mRow).join('')}</div>` : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הצעות שמחכות</b></span></div>`}`;
       $$('.btn.primary', el).slice(1).forEach(b => b.classList.remove('primary'));   // ליים אחד: רק בשורה הראשונה
-      bindMorning(el); return; }
+      bindMorning(el); bindRefresh(el, box); return; }
     if (H.sel === 'forecast') return drawForecast(el);
     if (H.sel === 'fields') return drawFields(el);
     if (H.sel === 'loss') return drawLoss(el);
@@ -302,7 +302,7 @@ const pending = async () => { const { data, error } = await sb.rpc('morning_quot
 function mRow(p) {
   const head = `הצעה ${nb(p.no)} · ${nb(ils(p.amt))}`;
   const q = p.opp ? `${head} · לקשר ל<b>${esc(p.opp_title)}</b>?` : `${head} · <b>${esc(p.client || '')}</b> · בלי ליד. לפתוח?`;
-  return `<div class="hl-r mq" data-doc="${esc(p.doc)}"><div class="hl-rt"><span class="hl-mq">${q}</span><small class="hl-m">${dm(p.date)}${p.desc ? ' · ' + esc(p.desc) : ''}${p.why ? ' · ' + esc(p.why) : ''}</small></div>
+  return `<div class="hl-r mq" data-doc="${esc(p.doc)}"><div class="hl-rt"><span class="hl-mq">${q}</span><small class="hl-m">${dm(p.date)}${p.desc ? ' · ' + esc(p.desc) : ''}${p.why ? ' · ' + esc(p.why) : ''}${p.conf === 'low' ? ' · לבדיקה' : ''}</small></div>
     <div class="hl-q mq3">${p.opp ? `<button type="button" class="btn primary sm" data-ml="${p.opp}"${p.quote ? ` data-mq="${p.quote}"` : ''}>לקשר</button><button type="button" class="btn ghost sm" data-mo>ליד אחר</button>`
       : `<button type="button" class="btn primary sm" data-mn data-client="${esc(p.client || '')}">לפתוח ליד</button><button type="button" class="btn ghost sm" data-mo>לליד קיים</button>`}
     <button type="button" class="btn ghost sm" data-mx aria-label="לא רלוונטי">לא</button></div></div>`;
@@ -326,6 +326,20 @@ function bindMorning(el, after) {
     setTimeout(() => { const t = $('#lfti'); if (t && !t.value) { t.value = nm; t.dispatchEvent(new Event('input', { bubbles: true })); } }, 120);
   });
   void after;
+}
+// 228: רענון ידני ממורנינג (שותפים, לכל היותר פעם בשתי דקות; השרת מפעיל את functions/morning-quotes). אחרי כ-12 שניות הלוח נטען מחדש
+function bindRefresh(el, box) {
+  const b = $('[data-mref]', el); if (!b) return;
+  b.onclick = async () => {
+    if (!navigator.onLine) return toast('רענון דורש קליטה', 2400, 'error');
+    b.disabled = true;
+    try {
+      const r = await call('morning_quotes_refresh', {});
+      if (r?.ok === false) { b.disabled = false; return toast(r.why === 'recent' ? 'עודכן ממש עכשיו' : 'לא התאפשר כרגע', 2200); }
+      b.textContent = 'מתעדכן…';
+      setTimeout(() => { if (box.isConnected) healthView(box).catch(() => {}); }, 12000);
+    } catch (e) { b.disabled = false; toast(errText(e, 'לא התאפשר'), 2600); }
+  };
 }
 // בחירת ליד פתוח (חיפוש בשם)
 async function pickLead(w, onPick) {
@@ -470,6 +484,7 @@ function css() {
 .hl-dh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-block-end:8px}
 .hl-dh h3{margin:0;font-size:1.1rem}
 .hl-dh small{color:var(--muted)}
+.hl-dh [data-mref]{margin-inline-start:auto}
 .hl-h4{margin:10px 0 6px;font-size:.86rem;color:var(--muted);font-weight:700}
 .hl-rows{display:flex;flex-direction:column;gap:8px}
 .hl-r{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}

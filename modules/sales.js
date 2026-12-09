@@ -1743,6 +1743,29 @@ async function oppFiles(box, id) {
     if (u && w) w.location = u; else { w?.close(); toast('הקובץ לא נפתח'); }
   });
 }
+// 228: הצעה ממורנינג שמחכה לאישור עם הליד הזה (התאמה בינונית / נמוכה; ודאיות מקושרות לבד). שותפים בלבד (השרת אוכף).
+// לחיצה אחת = morning_quote_link הקיים (ממלא הצעה קיימת או מוסיף הצעה ומקדם שלב מוקדם, דרך השער). "לא זה" = לתור בלוח הבריאות
+async function oppMorning(box, id, re) {
+  if (!box) return;
+  const { data, error } = await sb.rpc('morning_quotes_for_opp', { p_opp: id });
+  if (!box.isConnected || error || !data?.length) { box.remove(); return; }
+  // 229: הצעות היסטוריות (לפני חלון 90 הימים) = לתצוגה בלבד, בלי כפתור ובלי מעקב
+  const P = data.filter(m => m.v !== 'old'), H = data.filter(m => m.v === 'old');
+  const ln = (m, btn) => `<div class="sx-ln" data-doc="${esc(m.doc)}"${m.quote ? ` data-q="${esc(m.quote)}"` : ''}>
+    <span class="grow"><b>הצעה ${esc(m.no)} · ${nis(m.amt)}</b><small>${esc([dm(m.date), m.why, m.conf === 'low' ? 'לבדיקה' : ''].filter(Boolean).join(' · '))}</small></span>${btn}</div>`;
+  box.innerHTML = `<div class="sx-blk sx-mq"><h5>${P.length ? 'ממורנינג · לאישור' : 'ממורנינג'}</h5>${P.map((m, i) => ln(m, `
+    <button type="button" class="chip sm${i === 0 ? ' primary' : ''}" data-ok>לקשר לליד</button>`)).join('')}${H.map(m => ln(m, '')).join('')}
+    ${P.length ? '<div class="sx-mqf"><a class="small muted" href="#/sales/health">לא זה? לתור ההצעות</a></div>' : ''}</div>`;
+  box.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-ok]'); if (!b) return;
+    if (!navigator.onLine) return toast('קישור דורש קליטה', 2400, 'error');
+    const w = b.closest('[data-doc]'); b.disabled = true;
+    const { data: r, error: e } = await sb.rpc('morning_quote_link', { p_doc: w.dataset.doc, p_opp: id, ...(w.dataset.q ? { p_quote: w.dataset.q } : {}) });
+    if (e || r?.ok === false) { b.disabled = false; return toast(e ? errText(e, 'לא קושר') : (r.missing || []).map(x => x.label || x.l || x).join(' · ') || 'לא קושר', 2600, 'error'); }
+    haptic?.(); toast(r?.stage === 'quote_sent' ? 'קושר · הליד ב"הצעה נשלחה"' : r?.stage === 'blocked' ? 'קושר · השלב לא זז: חסר אפיון' : 'קושר', 2200);
+    re();
+  });
+}
 async function oppDecks(box, id) {
   if (!box) return;
   const { data: S, error } = await sb.from('dg_deck_link_summary').select('id,deck_title,recipient_name,recipient_org,created_at,last_open_at,sessions,revoked_at').eq('opp_id', id).order('created_at', { ascending: false }).limit(50);
@@ -2026,7 +2049,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       return `<div class="sx-ev k-${esc(e.kind)}${e.kind === 'source' || e.kind === 'import' ? ' muted' : ''}${d.src === 'monday' ? ' k-mon' : ''}"><span class="sx-d">${num(dm(day10(e.at)))}</span><span class="grow small pre">${lb ? `<b>${esc(lb)}</b> ` : ''}${esc(b)}${nx}</span>${e.kind === 'followup' && !e.done_at && !ro ? `<button class="chip sm" data-fud="${e.id}">בוצע</button>` : ''}${av(who)}</div>`; };
     const EVR = (ev || []).map(evRow).filter(Boolean), EV5 = 5;
     const tl = `<section class="sx-blk"><h5>ציר זמן</h5><div class="sx-tl">${EVR.slice(0, EV5).join('')}${EVR.length > EV5 ? `<details class="sx-tlm"><summary>עוד ${num(EVR.length - EV5)}</summary>${EVR.slice(EV5).join('')}` : ''}
-      <div class="sx-ev k-open"><span class="sx-d">${num(dm(day10(o.created_at)))}</span><span class="grow small"><b>${opened}</b>${o.lead_source ? ' · ' + esc(LSRC_LBL[o.lead_source] || o.lead_source) : ''}</span>${av(nm(o.created_by) || 'מערכת')}</div>${EVR.length > EV5 ? '</details>' : ''}</div></section><div id="ofiles"></div><div id="ochat"></div>`;
+      <div class="sx-ev k-open"><span class="sx-d">${num(dm(day10(o.created_at)))}</span><span class="grow small"><b>${opened}</b>${o.lead_source ? ' · ' + esc(LSRC_LBL[o.lead_source] || o.lead_source) : ''}</span>${av(nm(o.created_by) || 'מערכת')}</div>${EVR.length > EV5 ? '</details>' : ''}</div></section><div id="omq"></div><div id="ofiles"></div><div id="ochat"></div>`;
     const phoneLn = p => p?.phone ? `<a class="sx-tel" href="tel:${esc(telNorm(p.phone))}"${OUTA && OUTA + ' data-out="tel"'}><bdi dir="ltr" class="sx-n">${esc(telNorm(p.phone))}</bdi></a>` : '';
     // 202: אנשי קשר — הראשי והאיש באתר: לחיצה = עריכה, "החלפה" = בחירה מאנשי הלקוח (כל הרמות), "+ איש קשר". נציג: רק בליד שבאחריותו
     const who = (p, slot, label) => p ? `<div class="sx-ln${canC ? ' sx-lnb' : ''}"${canC ? ` data-ce="${slot}" role="button" tabindex="0"` : ''}>${av(p.name)}<span class="grow"><b>${esc(p.name || p.role || '')}</b><small>${esc([label, p.role, CT.layerName(p.layer), p.active === false ? 'לא פעיל' : ''].filter(Boolean).join(' · '))}</small>${phoneLn(p)}</span>${callBtns(p)}${canC ? `<button class="chip sm" data-cp="${slot}" type="button">החלפה</button>` : ''}</div>`
@@ -2129,7 +2152,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obpull', el) && ($('#obpull', el).onclick = () => bankPull(id, o.bank_rep, bankNm, after));
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
-  if (lead) { oppDecks($('#odecks', el), id); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
+  if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
   // סבב A: ימים בשלב / דחיות / רדום (207) ו"כדי לעבור ל…" (השערים של 208 כפי שהשרת מחשב). אחרי הציור, בלי לעכב את הכרטיס
   if (lead && !shut && isOpen(o)) {
     Promise.all([ageLoad(), slipsOf([{ id, next_action: o.next_action, at: o.next_action_at }])]).then(([A, S]) => { const b = $('#oage', el), g = A?.m.get(id);

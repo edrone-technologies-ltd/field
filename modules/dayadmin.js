@@ -8,6 +8,7 @@ import { errText } from '../lib/audit.js';
 import { availability } from '../lib/avail.js';
 import { isNight, nightRange, nightTag, nightToggleHtml, bindNight, wxKey } from '../lib/night.js';
 import { dtTag, dtPickHtml, bindDtPick, dtLabel, CANCEL_R, cancelWhy } from '../lib/daytype.js';
+import { dayReadiness, readinessBox, needsLook } from '../lib/readiness.js';
 
 const RANK = { crew_lead: 0, crew: 1, ops_manager: 2, admin: 3 };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); };
@@ -72,7 +73,7 @@ export async function openDayAdmin(id, after) {
   const done = (msg, close) => { close(); toast(msg, 2200, 'success'); after?.(); };
   const again = (msg, close) => { done(msg, close); openDayAdmin(id, after); };   // נשארים בגיליון, מעודכן
   sheet(`<div class="stack tight"><h3 class="sh">${esc(w.projects?.name || '')}<span id="da-dtt">${dtTag(w)}</span></h3><small class="muted">${isNight(w) ? nightTag(w) + ' ' + esc(nightRange(w)) + (w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : '') : `${dayLabel(w.day)}${w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : ''}${w.site_arrival ? ' · באתר ' + w.site_arrival.slice(0, 5) + (w.site_end ? '–' + w.site_end.slice(0, 5) : '') : ''}`}</small></div>
-    ${preHtml}${started ? '' : wx}
+    ${preHtml}<div id="da-rd"></div>${started ? '' : wx}
     ${dtPickHtml('da-dt', w.day_type).replace('chips dtpick', 'chips dtpick mini')}
     ${started ? '' : `<div class="lrow da-mv"><span class="mic">${icon('calendar', 18)}</span><div class="chips grow">
       ${rest.length ? `<button type="button" class="chip ${w.weather_alerted ? 'primary' : ''}" data-shift="1">כל ${rest.length + 1} הימים · יום קדימה</button>` : ''}
@@ -91,6 +92,7 @@ export async function openDayAdmin(id, after) {
     <label class="field">רחפן<select id="da-drone"><option value="">בלי רחפן</option>${(drones || []).map(d => { const why = av.drone(d.id); return `<option value="${d.id}" ${d.id === w.drone_id ? 'selected' : ''} ${why ? 'disabled' : ''}>${esc(d.name)}${why ? ' — ' + esc(why) : (d.health === 'warning' ? ' — במעקב' : '') + (av.droneWarn?.(d.id) ? ' · ⚠ ' + esc(av.droneWarn(d.id)) : '')}</option>`; }).join('')}</select></label>
     <div class="row-btns"><button class="btn ghost" id="da-cancel">ביטול היום</button><button class="btn primary" id="da-save">שמירת השינויים</button></div>`}`, (s, close) => {
     const busy = b => { b.disabled = true; return () => { b.disabled = false; }; };
+    readinessBox($('#da-rd', s), id);   // כשירות (db/233): אזהרה + "מאשר בכל זאת" למנהל. לא חוסם שמירה
     $('#da-cancel', s).onclick = () => { close(); cancelSheet(w, after, (drones || []).find(d => d.id === w.drone_id)?.health === 'grounded'); };
     // סוג היום — נשמר בלחיצה (db/138), גם ביום שהתחיל
     bindDtPick(s, 'da-dt', async t => { const { error: e } = await sb.rpc('set_day_type', { t, w: id });
@@ -153,8 +155,11 @@ export async function openDayAdmin(id, after) {
       if (dr2 !== (w.drone_id || null)) {
         const { error: e1 } = await sb.from('work_days').update({ drone_id: dr2 }).eq('id', id); if (e1) { un(); return toast(errText(e1, 'לא נשמר — נסו שוב')); } }
       if (!(await saveTimes())) return un();   // השרת מתריע לצוות "השיבוץ שלך עודכן" (db/134)
-      if (d && d !== w.day) { const { error: e2 } = await sb.rpc('move_day', { w: id, d }); if (e2) { un(); return toast(errText(e2, 'היום לא הועבר — נסו שוב'), 5000); } return done(`הועבר ל${dayLabel(d)} · הצוות קיבל עדכון`, close); }
-      done(ch && crew.length ? 'נשמר · הצוות קיבל עדכון' : 'נשמר', close);
+      if (d && d !== w.day) { const { error: e2 } = await sb.rpc('move_day', { w: id, d }); if (e2) { un(); return toast(errText(e2, 'היום לא הועבר — נסו שוב'), 5000); } }
+      // נשמר. בעיית כשירות (רחפן / רכב / צוות) שעוד לא אושרה → הגיליון נפתח מחדש עם האזהרה, לא נסגר בשקט
+      const msg = d && d !== w.day ? `הועבר ל${dayLabel(d)} · הצוות קיבל עדכון` : ch && crew.length ? 'נשמר · הצוות קיבל עדכון' : 'נשמר';
+      if (needsLook(await dayReadiness(id).catch(() => null))) return again(msg + ' · יש בעיית כשירות', close);
+      done(msg, close);
     };
   });
 }

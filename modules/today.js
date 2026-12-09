@@ -632,6 +632,9 @@ export async function renderDay(el, id) {
       import('./plan.js').then(m => m.planForDay(pb, D.day, D.plan, facO)).then(r => { if (r !== undefined && r !== D.plan) { D.plan = r; keep(); } }).catch(() => {});   // תכנית היום: טקסט + תמונות מהאפיון
       if (D.day.projects?.site_id) { const wb = document.createElement('div'); wb.id = 'daywx'; wb.innerHTML = `<span data-wxcard="${D.day.projects.site_id}|${wxKey(D.day)}|${isNight(D.day) ? 'תחזית לשעות הלילה' : 'תחזית לשעות העבודה'}"></span>`; top.appendChild(wb); import('../lib/wx.js').then(m => m.fillWx(wb)).catch(() => {}); }
     }
+    // כשירות ליום מתוכנן (db/233): צוות רואה, מנהל / שותף גם "מאשר בכל זאת". בלי קליטה = כלום
+    if (D.day.status === 'planned' && !REPORT) { const rd = document.createElement('div'); rd.id = 'dayrd'; $('#body', el).prepend(rd);
+      import('../lib/readiness.js').then(m => m.readinessBox(rd, D.day.id)).catch(() => {}); }
     if (isManager()) { const sg = document.createElement('div'); sg.className = 'sigline'; sg.id = 'daysig'; el.appendChild(sg);
       import('../lib/audit.js').then(m => m.signature(sg, { work_day_id: D.day.id })); }
   }

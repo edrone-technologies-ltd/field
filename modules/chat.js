@@ -33,7 +33,7 @@ const dkey = iso => new Date(iso).toLocaleDateString('he-IL');
 const dlabel = iso => { const d = new Date(iso), t = new Date(); const y = new Date(Date.now() - 864e5);
   return d.toDateString() === t.toDateString() ? 'היום' : d.toDateString() === y.toDateString() ? 'אתמול' : `יום ${HE_DOW[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}`; };
 
-export async function renderChat(el, { site, project, conversation }) {
+export async function renderChat(el, { site, project, conversation, keepTop = false }) {   // keepTop: כרטיס משימה — השרשור מתחת לפרטים, בלי קפיצה לסוף בפתיחה
   const key = conversation ? { col: 'conversation_id', id: conversation.id } : site ? { col: 'site_id', id: site.id } : { col: 'project_id', id: project.id };   // שיחת עבודה (db/133) גוברת על פרויקט/אתר
   const label = conversation ? conversation.title : site ? site.name : project.name;
   // "חשוב" = חובת אישור קריאה. בשיחות פנימיות — רק מנהל מסמן. בצ׳אט פרויקט — גם עובר כעדכון למאנדי.
@@ -96,6 +96,7 @@ export async function renderChat(el, { site, project, conversation }) {
     box.innerHTML = rows.length ? rows.map(m => {
       const me = m.author_id === state.user.id, d = dkey(m.created_at);
       const sep = d !== lastDay ? `<div class="dsep"><span>${dlabel(m.created_at)}</span></div>` : '';
+      if (m.source === 'system' && conversation?.kind === 'task') { lastDay = d; lastAuthor = ''; return `${sep}<div class="msg sys"><div class="who">${esc(m.author_label || 'מערכת')}</div><div class="tx">${tagHtml(m)}</div><div class="when">${new Date(m.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</div></div>`; }   // הערת סוכן / מערכת בשרשור משימה
       if (m.source === 'system') { lastDay = d; lastAuthor = ''; return `${sep}<div class="sysline"><span>${esc(m.body)}</span></div>`; }   // "צ׳אט השטח נפתח · …"
 
       const first = m.author_id !== lastAuthor || d !== lastDay, showWho = !me && conversation?.kind !== 'dm' && first;   // בשיחה אישית — בלי שם על כל בועה
@@ -111,6 +112,7 @@ export async function renderChat(el, { site, project, conversation }) {
     $$('[data-do-ack]', box).forEach(b => b.onclick = async () => { const id = b.dataset.doAck; if (!acks.has(id)) acks.set(id, []); acks.get(id).push(state.user.id); draw(); await enqueue({ kind: 'insert', table: 'message_acks', row: { message_id: id, user_id: state.user.id } }); });
     $$('[data-ack]', box).forEach(b => b.onclick = () => { const who = acks.get(b.dataset.ack) || [];
       sheet(`<h3>אישרו קריאה</h3><div class="list">${who.map(u => `<div class="lrow"><span class="avatar sm">${esc(initials(names.get(u)))}</span><b class="grow">${esc(names.get(u) || '')}</b><span class="pill ok" aria-label="אישר">${icon('check', 16)}</span></div>`).join('') || '<div class="empty-line">עדיין אף אחד</div>'}</div><button class="btn ghost block" data-close>סגירה</button>`); });
+    if (keepTop) { keepTop = false; return; }
     const sc = document.getElementById('app'); sc.scrollTo({ top: sc.scrollHeight });
   }
   await load();

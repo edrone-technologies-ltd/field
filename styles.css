@@ -3495,3 +3495,96 @@ a.sx-opt{text-decoration:none}
 .sx-files .sx-fdr{gap:8px}.sx-files .sx-fdr .sx-fd{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:44px;padding:0;border:0}
 .sx-files .sx-fdr .chip,.sx-files .sx-fclr .chip{flex:none;min-height:44px}.sx-files .sx-fclr{display:flex;justify-content:flex-end;padding-block-end:6px}
 .sx-ev.k-mon b{color:var(--faint);font-weight:600}
+
+/* 228: כרטיס ליד, הצעה ממורנינג לאישור */
+.sx-mq .sx-ln small{display:block;color:var(--muted)}
+.sx-mqf{padding:6px 0 4px}
+
+/* ===== rc176: משימות — "לזרוק" (capture), #/tasks, כרטיס משימה ===== */
+.tnum{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+/* גיליון הקליטה: הפעולות הקודמות של + בראש (מעל המקלדת), שדה אחד, שבבים, ליים אחד */
+.qk-acts{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;padding-block-end:2px;min-height:44px}
+.qk-acts::-webkit-scrollbar{display:none}
+@media (min-width:760px){.qk-acts{flex-wrap:wrap;overflow:visible;margin-inline:0;padding-inline:0}}
+.qk-acts .chip.qk-act{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 13px;font-size:.84rem;color:var(--muted);background:transparent;text-decoration:none;white-space:nowrap}
+.qk-acts .chip.qk-act svg{color:var(--faint)}
+.qk-form{display:flex;flex-direction:column;gap:10px}
+.qk-row{display:flex;align-items:center;gap:8px}
+.qk-row input{flex:1;min-width:0;font-size:18px;min-height:54px}
+.qk-row .vmic{flex:none;width:48px;height:48px;min-height:48px;padding:0;display:grid;place-items:center;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--muted)}
+.qk-chips{gap:6px}
+.qk-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px 0 12px;font-size:.88rem;font-weight:600;background:var(--card2)}
+.qk-chip .qk-x{color:var(--faint);font-size:1.1rem;line-height:1;padding-inline-start:2px}
+.qk-chip.urg{color:var(--warn);background:var(--warnbg);border-color:transparent}
+.qk-chip.ctx{background:transparent}
+.qk-chip svg{color:var(--muted)}
+.qk-chip .avatar.xs{width:24px;height:24px;font-size:.66rem}
+.qk-h{color:var(--faint);font-weight:700}
+/* רשימות */
+.tktabs{margin-bottom:12px}
+.tkn{font-size:.74rem;font-weight:800;color:var(--muted);margin-inline-start:2px}
+.tktabs [aria-selected="true"] .tkn{color:var(--ink)}
+#tkb.stack{gap:10px}
+.tklist{gap:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.tklist>*{border-bottom:1px solid var(--line)} .tklist>*:last-child{border-bottom:0}
+.tklist>.lrow{border-radius:0;border-inline:0;border-top:0;box-shadow:none}
+.tksw{position:relative;overflow:hidden;background:var(--card)}
+.tkbg{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding-inline:22px;color:#fff;pointer-events:none;opacity:0}
+.tksw[data-dir] .tkbg{opacity:1}
+.tksw[data-dir="r"] .tkbg{background:var(--ok);justify-content:flex-start;direction:ltr} .tksw[data-dir="r"] .tkbg-z{display:none}
+.tksw[data-dir="l"] .tkbg{background:var(--faint);justify-content:flex-end;direction:ltr} .tksw[data-dir="l"] .tkbg-d{display:none}
+.tksw:not(.arm) .tkbg svg{opacity:.55}
+.tkrow{position:relative;border:0;border-radius:0;box-shadow:none;background:var(--card);gap:4px;padding:6px 12px 6px 8px;min-height:60px;touch-action:pan-y;transition:transform .2s var(--ease,ease)}
+.tksw.leaving{animation:tkout .28s ease-in forwards}
+@keyframes tkout{to{opacity:0;transform:translateX(30px)}}
+.tkchk{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer}
+.tkchk::before{content:"";width:22px;height:22px;border-radius:50%;border:2px solid var(--faint);transition:border-color .15s,background .15s}
+.tkchk:hover::before{border-color:var(--ok)}
+.tksw.leaving .tkchk::before{background:var(--ok);border-color:var(--ok)}
+.tkmain{color:inherit;text-decoration:none;min-height:44px;display:flex;flex-direction:column;justify-content:center}
+.tkmain b{font-weight:600;font-size:var(--t-b,.97rem);overflow-wrap:anywhere}
+.tkmain small{color:var(--muted);font-size:var(--t-meta,.82rem);display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+.tkmain small svg{vertical-align:-2px}
+.tkmain small .err{font-size:inherit;font-weight:600}
+.tkp{color:var(--warn);font-weight:700}
+.tkseen,.tkq{color:var(--faint);display:inline-flex;align-items:center;gap:2px}
+.tkz{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:none;color:var(--faint);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .12s}
+.tkrow:hover .tkz,.tkz:focus-visible{opacity:1} .tkz:hover{background:var(--card2);color:var(--ink)}
+.tkday{gap:10px;min-height:60px}
+.tksrc{flex:none;font-size:var(--t-cap,.74rem);font-weight:700;color:var(--muted);background:var(--card2);border-radius:99px;padding:2px 9px;min-width:44px;text-align:center}
+/* מחשב: שלוש עמודות */
+body.ws .app:has(> .tkcols){padding-left:28px;padding-right:28px}
+.tkfil{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.tkfil select{width:auto;min-width:160px;padding:9px 12px;font-size:.95rem}
+.tkdom .chip{padding:7px 13px;font-size:.86rem}
+.tkcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.tkcol{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tkcol .empty-card{padding:12px}
+/* כרטיס */
+.tkcard{gap:12px}
+.tkt{border:0;background:none;padding:4px 0;text-align:start;cursor:text;color:inherit}
+.tkt h2{font-size:1.35rem;overflow-wrap:anywhere}
+.tkmeta .lrow{min-height:52px;gap:10px}
+.tkk{flex:none;width:68px;color:var(--muted);font-size:var(--t-meta,.82rem)}
+.tkmeta .lrow b{font-weight:600}
+.tkprow{padding-block:6px}
+.tkpri{padding:3px}
+.tkpri button{padding:7px 2px;font-size:.84rem;min-height:38px}
+.tkins{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;font-size:.95rem;overflow-wrap:anywhere}
+.tkact{gap:8px}
+.tkact .btn{min-height:50px}
+.tkarch{flex:none;width:50px;padding:0;color:var(--muted)}
+.tkth{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.tkth .chat{min-height:0}
+.composer.tkcomp .send{background:var(--card2);border-color:var(--line);color:var(--ink)}
+.msg.sys{align-self:stretch;max-width:none;background:transparent;border:1px dashed var(--line)}
+.tkzl .lrow{min-height:54px}
+.tkzl small{font-size:.82rem;color:var(--muted)}
+.tkzdate input{width:auto;padding:8px 10px;font-size:.95rem;min-height:40px}
+/* כשירות ליום שטח (db/233): אזהרה, לא חסימה. אדום רק לממצא שלא אושר */
+.rdy{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+.rdy.bad{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.rdy .arow{border-bottom:0;min-height:0;padding:10px 12px} .rdy .arow small{white-space:normal}
+.rdy-l{margin:0;padding:0 14px 10px;padding-inline-start:64px;font-size:.88rem;line-height:1.5} .rdy-l li.bad{color:var(--bad)} .rdy-l li.warn{color:var(--ink)}
+.rdy-o{display:flex;gap:8px;align-items:center;padding:0 12px 12px} .rdy-o input{min-width:0}
+#dayrd:empty,#da-rd:empty{display:none}
