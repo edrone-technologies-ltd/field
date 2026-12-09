@@ -53,7 +53,7 @@ export async function renderDesk(el, qs = '') {
     <header class="dkh">${backBtn('#/')}<h1 class="grow">שולחן ניהול</h1>
       <div class="dkwk" role="group" aria-label="שבוע"><button type="button" class="dkic" id="dkprev" aria-label="שבוע קודם">‹</button><button type="button" class="dkwl" id="dkthis"></button><button type="button" class="dkic" id="dknext" aria-label="שבוע הבא">›</button></div>
       <span class="seg dktab">${[['t', 'שבוע'], ['m', 'התקדמות לפי חזית']].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${S.tab === k}">${l}</button>`).join('')}</span>
-      ${state.modules?.includes('finance') || state.profile?.role === 'admin' ? `<a class="btn ghost sm" href="#/costs/${S.w}">${icon('cash', 16)} עלויות</a>` : ''}<!-- כספים בלבד (costs.js, db/129) -->
+      ${state.modules?.includes('finance') ? `<a class="btn ghost sm" href="#/costs/${S.w}">${icon('cash', 16)} עלויות</a>` : ''}<!-- כספים בלבד (costs.js, db/129) -->
       <button type="button" class="btn primary sm wzbtn" id="dkwz">${icon('star', 16)} הקוסם</button></header>
     <div class="dkbar"><label class="dkq">${icon('clipboard', 16)}<input type="search" id="dkq" placeholder="חיפוש" value="${esc(S.q)}" autocomplete="off"><kbd>/</kbd></label>
       <select id="dksvc" aria-label="שירות"></select><select id="dklead" aria-label="ראש צוות"></select><select id="dkst" aria-label="סטטוס"></select>

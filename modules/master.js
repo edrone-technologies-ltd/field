@@ -1,7 +1,7 @@
 // דוח ראשי לפרויקט (פנימי, מנהלים בלבד): הכל נאסף לבד — ימי שטח (סיכום היום, צוות, שעות), משימות, תקלות (פתוחות וסגורות),
 // חוסרים, ביקורים (ממצאים, תמונות, סטטוס תיקונים), החתמות, איכות ונוכחות. ההקלדה היחידה: "לקחים ומסקנות" (טיוטה scope='internal').
-// "הפקה": תבנית "לקוח" = הדוח ללקוח הקיים, בלי שינוי. כסף — רק role === 'admin' (לא מודול finance), ובשום תבנית ללקוח
-import { sb, state, isManager, signedUrls, icon, $, esc, dm, sheet, stLabel } from '../lib/core.js';
+// "הפקה": תבנית "לקוח" = הדוח ללקוח הקיים, בלי שינוי. כסף — רק seesMoney() (234: שותף פעיל), ובשום תבנית ללקוח
+import { sb, state, isManager, seesMoney, signedUrls, icon, $, esc, dm, sheet, stLabel } from '../lib/core.js';
 import { sharePrint, shareIcon } from '../lib/share.js';
 import { loadDraft, draftSaver, bindEdits, saveReport, bdi, pp, fmt } from './clientreport.js';
 import { visitPhotos } from './visits.js';
@@ -31,7 +31,7 @@ export async function renderMaster(el, pid) {
     q(sb.from('project_visits').select('*').eq('project_id', pid).order('visit_date')),
     q(sb.from('project_signoffs').select('signer_name,signer_role,full_ok,rating,notes,created_at').eq('project_id', pid).order('created_at')),
     q(sb.from('project_labor_days').select('user_id,day,work_h,travel_h,ot_h,profiles(full_name)').eq('project_id', pid).order('day')),
-    ADMIN() ? q(sb.from('project_finance').select('*').eq('project_id', pid)) : Promise.resolve([]),   // כסף — הנהלה בלבד
+    seesMoney() ? q(sb.from('project_finance').select('*').eq('project_id', pid)) : Promise.resolve([]),   // כסף — הנהלה בלבד
     // ימים מתקופת מאנדי (דוחות יומיים) — null = לא נטען, אי אפשר לספור בוודאות
     sb.from('field_reports').select('monday_item_id,report_date').eq('project_id', pid).eq('excluded', false).order('report_date').then(r => r.error ? null : r.data || [], () => null),
   ]);
@@ -90,7 +90,7 @@ export async function renderMaster(el, pid) {
   const miss1 = [...(frBad || extra.length ? ['ימים שדווחו במאנדי'] : []), ...(noExp ? ['חומר ודלק'] : [])];
   const X = done.length, Y = X + extra.length;
   const partLine = partial ? `<div class="mr-part">${frBad ? '' : `<b>נתון חלקי · ${X === 1 ? 'יום שטח אחד' : `${num(X)} ימי שטח`} באפליקציה מתוך ${num(Y)}</b>`}<small>לא כולל ${miss1.join(', ')}</small></div>` : '';
-  const money = ADMIN() && F ? `${partLine}<div class="meta mr-money">${kv('מחיר (נטו)', num(ils(F.price_net)))}${kv('עלות מתוכננת', num(ils(F.est_cost)))}${kv('שכר בפועל', num(ils(F.labor_cost_actual)))}${kv('הוצאות שטח', num(ils(F.expenses_actual)))}${kv('רווח גולמי', partial ? '<b class="mr-bad">לא סופי</b>' : num(ils(F.gross_profit)) + (F.gross_pct != null ? ` (${num(F.gross_pct + '%')})` : ''))}</div>` : '';
+  const money = seesMoney() && F ? `${partLine}<div class="meta mr-money">${kv('מחיר (נטו)', num(ils(F.price_net)))}${kv('עלות מתוכננת', num(ils(F.est_cost)))}${kv('שכר בפועל', num(ils(F.labor_cost_actual)))}${kv('הוצאות שטח', num(ils(F.expenses_actual)))}${kv('רווח גולמי', partial ? '<b class="mr-bad">לא סופי</b>' : num(ils(F.gross_profit)) + (F.gross_pct != null ? ` (${num(F.gross_pct + '%')})` : ''))}</div>` : '';
 
   const html = `<div class="creport mreport">${cover}${sec('FIELD DAYS', 'ימי שטח', moreDays + dayBlocks)}${sec('TASKS', 'משימות', tasksT)}${sec('ISSUES', 'תקלות — פתוחות וסגורות', issT)}${sec('MISSING', 'חוסרים', missT)}${sec('VISITS', 'ביקורים', visT)}${sec('SIGN-OFF', 'החתמות לקוח', soT)}${sec('ATTENDANCE', 'שעות ונוכחות', labT)}${money ? sec('FINANCE', 'כספים · הנהלה בלבד', money) : ''}</div>`;
   const name = `דוח ראשי · פנימי · ${place}`;

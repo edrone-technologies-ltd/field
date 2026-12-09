@@ -4,7 +4,7 @@
 import { sb, state, can, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, backBtn, replaceHash } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 
-export const canCost = () => can('finance') || state.profile?.role === 'admin';
+export const canCost = () => can('finance');   // 234: מודול הכספים = can_see_money() = שותף פעיל
 const ils = n => n == null ? '—' : '₪' + Math.round(n).toLocaleString('he-IL');
 const hh = x => { if (x == null) return '—'; const m = Math.round(x * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); };

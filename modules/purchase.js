@@ -54,7 +54,8 @@ async function requestSheet(r, done) {
   let d = null;
   // שרשור (db/163): שלבים עם מי ומתי, הודעות, ושורות לקבלה — לכל מי שרואה את הבקשה. בלי ₪
   const [rv, tr] = await Promise.all([isAdmin() ? sb.rpc('purchase_review', { p_id: r.id }) : Promise.resolve({ data: null }), sb.rpc('purchase_thread', { p_id: r.id })]);
-  if (rv.error) return toast(errMsg(rv.error)); d = rv.data;
+  // 239: הסכום רק לשותף או למאשר. admin אחר מקבל 42501 ורואה את הבקשה בלי סכום, כמו כל מי שאינו מאשר
+  if (rv.error && rv.error.code !== '42501') return toast(errMsg(rv.error)); d = rv.error ? null : rv.data;
   const th = tr.data || { events: [], lines: [] };
   const urls = await signedUrls('field', (th.events || []).map(e => e.photo_path).filter(Boolean), 3600);
   const lines = d?.lines || r.purchase_lines || [], status = d?.status || r.status, [t, c] = OPEN.includes(status) && (r.need_at || d?.need_done_by) ? ['צורך אושר', 'warn'] : ST[status] || ['', ''];   // כמו בשורה ברשימה

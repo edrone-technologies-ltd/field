@@ -1,5 +1,5 @@
-// תיק אישי: מסמכים (רישיונות, ת"ז, תעודות, חוזה, 101) ותלושי שכר. עובד — צפייה בשלו. מנהלים — העלאה ומחיקה; תלושים — מנהלי מערכת בלבד.
-import { sb, state, isManager, sheet, icon, $, $$, esc, toast, confirmBox, uid, initials, ROLE_HE, isoDay } from '../lib/core.js';
+// תיק אישי: מסמכים (רישיונות, ת"ז, תעודות, חוזה, 101) ותלושי שכר. עובד — צפייה בשלו. מנהלים — העלאה ומחיקה; תלושים וחוזים — שותפים בלבד (db/239), 101 — מנהלי מערכת.
+import { sb, state, isManager, seesMoney, sheet, icon, $, $$, esc, toast, confirmBox, uid, initials, ROLE_HE, isoDay } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { shareIcon, shareFile } from '../lib/share.js';
 
@@ -7,9 +7,11 @@ export const KINDS = { payslip: 'תלוש שכר', license: 'רישיון', id: 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const mName = m => m ? `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}` : '';
 const isAdmin = () => state.profile.role === 'admin';
+// מראה של can_manage_doc (db/239): תלוש / חוזה = שותף (seesMoney), 101 = admin, השאר = מנהל. נוחות בלבד; השרת מכריע
+const canDoc = k => k === 'payslip' || k === 'contract' || k === 'form101' ? seesMoney() : isManager();
 const daysTo = d => Math.round((new Date(d) - new Date()) / 864e5);
-// שיתוף הקובץ עצמו (לא קישור חתום). תלוש — רק של עצמי או מנהל מערכת
-const canShare = d => d.kind !== 'payslip' || d.user_id === state.user.id || isAdmin();
+// שיתוף הקובץ עצמו (לא קישור חתום). תלוש — רק של עצמי או שותף
+const canShare = d => d.kind !== 'payslip' || d.user_id === state.user.id || seesMoney();
 const docName = d => `${d.kind === 'payslip' ? 'תלוש ' + mName(d.month) : d.title}.${(d.storage_path.split('.').pop() || 'pdf').toLowerCase()}`;
 const expPill = d => { if (!d) return ''; const n = daysTo(d); return `<span class="pill ${n < 0 ? 'bad' : n <= 45 ? 'warn' : 'ok'}">${n < 0 ? 'פג' : 'בתוקף עד'} ${new Date(d).toLocaleDateString('he-IL')}</span>`; };
 
@@ -24,8 +26,8 @@ function docList(docs, { manage, reload }) {
   const other = docs.filter(d => d.kind !== 'payslip');
   const row = d => `<div class="lrow"><span class="mic">${icon(d.kind === 'payslip' ? 'report' : 'clipboard', 19)}</span>
     <button class="grow linkish" data-open="${d.id}"><b>${esc(d.kind === 'payslip' ? 'תלוש ' + mName(d.month) : d.title)}</b>${d.kind === 'payslip' ? '' : `<small>${esc(KINDS[d.kind])}</small>`}</button>
-    ${d.user_id === state.user.id && !d.seen_at ? '<span class="newdot" title="חדש" aria-label="חדש"></span>' : ''}${expPill(d.expires_on)}${canShare(d) ? `<button class="hbtn sm" data-sh="${d.id}" aria-label="שיתוף">${shareIcon(18)}</button>` : ''}${manage && (d.kind !== 'payslip' || isAdmin()) ? `<button class="chip" data-del="${d.id}" aria-label="מחיקה">מחיקה</button>` : ''}</div>`;
-  const html = `${pays.length || (manage && isAdmin()) ? `<section><h3 class="sh">תלושי שכר</h3><div class="list">${pays.map(row).join('') || '<div class="empty-line">אין תלושים</div>'}</div></section>` : ''}
+    ${d.user_id === state.user.id && !d.seen_at ? '<span class="newdot" title="חדש" aria-label="חדש"></span>' : ''}${expPill(d.expires_on)}${canShare(d) ? `<button class="hbtn sm" data-sh="${d.id}" aria-label="שיתוף">${shareIcon(18)}</button>` : ''}${manage && canDoc(d.kind) ? `<button class="chip" data-del="${d.id}" aria-label="מחיקה">מחיקה</button>` : ''}</div>`;
+  const html = `${pays.length || (manage && seesMoney()) ? `<section><h3 class="sh">תלושי שכר</h3><div class="list">${pays.map(row).join('') || '<div class="empty-line">אין תלושים</div>'}</div></section>` : ''}
     <section><h3 class="sh">מסמכים</h3><div class="list">${other.map(row).join('') || '<div class="empty-line">אין מסמכים</div>'}</div></section>`;
   return { html, bind: root => {
     $$('[data-open]', root).forEach(b => b.onclick = () => openDoc(docs.find(x => x.id === b.dataset.open)));
@@ -57,7 +59,7 @@ export async function renderMyFile(el) {
 // ---------- תיקי עובדים (מנהלים) ----------
 export async function renderTeamFiles(el) {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">למנהלים בלבד</div>'; return; }
-  el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">תיקי עובדים</h1>${isAdmin() ? `<button class="hbtn" id="bulk" aria-label="תלושים לחודש">${icon('plus', 20)}</button>` : ''}</header><div id="tf" class="stack lg"><div class="skel"></div></div>`;
+  el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">תיקי עובדים</h1>${seesMoney() ? `<button class="hbtn" id="bulk" aria-label="תלושים לחודש">${icon('plus', 20)}</button>` : ''}</header><div id="tf" class="stack lg"><div class="skel"></div></div>`;
   const [{ data: people }, { data: docs }] = await Promise.all([
     sb.from('profiles').select('id,full_name,role,is_active').eq('is_active', true).order('full_name'),
     sb.from('employee_docs').select('id,user_id,kind,title,month,expires_on'),
@@ -65,7 +67,7 @@ export async function renderTeamFiles(el) {
   const soon = (docs || []).filter(d => d.expires_on && daysTo(d.expires_on) <= 45);
   $('#tf').innerHTML = `${soon.length ? `<section><h3 class="sh">פג תוקף בקרוב</h3><div class="alist">${soon.map(d => `<a class="arow ${daysTo(d.expires_on) < 0 ? 'bad' : 'warn'}" href="#/files/${d.user_id}"><span class="aic">${icon('alert', 18)}</span><span class="grow"><b>${esc(people.find(p => p.id === d.user_id)?.full_name || '')} · ${esc(d.title)}</b><small>${daysTo(d.expires_on) < 0 ? 'פג' : `בעוד ${daysTo(d.expires_on)} ימים`} · ${new Date(d.expires_on).toLocaleDateString('he-IL')}</small></span></a>`).join('')}</div></section>` : ''}
     <div class="list">${(people || []).map(p => { const mine = (docs || []).filter(d => d.user_id === p.id); const pays = mine.filter(d => d.kind === 'payslip').length;
-      return `<a class="lrow" href="#/files/${p.id}"><span class="avatar sm">${esc(initials(p.full_name))}</span><span class="grow"><b>${esc(p.full_name)}</b><small>${esc(ROLE_HE[p.role] || '')} · ${mine.length - pays} מסמכים${isAdmin() ? ` · ${pays} תלושים` : ''}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>`;
+      return `<a class="lrow" href="#/files/${p.id}"><span class="avatar sm">${esc(initials(p.full_name))}</span><span class="grow"><b>${esc(p.full_name)}</b><small>${esc(ROLE_HE[p.role] || '')} · ${mine.length - pays} מסמכים${seesMoney() ? ` · ${pays} תלושים` : ''}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>`;
   const b = $('#bulk'); if (b) b.onclick = () => bulkPayslips(people || [], () => renderTeamFiles(el));
 }
 
@@ -77,15 +79,15 @@ export async function employeeDocs(box, userId) {
   ]);
   const reload = () => employeeDocs(box, userId);
   const L = docList(docs || [], { manage: true, reload });
-  box.innerHTML = `<button class="btn primary block" id="up">${icon('plus', 18)} העלאת מסמך${isAdmin() ? ' / תלוש' : ''}</button>${L.html}`;
+  box.innerHTML = `<button class="btn primary block" id="up">${icon('plus', 18)} העלאת מסמך${seesMoney() ? ' / תלוש' : ''}</button>${L.html}`;
   L.bind(box); $('#up', box).onclick = () => uploadSheet(p, reload);
 }
 export const bulkUpload = (people, done) => bulkPayslips(people, done);
 
 function uploadSheet(p, done) {
-  let kind = isAdmin() ? 'payslip' : 'license', file = null;
+  let kind = seesMoney() ? 'payslip' : 'license', file = null;
   const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const kinds = Object.entries(KINDS).filter(([k]) => k !== 'payslip' || isAdmin());
+  const kinds = Object.entries(KINDS).filter(([k]) => canDoc(k));
   sheet(`<h3>העלאה לתיק של ${esc(p.full_name)}</h3>
     <div class="chips">${kinds.map(([k, t]) => `<button class="chip" data-k="${k}" aria-pressed="${k === kind}">${t}</button>`).join('')}</div>
     <label class="field" id="fm">חודש התלוש<input type="month" id="um" value="${isoDay(prev).slice(0, 7)}"></label>

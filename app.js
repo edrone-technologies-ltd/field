@@ -107,7 +107,7 @@ function renderMenu() {
       hasSales() && ['#/sales', 'activity', 'מכירות', 'לידים, הצעות ולקוחות'],   // שותפים ואיש מכירות (my_sales_access), לא כל admin
       isPartner() && ['#/bids', 'report', 'מכרזים ומענקים', 'מכרזים, מענקים ומועדי הגשה'],
       isManager() && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח והיסטוריית עבודות'],
-      (can('finance') || state.profile.role === 'admin') && ['#/costs', 'cash', 'עלויות', 'עלות לכל יום שטח ולפרויקט'],
+      can('finance') && ['#/costs', 'cash', 'עלויות', 'עלות לכל יום שטח ולפרויקט'],
       hasSales() && ['#/decks', 'send', 'מצגות', 'מי פתח, מתי ובאילו שקפים'],   // איש מכירות: המצגות שהשרת מתיר לו
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
       state.profile.role === 'admin' && ['#/onboarding/launch', 'activity', 'השקה', 'מי נכנס, התקין והפעיל התראות'],
@@ -373,7 +373,7 @@ async function routeInner() {
     case 'dispatch': { await (await import('./modules/dispatch.js')).renderDispatch(app, h[1]); if (isWs() && h[2] === 'd' && /^[0-9a-f-]{36}$/.test(h[3] || '')) WS.drawerDay(h[3], h[1] || ''); return; }
     case 'master-report': if (!isManager()) return deny(); return (await import('./modules/master.js')).renderMaster(app, h[1]);   // דוח ראשי — פנימי, מנהלים
     case 'client-report': { const m = await import('./modules/clientreport.js'); return h[2] === 'w' ? m.renderWeeklyUpdate(app, h[1], h[3], h[4] === 's') : m.renderClientReport(app, h[1]); }   // w = עדכון שבועי ללקוח
-    case 'costs': if (!(can('finance') || state.profile.role === 'admin')) return deny(); return (await import('./modules/costs.js')).renderCosts(app, h[1]);   // עלויות — כספים בלבד (db/129)
+    case 'costs': if (!can('finance')) return deny(); return (await import('./modules/costs.js')).renderCosts(app, h[1]);   // עלויות — כספים בלבד (db/129)
     case 'kb': { const m = await import('./modules/knowledge.js'); return h[1] === 'c' ? m.renderKb(app, decodeURIComponent(h[2] || '')) : h[1] ? m.renderKbItem(app, h[1]) : m.renderKb(app); }
     case 'onboarding': return (await import('./modules/onboarding.js')).renderOnboarding(app);
     case 'news': return (await import('./modules/news.js')).renderNews(app);

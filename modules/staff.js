@@ -1,5 +1,5 @@
 // פורטל עובדים (מנהלים): רשימת הצוות ← כרטיס עובד עם פרטים, שכר (מנהלי מערכת), שעות החודש ומסמכים/תלושים.
-import { sb, state, isManager, sheet, icon, $, $$, esc, toast, initials, ROLE_HE, dm, replaceHash } from '../lib/core.js';
+import { sb, state, isManager, seesMoney, sheet, icon, $, $$, esc, toast, initials, ROLE_HE, dm, replaceHash } from '../lib/core.js';
 import { computeMonth, hhmm, ymd, DEFAULTS } from '../lib/labor.js';
 import { estimatePay, PAY_TYPES } from '../lib/pay.js';
 import { errText } from '../lib/audit.js';
@@ -29,20 +29,20 @@ function payToDate(T, rate) {
 // ---------- רשימת עובדים ----------
 export async function renderStaff(el) {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">למנהלים בלבד</div>'; return; }
-  el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">עובדים</h1><a class="hbtn" href="#/compliance" aria-label="תוקף ותעודות">${icon('shield', 20)}</a>${isAdmin() ? `<button class="hbtn" id="bulk" aria-label="תלושים לחודש">${icon('plus', 20)}</button>` : ''}</header><div id="sl" class="stack lg"><div class="skel"></div></div>`;
+  el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">עובדים</h1><a class="hbtn" href="#/compliance" aria-label="תוקף ותעודות">${icon('shield', 20)}</a>${seesMoney() ? `<button class="hbtn" id="bulk" aria-label="תלושים לחודש">${icon('plus', 20)}</button>` : ''}</header><div id="sl" class="stack lg"><div class="skel"></div></div>`;
   const [{ data: people }, { data: prof }, { data: rates }, { data: docs }] = await Promise.all([
     (q => isAdmin() ? q : q.neq('role', 'admin'))(sb.from('profiles').select('id,full_name,role,phone,is_active').order('full_name')),   // תפעול לא מנהל את ההנהלה
     sb.from('employee_profile').select('user_id,job_title,employment_type'),
-    isAdmin() ? sb.from('employee_rates').select('*') : Promise.resolve({ data: [] }),
+    seesMoney() ? sb.from('employee_rates').select('*') : Promise.resolve({ data: [] }),   // שכר = שותפים (234)
     sb.from('employee_docs').select('user_id,title,expires_on').not('expires_on', 'is', null),
   ]);
   const active = (people || []).filter(p => p.is_active);
   const M = await monthData(active.map(p => p.id), thisMonth());
   const open = new Set((M.__open || []).map(s => s.user_id));
   const soon = (docs || []).filter(d => (new Date(d.expires_on) - new Date()) / 864e5 <= 45);
-  const PAY = Object.fromEntries(isAdmin() ? active.map(p => [p.id, payToDate(M[p.id].totals, (rates || []).find(x => x.user_id === p.id))]) : []);
+  const PAY = Object.fromEntries(seesMoney() ? active.map(p => [p.id, payToDate(M[p.id].totals, (rates || []).find(x => x.user_id === p.id))]) : []);
   const payTot = Object.values(PAY).reduce((t, v) => t + (v || 0), 0), hrsTot = active.reduce((t, p) => t + (M[p.id]?.totals.net || 0), 0);
-  $('#sl').innerHTML = `<div class="kpis">${isAdmin() ? `<a class="kpi" href="#/attendance"><b>${nis(payTot)}</b><span>שכר עד היום</span></a>` : ''}<a class="kpi" href="#/attendance"><b>${hhmm(hrsTot)}</b><span>שעות החודש</span></a><div class="kpi"><b>${open.size}</b><span>במשמרת עכשיו</span></div></div>
+  $('#sl').innerHTML = `<div class="kpis">${seesMoney() ? `<a class="kpi" href="#/attendance"><b>${nis(payTot)}</b><span>שכר עד היום</span></a>` : ''}<a class="kpi" href="#/attendance"><b>${hhmm(hrsTot)}</b><span>שעות החודש</span></a><div class="kpi"><b>${open.size}</b><span>במשמרת עכשיו</span></div></div>
     ${soon.length ? `<div class="alist">${soon.map(d => `<a class="arow warn" href="#/staff/${d.user_id}/docs"><span class="aic">${icon('alert', 18)}</span><span class="grow"><b>${esc(active.find(p => p.id === d.user_id)?.full_name || '')} · ${esc(d.title)}</b><small>בתוקף עד ${new Date(d.expires_on).toLocaleDateString('he-IL')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div>` : ''}
     <div class="list">${active.map(p => { const pr = (prof || []).find(x => x.user_id === p.id), R = M[p.id], r = (rates || []).find(x => x.user_id === p.id);
       return `<a class="lrow" href="#/staff/${p.id}"><span class="avatar sm">${esc(initials(p.full_name))}</span><span class="grow"><b>${esc(p.full_name)}${open.has(p.id) ? ' <span class="cl-dot inline"></span>' : ''}</b>
@@ -57,7 +57,7 @@ export async function renderStaff(el) {
 export async function renderEmployee(el, userId, tab = 'info') {
   if (!isManager()) { el.innerHTML = '<div class="empty-line">למנהלים בלבד</div>'; return; }
   const { data: p } = await sb.rpc('profiles_full', { ids: [userId] }).single();
-  const TABS = [['info', 'פרטים'], ...(isAdmin() ? [['pay', 'שכר']] : []), ['hours', 'שעות'], ['docs', 'מסמכים'], ['onb', 'קליטה']];
+  const TABS = [['info', 'פרטים'], ...(seesMoney() ? [['pay', 'שכר']] : []), ['hours', 'שעות'], ['docs', 'מסמכים'], ['onb', 'קליטה']];
   el.innerHTML = `<header class="phead"><a class="back" href="#/staff" aria-label="חזרה">${icon('back', 20)}</a><span class="avatar">${esc(initials(p?.full_name))}</span><div class="grow"><b class="ttl">${esc(p?.full_name || '')}</b><small class="muted">${esc(ROLE_HE[p?.role] || '')}${p?.phone ? ' · ' + esc(p.phone) : ''}</small></div>${p?.phone ? `<a class="btn ghost sm" href="tel:${esc(p.phone)}">חיוג</a>` : ''}</header>
     <div class="tabs" id="et">${TABS.map(([k, t]) => `<button data-t="${k}" aria-selected="${k === tab}">${t}</button>`).join('')}</div><div id="eb" class="stack lg"></div>`;
   $$('#et button').forEach(b => b.onclick = () => { replaceHash(`#/staff/${userId}/${b.dataset.t}`, false); $$('#et button').forEach(x => x.setAttribute('aria-selected', x === b)); show(b.dataset.t); });
@@ -66,7 +66,7 @@ export async function renderEmployee(el, userId, tab = 'info') {
     box.innerHTML = '<div class="skel"></div>';
     if (t === 'docs') return (await import('./files.js')).employeeDocs(box, userId);
     if (t === 'onb') return (await import('./onboarding.js')).onboardingTab(box, userId);
-    if (t === 'pay' && isAdmin()) return payTab(box, p);
+    if (t === 'pay' && seesMoney()) return payTab(box, p);
     if (t === 'hours') return hoursTab(box, p);
     return infoTab(box, p);
   };

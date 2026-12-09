@@ -9,7 +9,7 @@ import { errText } from '../lib/audit.js';
 import { sb, state, can, isManager, cache, enqueue, signedUrls, covers, coverArt, folderGrid, sheet, icon, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, isoDay, dayLabel, dm, ask, confirmBox, backBtn, HE_D1, leadMark, coverFor, skeleton } from '../lib/core.js';
 
 const ARCHIVE = 'group_mm5052gw';
-const ADMIN = () => state.profile?.role === 'admin';   // סכומים (מחיר, עלות, הוצאות) — רק שלושת השותפים. לא מנהל תפעול
+const ADMIN = () => can('finance');   // סכומים (מחיר, עלות, הוצאות) — 234: can_see_money() = שותף פעיל. לא admin שאינו שותף, לא מנהל תפעול
 const TONE = { 'בביצוע': 'lime', 'תקוע': 'bad', 'הסתיים — ממתין לתשלום': 'ok', 'הסתיים — להוצאת חשבונית': 'ok' };   // שלבי עבודה = אפור
 const T_STATUS = { todo: ['לביצוע', ''], in_progress: ['בעבודה', 'lime'], done: ['בוצע', 'ok'], blocked: ['נתקע', 'bad'], dropped: ['בוטל', ''] };
 const NEXT = { todo: 'in_progress', in_progress: 'done', done: 'todo', blocked: 'in_progress', dropped: 'todo' };
