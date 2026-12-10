@@ -21,51 +21,63 @@ const norm = o => (ALIAS[o?.type || 'lead'] || {})[o?.stage] || o?.stage || 'new
 // הערכים למטה = עותק של המסד, רק לציור הראשון לפני שהטבלה נטענה. אין כאן מילים משלנו לשלב — לא בתגיות, לא בגיליונות ולא בלוח הבריאות
 const ST = {
   lead: { new: 'ליד חדש', contact: 'בירור', survey_wait: 'סיור', spec_done: 'סיור · אפיון ✓', sub_quote: 'סיור · קבלן משנה',
-    pilot_wait: 'פיילוט ממתין לאישור', pilot_ok: 'פיילוט מאושר', pilot_done: 'פיילוט בוצע', quote_sent: 'הצעה נבחנה', discuss: 'אישור / מו"מ',
+    pilot_wait: 'פיילוט ממתין לאישור', pilot_ok: 'פיילוט מאושר', pilot_done: 'פיילוט בוצע', quote_sent: 'הצעה נשלחה', discuss: 'אישור / מו"מ',
     won: 'זכייה', handed: 'בתפעול', hold: 'בהמתנה', lost: 'הפסד / אין החלטה' },
   tender: { new: 'זוהה', verified: 'נבדק · Go/No-Go', go: 'Go · מגישים', no_go: 'No-Go', questions: 'Go · שאלות הבהרה', visit: 'Go · סיור קבלנים', submitted: 'הוגש', won: 'זכייה', handed: 'בתפעול', lost: 'לא זכינו' },
   grant: { new: 'לבחינה', preparing: 'בהכנה', submitted: 'הוגש', won: 'אושר', lost: 'נדחה / לא הוגש' },
 };
-const stName = (o, s = norm(o)) => (ST[o?.type] || ST.lead)[s] || s;
+// rc188 (db/320): ליד מוצג בשבעה מצבים (SDEF / STATE מהמסד, דרך lib/gates.js). הקוד המפורט נשאר בשורה ומוצג רק כתווית קטנה (SUBL) וביומן
+const stDetail = (o, s = norm(o)) => (ST[o?.type] || ST.lead)[s] || s;
+const stOf = (o, s = norm(o)) => (o?.type || 'lead') === 'lead' ? STATE[s] || '' : '';
+const stName = (o, s = norm(o)) => SDEF[stOf(o, s)]?.label || stDetail(o, s);
 const CLOSED = ['won', 'handed', 'lost', 'no_go'];
 const isOpen = o => !CLOSED.includes(norm(o)) && norm(o) !== 'hold';
 const stTone = o => { const s = norm(o); return ['won', 'handed'].includes(s) ? 'ok' : s === 'lost' || s === 'no_go' ? 'bad' : s === 'hold' ? 'warn' : s === 'new' ? '' : 'lime'; };
 // עמודות הצנרת לפי סוג; אזורי שחרור בתחתית
 const COLS = {
-  lead: [['new', ST.lead.new, ['new']], ['contact', ST.lead.contact, ['contact']], ['survey_wait', ST.lead.survey_wait, ['survey_wait', 'spec_done', 'sub_quote']],
-    ['pilot_wait', 'פיילוט', ['pilot_wait', 'pilot_ok', 'pilot_done']], ['quote_sent', ST.lead.quote_sent, ['quote_sent']], ['discuss', ST.lead.discuss, ['discuss']]],
+  lead: [['new', 'חדש', ['new']], ['contact', 'בבירור', ['contact', 'survey_wait', 'spec_done', 'sub_quote']], ['pilot_wait', 'בניסיון', ['pilot_wait', 'pilot_ok', 'pilot_done']],
+    ['quote_sent', 'הצעה אצל הלקוח', ['quote_sent', 'discuss']]],   // rc188: עותק לציור ראשון. המקור: opp_state_defs (gates.js מחליף)
   tender: [['new', ST.tender.new, ['new']], ['verified', ST.tender.verified, ['verified']], ['go', ST.tender.go, ['go', 'questions']], ['visit', ST.tender.visit, ['visit']], ['submitted', ST.tender.submitted, ['submitted']]],
   grant: [['new', 'לבחינה', ['new']], ['preparing', 'בהכנה', ['preparing']], ['submitted', 'הוגש', ['submitted']]],
 };
 const DROPS = {
-  lead: [['won', ST.lead.won, 'חובה ראיה'], ['hold', ST.lead.hold, 'חובה מועד חזרה'], ['lost', ST.lead.lost, 'חובה סיבה']],
+  lead: [['won', 'זכייה', 'חובה ראיה'], ['hold', 'נדחה', 'סיבה ותאריך חזרה'], ['lost', 'הפסד', 'סיבה מהרשימה']],
   tender: [['won', ST.tender.won, 'תוצאה רשמית'], ['no_go', ST.tender.no_go, 'חובה נימוק'], ['lost', ST.tender.lost, 'חובה זוכה בפועל']],
   grant: [['won', 'אושר', 'תוצאה רשמית'], ['lost', 'נדחה / לא הוגש', 'חובה סיבה']],
 };
-// מעברים מותרים = opp_next_ok (db/185). רמז לממשק בלבד; השרת מכריע
-const NEXT = {
-  lead: { new: ['contact', 'survey_wait', 'quote_sent', 'hold', 'lost'], contact: ['survey_wait', 'spec_done', 'quote_sent', 'hold', 'lost'],   // rc184: פיילוט / הדגמה רק דרך כרטיס הניסיון (lib/trials.js)
-    survey_wait: ['contact', 'spec_done', 'hold', 'lost'], spec_done: ['survey_wait', 'sub_quote', 'quote_sent', 'hold', 'lost'], sub_quote: ['spec_done', 'quote_sent', 'hold', 'lost'],
-    pilot_wait: ['spec_done', 'hold', 'lost'], pilot_ok: ['lost'],   // rc184: אישור ותוצאה בכרטיס הניסיון pilot_done: ['quote_sent', 'hold', 'lost'], quote_sent: ['discuss', 'won', 'hold', 'lost'],
-    discuss: ['quote_sent', 'won', 'hold', 'lost'], won: ['handed', 'discuss', 'lost'], hold: ['contact', 'lost'], lost: ['contact'], handed: [] },
-  tender: { new: ['verified', 'no_go'], verified: ['go', 'no_go'], go: ['questions', 'visit', 'submitted', 'no_go'], questions: ['visit', 'submitted', 'no_go'], visit: ['submitted', 'no_go'],
-    submitted: ['won', 'lost'], won: ['handed'], no_go: ['verified'], lost: [], handed: [] },
-  grant: { new: ['preparing', 'lost'], preparing: ['new', 'submitted', 'lost'], submitted: ['won', 'lost'], won: [], lost: [] },
-};
-const allowed = o => { const s = norm(o), n = [...((NEXT[o.type] || NEXT.lead)[s] || [])]; if (s === 'hold' && o.hold_from && !n.includes(o.hold_from)) n.unshift(o.hold_from); return isRep() ? (['won', 'handed'].includes(s) ? [] : n.filter(x => x !== 'pilot_ok' && x !== 'spec_done' && (!REP_STG.has(x) || (s === 'hold' && x === o.hold_from)))) : n; };
+// rc188 (db/320): המעברים המותרים = opp_stage_moves במסד (אותה טבלה ש-opp_next_ok קורא). נטען ב-gates.js. בלי טבלה = בלי "העבר שלב" (מעבר דורש קליטה ממילא)
+const MOVES = {};
+// שבעת המצבים: SDEF = opp_state_defs · STATE = קוד מפורט → מצב · SUBL = תווית קטנה בתוך המצב. עותק לציור ראשון; gates.js מחליף מהמסד
+const SDEF = { new: { label: 'חדש', short: 'חדש', open: true, manual: true, entry_stage: 'new' }, qualify: { label: 'בבירור', short: 'בירור', open: true, manual: true, entry_stage: 'contact' },
+  trial: { label: 'בניסיון', short: 'ניסיון', open: true, manual: false, entry_stage: 'pilot_wait' }, quote: { label: 'הצעה אצל הלקוח', short: 'הצעה', open: true, manual: true, entry_stage: 'quote_sent' },
+  won: { label: 'זכייה', short: 'זכייה', open: false, manual: true, entry_stage: 'won' }, hold: { label: 'נדחה', short: 'נדחה', open: false, manual: true, entry_stage: 'hold' },
+  lost: { label: 'הפסד', short: 'הפסד', open: false, manual: true, entry_stage: 'lost' } };
+const STATE = { new: 'new', contact: 'qualify', survey_wait: 'qualify', spec_done: 'qualify', sub_quote: 'qualify', pilot_wait: 'trial', pilot_ok: 'trial', pilot_done: 'trial',
+  quote_sent: 'quote', discuss: 'quote', won: 'won', handed: 'won', hold: 'hold', lost: 'lost' };
+const SUBL = { survey_wait: 'ממתין לסיור', spec_done: 'אפיון ✓', sub_quote: 'קבלן משנה', pilot_wait: 'ממתין לאישור', pilot_ok: 'מאושר', pilot_done: 'בוצע', discuss: 'מו"מ', handed: 'בתפעול' };
+// ליד: יעד אחד לכל מצב (שלב הכניסה שלו, או היעד הראשון שנמצא בו). לא לאותו מצב, לא למצב שלא בוחרים ידנית (ניסיון: רק מכרטיס הניסיון)
+const leadTargets = (from, list) => { const by = new Map();
+  for (const t of list) { const st = STATE[t]; if (!st || st === STATE[from] || SDEF[st]?.manual === false) continue;
+    if (!by.has(st) || t === SDEF[st]?.entry_stage) by.set(st, t); }
+  return [...by.entries()].sort((a, b) => (SDEF[a[0]]?.sort ?? 0) - (SDEF[b[0]]?.sort ?? 0)).map(x => x[1]); };
+const allowed = o => { const s = norm(o), lead = (o.type || 'lead') === 'lead', raw = [...((MOVES[o.type || 'lead'] || {})[s] || [])], n = lead ? leadTargets(s, raw) : raw; if (s === 'hold' && o.hold_from && !n.includes(o.hold_from)) n.unshift(o.hold_from); return isRep() ? (['won', 'handed'].includes(s) ? [] : n.filter(x => x !== 'pilot_ok' && x !== 'spec_done' && (!REP_STG.has(x) || (s === 'hold' && x === o.hold_from)))) : n; };
 // db/190: הצעות מחיר מוציא אביחי — איש מכירות לא מעביר לשלבי ההצעה ולא מזיז ליד שאושר (חזרה מהמתנה לשלב שממנו יצא — מותרת)
 const REP_STG = new Set(['quote_sent', 'discuss', 'won', 'handed']);
 const TRACK = {
-  lead: [['new', 'ליד'], ['contact', 'בירור'], ['survey_wait', 'סיור'], ['quote_sent', 'הצעה'], ['discuss', 'מו"מ'], ['won', 'זכייה'], ['handed', 'תפעול']],   // = opp_stage_defs.short
+  lead: [['new', 'חדש'], ['contact', 'בירור'], ['pilot_wait', 'ניסיון'], ['quote_sent', 'הצעה'], ['won', 'זכייה']],   // rc188: = opp_state_defs.short (gates.js מחליף)
   tender: [['new', 'זוהה'], ['verified', 'Go/No-Go'], ['go', 'מגישים'], ['visit', 'סיור'], ['submitted', 'הוגש'], ['won', 'זכייה']],
   grant: [['new', 'לבחינה'], ['preparing', 'בהכנה'], ['submitted', 'הוגש'], ['won', 'אושר']],
 };
-const TRACK_AT = { spec_done: 'survey_wait', sub_quote: 'survey_wait', pilot_wait: 'survey_wait', pilot_ok: 'survey_wait', pilot_done: 'survey_wait', questions: 'go' };
+const TRACK_AT = { survey_wait: 'contact', spec_done: 'contact', sub_quote: 'contact', pilot_ok: 'pilot_wait', pilot_done: 'pilot_wait', discuss: 'quote_sent', handed: 'won', questions: 'go' };
 const LOST_R = ['תזמון', 'תקציב', 'לא חזר', 'ספק אחר', 'לא מתאים'];
 const SERVICES0 = ['שטיפת חזיתות', 'שטיפת חלונות', 'שטיפת גגות', 'שטיפת מתקנים', 'שילוט ושלטי חוצות', 'ניקוי בגובה', 'ניקוי אחרי בנייה', 'E-Vision'];
 const QST = { draft: 'בהכנה', sent: 'נשלחה', waiting: 'ממתין לתשובה', approved: 'אושרה', rejected: 'נדחתה', cancelled: 'בוטלה' };
+// rc188 (db/321): מצב הצעה מחושב (opp_quote_states). אף אחד לא מקליד אותו. בלי אדום: הוחלפה / נדחתה הן עובדה, לא תקלה
+const QS7 = { draft: ['טיוטה', 'warn'], sent: ['נשלחה', ''], replaced: ['הוחלפה', 'muted'], approved: ['אושרה', 'ok'], rejected: ['נדחתה', ''] };
+const qPill = x => { const [l, t] = QS7[x.qstate] || [QST[x.status] || x.status, x.status === 'approved' ? 'ok' : '']; return `<span class="pill ${t}">${esc(l)}</span>`; };
 // תגית שלב = שם השלב מהמסד (ST). בלי קבוצות תצוגה נפרדות ("בטיפול" / "לא עכשיו" / "נסגר בזכייה" — הוסרו בסבב הפישוט)
-const stTag = o => { const s = norm(o); return tag(stName(o), ['won', 'handed'].includes(s) ? 'ok' : s === 'hold' ? 'warn' : s === 'lost' ? '' : s === 'new' ? 'blue' : /^pilot_/.test(s) ? 'vio' : ''); };
+const subOf = o => (o?.type || 'lead') === 'lead' ? SUBL[norm(o)] || '' : '';
+const stTag = o => { const s = norm(o), sub = subOf(o); return tag(stName(o) + (sub ? ' · ' + sub : ''), ['won', 'handed'].includes(s) ? 'ok' : s === 'hold' ? 'warn' : s === 'lost' ? '' : s === 'new' ? 'blue' : /^pilot_/.test(s) ? 'vio' : ''); };
 // קודי המקור = חוזה 191 (rep_new_lead p_lead_source, check על opportunities.lead_source)
 const LSRC = [['referral', 'הפניה'], ['existing_client', 'לקוח קיים'], ['cold', 'יוזמה/קר'], ['website', 'אתר'], ['linkedin', 'לינקדאין'], ['exhibition', 'תערוכה'], ['tender', 'מכרז'], ['other', 'אחר']];
 const LSRC_LBL = Object.fromEntries(LSRC);
@@ -261,7 +273,10 @@ const kindOpts = k => KIND[k][1].map(([code, label, primary]) => ({ code, label,
 // סבב הפישוט: מעבר שלב בכפתור = "עבר ל<שם השלב מהמסד>" (לא "עבר לדיון"), וסגירה = "סגור ללא עסקה" (לא "סגור", שנראה כמו סגירת גיליון)
 const relabel = (L, type = 'lead') => L.map(x => { const k = String(x.code);
   return k.startsWith('set_stage:') ? { ...x, label: 'עבר ל' + stName({ type }, k.slice(10)) } : k === 'close_lost' && type === 'lead' ? { ...x, label: 'סגור ללא עסקה' } : x; });
-const optsOf = r => relabel(survNorm(asgCut(repCut(noTpl(r.options?.length ? r.options : kindOpts(kindOf(r)), r.dnc)), r.owner_id, (r.type || 'lead') === 'lead'), r.owner_id), r.type || 'lead').slice(0, 4);
+// rc188 (320): בליד, "עבר ל…" רק למצב אחר (quote_sent → discuss = אותו מצב, לא כפתור). קבלן משנה = תכונה, לא שלב (השרת מסרב)
+const stateCut = (L, r) => (r.type || 'lead') !== 'lead' ? L : L.filter(x => { const k = String(x.code); if (!k.startsWith('set_stage:')) return true;
+  const t = k.slice(10); return t !== 'sub_quote' && !(r.stage && STATE[t] && STATE[t] === STATE[norm(r)]); });
+const optsOf = r => relabel(survNorm(asgCut(repCut(stateCut(noTpl(r.options?.length ? r.options : kindOpts(kindOf(r)), r.dnc), r)), r.owner_id, (r.type || 'lead') === 'lead'), r.owner_id), r.type || 'lead').slice(0, 4);
 const whyOf = r => r.kind === 'no_next' ? 'אין צעד הבא' : r.why_now;
 // קודי שרת שמוצגים כהודעה קצרה ולא כגיליון חסרים
 const MISS_TOAST = { quotes_avihai_only: 'הצעות מחיר מוציא אביחי', issuer_task: 'המשימה אצל מוציא ההצעות', assigner_only: 'הקצאה ראשונה של ליד: רק אביחי', partners_only: 'העברה לאחראי אחר: שותפים בלבד', not_assigned: 'הליד עוד לא הוקצה · לקריאה ולהערה בלבד' };
@@ -1454,7 +1469,7 @@ function gateSheet(c, missing, to) {
 }
 // "העבר שלב": רק השלבים המותרים מהשלב הנוכחי
 const NEED = { hold: 'חובה מועד חזרה', lost: 'חובה סיבה', no_go: 'חובה נימוק', go: 'חובה נימוק', visit: 'מועד סיור', won: '' };
-installGates({ ST, COLS, DROPS, TRACK, TRACK_AT, LOST_R, NEED, MISS_TOAST, CALM });   // 208
+installGates({ ST, COLS, DROPS, TRACK, TRACK_AT, LOST_R, NEED, MISS_TOAST, CALM, SDEF, STATE, SUB: SUBL, MOVES });   // 208 + rc188 (שבעה מצבים)
 function stageSheet(c, after) {
   const L = allowed(c), ty = c.type || 'lead';
   const need = s => s === 'won' ? (ty === 'lead' ? 'חובה ראיה' : 'תוצאה רשמית') : s === 'lost' && ty === 'tender' ? 'חובה זוכה בפועל' : NEED[s] || '';
@@ -1489,7 +1504,7 @@ async function funnelView(box, T, again) {
   const inCol = k => L.filter(o => isOpen(o) && colOf(o) === k).sort((a, b) => (a.next_action_at || '9') < (b.next_action_at || '9') ? -1 : 1);
   const inDrop = k => L.filter(o => k === 'won' ? ['won', 'handed'].includes(norm(o)) : norm(o) === k);
   const needs = o => !o.owner_id || !o.next_action || !o.next_action_at;
-  const subTag = o => { const s = norm(o); return ['sub_quote', 'pilot_wait', 'pilot_ok', 'pilot_done', 'spec_done', 'questions'].includes(s) ? tag(stName(o), s === 'sub_quote' || s === 'pilot_wait' ? 'warn' : '') : o.internal_target && T !== 'lead' ? tag('יעד ' + dm(o.internal_target), relTone(o.internal_target)) : ''; };
+  const subTag = o => { const s = norm(o); return T === 'lead' ? (subOf(o) ? tag(subOf(o), s === 'pilot_wait' ? 'warn' : '') : '') + (o.is_subcontract ? tag('קבלן משנה') : '') : s === 'questions' ? tag(stName(o)) : o.internal_target ? tag('יעד ' + dm(o.internal_target), relTone(o.internal_target)) : ''; };
   const why = o => needs(o) && T === 'lead' ? ['דורש הקצאה', 'bad'] : o.next_action_at ? [`${rel(o.next_action_at)}${o.next_action ? ' · ' + short(o.next_action).slice(0, 28) : ''}`, relTone(o.next_action_at)] : o.deadline ? [`הגשה ${dm(o.deadline)} · ${rel(o.deadline)}`, daysTo(o.deadline) <= 7 ? 'warn' : ''] : ['', ''];
   const card = o => { const [w, tone] = why(o);
     return `<div class="sx-kc" draggable="true" data-o="${o.id}"><a class="sx-kn" href="#/opp/${o.id}" draggable="false">${esc(short(o.title))}</a>
@@ -1919,6 +1934,10 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     sb.from('opp_quotes').select('*').eq('opp_id', id).order('created_at', { ascending: false }),
     admins()]);
   if (!el.isConnected) return;
+  // rc188 (db/321): מצב מחושב לכל הצעה (RLS זהה ל-opp_quotes). שרת בלי 321 = נשאר המצב המוקלד
+  if (qs?.length) { const { data: QS, error: qe } = await sb.from('opp_quote_states').select('id,qstate,is_live').eq('opp_id', id);
+    if (!qe) for (const x of qs) { const y = (QS || []).find(z => z.id === x.id); if (y) Object.assign(x, y); }
+    if (!el.isConnected) return; }
   if (o) back = AREAS[areaOf(o.type)].base;
   if (error || !o) { el.innerHTML = `${embedded ? '' : `<header class="phead">${backBtn(back)}<h1>הזדמנות</h1></header>`}<div class="empty-line">${error ? esc(errText(error, 'לא נטען')) : 'לא נמצא'}</div>`; return; }
   // seen_at = שדה רגיל (RLS מתיר, לא שלב). קליטה שלא אומתה מסומנת רק ב-intake_verify
@@ -1956,7 +1975,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const roLine = !ro ? '' : holder ? `הליד אצל ${holder}${o.credit_to === me() ? ' · הקרדיט שלך' : ''}` : `ממתין להקצאה${o.credit_to === me() ? ' · הקרדיט שלך' : ''}`;
   // db/190: בהכנת ההצעה הפעולה הבאה של מוציא ההצעות (next_action_owner). איש מכירות: בלי פעולות על המשימה — רק "התקשרתי"
   const issuer = lead && (s === 'spec_done' || isRep()) && o.next_action_owner && o.next_action_owner !== me() ? first(A.find(a => a.id === o.next_action_owner)?.full_name) || 'מוציא ההצעות' : '';   // db/188: ליד שעוד לא הוקצה — לאיש מכירות לקריאה ולהערה בלבד
-  const O = ro || (issuer && isRep()) ? [] : asgCut(repCut(noTpl(r ? optsOf(r) : shut ? [] : relabel(survNorm(kindOpts(kind), o.owner_id), o.type), dnc)), o.owner_id, lead);
+  const O = ro || (issuer && isRep()) ? [] : asgCut(repCut(noTpl(stateCut(r ? optsOf(r) : shut ? [] : relabel(survNorm(kindOpts(kind), o.owner_id), o.type), o), dnc)), o.owner_id, lead);
   const whyTxt = ro ? (holder ? o.next_action || 'אין צעד הבא' : 'ממתין להקצאה') : issuer ? `ההצעה אצל ${issuer}` : (r && whyOf(r)) || (shut ? (s === 'won' && lead && !o.project_id && !isRep() ? 'אושר · לפתוח פרויקט בתפעול' : stName(o) + (o.winner_name ? ' · זוכה: ' + o.winner_name : o.decision_reason ? ' · ' + o.decision_reason : '')) : kind === 'assign' ? 'חסרים אחראי, פעולה או תאריך' : kind === 'no_next' ? 'אין צעד הבא' : o.next_action || 'לא נקבעה פעולה הבאה');
   const dueAt = shut ? null : r?.due_at || o.next_action_at;
   const live = p => p && p.active !== false ? p : null;   // declutter: לא פעיל = לא מוצג בתפקיד בליד (נשאר בתיק הלקוח, בקיפול "לא פעילים")
@@ -1967,10 +1986,12 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const pend = typeof o.src?.client_pending === 'string' ? o.src.client_pending : '';   // db/188: לקוח שאיש מכירות כתב ושותף עוד לא קישר
   const SRC = o.src || {}, srcRows = Object.entries(SRC_LBL).filter(([k]) => SRC[k] != null && sval(SRC[k]).trim());
   // מסלול השלבים (לקריאה). פיילוט/קבלן משנה = על "אפיון" עם תגית; בהמתנה/נסגר = תגית
-  const TR = TRACK[o.type] || TRACK.lead, at = TRACK_AT[s] || (s === 'hold' ? norm({ type: o.type, stage: o.hold_from || 'new' }) : s), idx = TR.findIndex(t => t[0] === at);
+  const s0 = s === 'hold' ? norm({ type: o.type, stage: o.hold_from || 'new' }) : s, at = TRACK_AT[s0] || s0;
+  const TR = (TRACK[o.type] || TRACK.lead).filter(t => !(lead && STATE[t[0]] === 'trial' && stOf(o, s0) !== 'trial')), idx = TR.findIndex(t => t[0] === at);   // rc188: ניסיון רק כשיש
   const track = `<div class="sx-steps">${TR.map(([k, l], i) => `<span class="sx-st ${s === 'lost' ? '' : i < idx ? 'done' : i === idx ? 'cur' : ''}"><i></i>${l}</span>`).join('')}</div>`;
   // סכומים (שותפים בלבד, מהשרת): פוטנציאל · הצעה · מאושר. במענק לא מוצג
-  const sent = (qs || []).find(x => ['sent', 'waiting', 'approved'].includes(x.status)), appr = (qs || []).find(x => x.status === 'approved');
+  const QL = [...(qs || [])].sort((a, b) => (b.is_live ? 1 : 0) - (a.is_live ? 1 : 0));   // rc188 (321): הגרסה החיה קודם = סכום אחד לעסקה
+  const sent = QL.find(x => ['sent', 'waiting', 'approved'].includes(x.status)), appr = QL.find(x => x.status === 'approved');
   c.q_sent = (qs || []).find(x => ['sent', 'waiting'].includes(x.status))?.sent_at || r?.q?.sent_at || null;   // rc182: נקודת המעקב הבאה ב"מה הלאה?"
   const apprAmt = appr ? (appr.amount_approved ?? appr.amount_net) : null;
   // מכרז: בלי הצעות מחיר; רק סכום / פוטנציאל אם קיים. מענק: לא מוצג
@@ -1989,7 +2010,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const specSt = st => { const B = st.buildings || [], n = B.length, sp = b => [].concat(b.specs || [])[0]?.status, d = B.filter(b => sp(b) === 'done').length, miss = ready.get(st.id), mlist = Array.isArray(miss) ? miss : miss?.missing || [];
     return mlist.length ? [`חסר: ${mlist.slice(0, 2).map(x => typeof x === 'string' ? x : x.label).join(', ')}`, 'warn'] : !n ? ['אין אפיון', ''] : d === n ? ['אפיון שלם', 'ok'] : d || B.some(b => sp(b) === 'draft') ? ['בתהליך', 'warn'] : ['לסיור', '']; };
   const evTxt = e => { let b = e.body || '';
-    if (e.kind === 'stage') b = `${stName(o, ALIAS[o.type]?.[e.data?.from] || e.data?.from)} ← ${stName(o, ALIAS[o.type]?.[e.data?.to] || e.data?.to)}` + (e.data?.reason ? ` · ${e.data.reason}` : '');
+    if (e.kind === 'stage') b = `${stDetail(o, ALIAS[o.type]?.[e.data?.from] || e.data?.from)} ← ${stDetail(o, ALIAS[o.type]?.[e.data?.to] || e.data?.to)}` + (e.data?.reason ? ` · ${e.data.reason}` : '');
     if (e.kind === 'source' && e.data) b = 'עודכן מהמקור: ' + Object.keys(e.data).map(k => F_HE[k] || k).join(', ');
     if (e.kind === 'followup') b = `משימה ${e.due ? dm(e.due) : ''}${e.done_at ? ' · בוצעה' : ''} · ${b}`;
     if (e.kind === 'system' && e.data?.owner_to) { const a = A.find(x => x.id === e.data.owner_to); b = 'אחראי: ' + (a ? first(a.full_name) : ''); }
@@ -2104,7 +2125,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${o.projects ? `<a class="sx-ln" href="#/p/${o.projects.id}"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : ''}
       <div id="odecks" class="sx-dk"></div></details>`;
     const quotesB = `<div class="sx-blk" id="oquotes"><h5 class="sx-h5r"><span class="grow">הצעות מחיר</span>${ro ? '' : '<button class="chip sm" id="oest">פוטנציאל</button><button class="chip sm" id="oq">+ הצעה</button>'}</h5>
-      ${(qs || []).length ? qs.map(x => `<button class="sx-ln sx-lnb" data-q="${x.id}"><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span><span class="pill ${x.status === 'approved' ? 'ok' : x.status === 'rejected' ? 'bad' : ''}">${QST[x.status] || esc(x.status)}</span></button>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>`;
+      ${(qs || []).length ? qs.map(x => `<button class="sx-ln sx-lnb" data-q="${x.id}"><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span>${qPill(x)}</button>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>`;
     const z5 = isRep() ? '' : `<details class="fold sx-z"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
     const srcLn = [o.lead_source ? LSRC_LBL[o.lead_source] || o.lead_source : '', o.origin && ORIGIN_LBL[o.origin] ? ORIGIN_LBL[o.origin] : ''].filter(Boolean).join(' · ');
     const z6 = `<details class="fold sx-z sx-more2"><summary><span class="sh">עוד פרטים</span><span class="fmeta">סיווג · מועדים · מקור</span></summary><div id="oclass"></div>
@@ -2115,7 +2136,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     // 203: השלב מוצג פעם אחת. שותף: מסלול השלבים; תג בכותרת רק למה שהמסלול לא מראה (בהמתנה / נסגר / פיילוט / קבלן משנה). איש מכירות (בלי מסלול): תג
     const pill = isRep() ? stTag(o)
       : s === 'hold' ? tag(stName(o) + (o.recontact_at ? ' עד ' + dm(day10(o.recontact_at)) : ''), 'warn') : s === 'lost' ? ''   // הפסד: השם כבר בשורת "מצב" (בלי אדום, בלי כפילות)
-      : /^pilot_/.test(s) ? tag(stName(o), 'vio') : s === 'sub_quote' ? tag(stName(o), 'warn') : '';
+      : /^pilot_/.test(s) ? stTag(o) : subOf(o) ? tag(subOf(o), '') : '';   // rc188: התווית הקטנה בתוך המצב (ממתין לסיור / אפיון ✓ / מו"מ / בתפעול) מהמסד
     return `<div class="sx sx-card sx-v2">${embedded ? `<div class="sx-ph">${pill}<span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${pill}</header>`}
       ${head1}${hero}${tools}<div id="otrial"></div>${z4}${tl}${z5}${z6}</div>`;
   };
@@ -2143,7 +2164,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${(o.docs_missing || []).length ? `<div class="sx-blk"><h5>מסמכים חסרים</h5>${o.docs_missing.map(d => `<div class="sx-ln"><span class="grow">${esc(d)}</span>${tag('חסר', 'warn')}</div>`).join('')}</div>` : ''}
       ${dates.length ? `<div class="sx-blk"><h5>מועדים</h5>${dates.map(([l, v]) => `<div class="sx-ln"><span class="grow">${l}</span><span class="sx-dv">${v}</span></div>`).join('')}</div>` : ''}
       ${lead ? `<div class="sx-blk" id="oquotes"><h5 class="sx-h5r"><span class="grow">הצעות מחיר</span>${ro ? '' : isRep() ? '<button class="chip sm" id="oest">פוטנציאל</button>' : '<button class="chip sm" id="oest">פוטנציאל</button><button class="chip sm" id="oq">+ הצעה</button>'}</h5>
-        ${(qs || []).length ? qs.map(x => `<${isRep() ? 'div class="sx-ln"' : `button class="sx-ln sx-lnb" data-q="${x.id}"`}><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span><span class="pill ${x.status === 'approved' ? 'ok' : x.status === 'rejected' ? 'bad' : ''}">${QST[x.status] || esc(x.status)}</span></${isRep() ? 'div' : 'button'}>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>` : ''}
+        ${(qs || []).length ? qs.map(x => `<${isRep() ? 'div class="sx-ln"' : `button class="sx-ln sx-lnb" data-q="${x.id}"`}><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span>${qPill(x)}</${isRep() ? 'div' : 'button'}>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>` : ''}
     </div>
     ${o.url || o.evidence || o.deadline_text || o.why_us || o.disqualifiers || srcRows.length ? `<details class="fold sx-src2"${o.source === 'scan' || !lead ? ' open' : ''}><summary><span class="sh">מקור וראיה</span>${o.verified_at ? `<small class="muted">אומת ${dm(day10(o.verified_at))}</small>` : ''}</summary><div class="card stack tight">
       ${o.url ? `<a class="small" href="${safeHref(o.url)}" target="_blank" rel="noopener" dir="ltr">${esc(o.url.replace(/^https?:\/\//, '').slice(0, 60))}</a>` : ''}
@@ -2335,7 +2356,7 @@ function quoteSheet(o, x, re) {
     <label class="field">סכום לפני מע״מ<input id="qa" inputmode="decimal" dir="ltr" value="${x.amount_net ?? ''}"></label>
     ${x.id ? '' : `<label class="field">מספר ההצעה במורנינג<input id="qn" inputmode="numeric" value="" dir="ltr" autocomplete="off"></label>`}
     <label class="field">נשלחה<input type="date" id="qs" value="${day10(x.sent_at)}"></label>
-    ${x.id ? `<div class="chips" id="qst">${Object.entries(QST).filter(([k]) => k !== 'approved' || lead || x.status === 'approved').map(([k, l]) => `<button type="button" class="chip" data-s="${k}" aria-pressed="${x.status === k}">${l}</button>`).join('')}</div>` : ''}
+    ${x.id && !lead ? `<div class="chips" id="qst">${Object.entries(QST).filter(([k]) => k !== 'approved' || lead || x.status === 'approved').map(([k, l]) => `<button type="button" class="chip" data-s="${k}" aria-pressed="${x.status === k}">${l}</button>`).join('')}</div>` : ''}
     <details class="fold" id="qmore"${x.valid_until || x.url || (x.id && x.doc_no) || x.note ? ' open' : ''}><summary><span class="small muted">עוד פרטים</span></summary><div class="stack">
       ${x.id ? `<label class="field">מס׳ מסמך<input id="qn" value="${esc(x.doc_no || '')}" dir="ltr"></label>` : ''}
       <label class="field">בתוקף עד<input type="date" id="qv" value="${x.valid_until || ''}"></label>

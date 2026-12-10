@@ -50,14 +50,16 @@ export async function renderDispatch(el, start, o = {}) {
   bindRange(el, 'w', anchor);
   $('#wp').onclick = () => replaceHash('#/dispatch/' + addDays(start, -7));
   $('#wn').onclick = () => replaceHash('#/dispatch/' + addDays(start, 7));
-  const [{ data: people }, { data: wds }, { data: abs }, { data: projects }, { data: drones }, SV] = await Promise.all([
+  const [{ data: people }, { data: wds }, { data: abs }, { data: projects }, { data: drones }, SV, { data: gates }] = await Promise.all([
     sb.from('profiles').select('id,full_name,role,is_pilot').eq('is_active', true).order('full_name'),
     sb.from('work_days').select('id,day,status,night,day_type,site_arrival,site_end,project_id,crew_lead_id,drone_id,report_time,gust_max,weather_alerted,projects(name,site_id),work_day_crew(user_id,confirmed_at,cant_come_at,cant_come_reason)').gte('day', start).lte('day', end).neq('status', 'cancelled'),
     sb.from('absences').select('user_id,kind,date_from,date_to,status').neq('status', 'rejected').lte('date_from', end).gte('date_to', start),
     sb.from('projects').select('id,name,status_label,monday_group,closed_summary,planned_from,planned_to,pulses,site_id').or('monday_group.is.null,monday_group.neq.group_mm5052gw').order('name').then(r => ({ ...r, data: (r.data || []).filter(isOpenProject) })),
     sb.from('equipment').select('id,name,health').eq('kind', 'drone'),
     specVisits(start, end),
+    sb.rpc('day_gates', { p_from: start, p_to: end }).then(r => r, () => ({ data: [] })),   // שער הכשירות האחד (db/340): חסום ולמה, לכל יום עם רחפן
   ]);
+  const GT = new Map((gates || []).map(g => [g.work_day_id, g]));
   const svOn = d => SV.filter(v => v.visit_date === d).sort((a, b) => (a.visit_time || '99') < (b.visit_time || '99') ? -1 : 1);
   // כל המאפיינים (db/165), בשם פרטי: "טל ואוריאל"
   const svWho = v => heAnd((v.visit_with?.length ? v.visit_with : v.visit_by ? [v.visit_by] : []).map(u => ((people || []).find(p => p.id === u)?.full_name || '').split(' ')[0]).filter(Boolean));
@@ -157,7 +159,7 @@ export async function renderDispatch(el, start, o = {}) {
         return `<button type="button" class="dpday ${w.status === 'done' ? 'done' : w.status !== 'planned' ? 'live' : ''} ${nc.length ? 'no' : ''}" data-pw="${w.id}" data-st="${w.status}" ${w.status === 'planned' ? `draggable="true" data-drag="${w.id}|${r.pid}|${d}"` : ''}>
           <span class="row tight"><b class="grow">${w.report_time ? w.report_time.slice(0, 5) : w.status === 'done' ? 'בוצע' : '—'}${dtTag(w)}${nightTag(w)}</b>${r.site && w.status === 'planned' ? `<span data-wx="${r.site}|${wxKey(w)}"></span>` : ''}</span>
           <small>${crew.map(u => (noCome(w, u) ? `<s>${esc(NM.get(u) || '')}</s>` : esc(NM.get(u) || '')) + (u === w.crew_lead_id ? leadMark() : '')).join(' · ') || 'בלי צוות'}</small>
-          ${dr ? `<small class="${dr.health === 'grounded' ? 'bad' : ''}">${esc(dr.name)}${dr.health === 'grounded' ? ' · מקורקע' : ''}</small>` : w.status === 'planned' ? '<small class="bad">בלי רחפן</small>' : ''}
+          ${dr ? `<small class="${GT.get(w.id)?.blocked ? 'bad' : ''}">${esc(dr.name)}${GT.get(w.id)?.blocked ? ' · ' + esc(GT.get(w.id).why || 'לא כשיר') : ''}</small>` : w.status === 'planned' ? '<small class="bad">בלי רחפן</small>' : ''}
           ${nc.length ? `<span class="pill bad">${nc.length > 1 ? nc.length + ' לא יגיעו' : 'לא יגיע'}</span>` : un ? `<span class="pill warn">${un} לא אישרו</span>` : ''}</button>`; }).join('')}</td>`;
     };
     const svCellP = d => `<td class="${d === isoDay() ? 'today' : ''}">${svOn(d).map(v => `<a class="dpday spec ${svDone(v) ? 'done' : ''}" href="#/site/${esc(v.slug)}"><b>${icon('clipboard', 13)}${esc(v.visit_time ? String(v.visit_time).slice(0, 5) : 'אפיון')}</b><small>${esc(svShort(v))}</small>${svWho(v) ? `<small>${esc(svWho(v))}</small>` : ''}</a>`).join('')}</td>`;

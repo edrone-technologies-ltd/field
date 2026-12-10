@@ -147,7 +147,7 @@ async function pushRows() {
 
 // כל מה שמחכה למשתמש עצמו (הודעות, הדרכות, קליטה, התראות, שיבוץ שחסר)
 export async function attentionItems() {
-  const parts = await Promise.all([noPushRows(), tourRows(), unclosedRows(), schedRows(), weeklyRows(), certRows(), equipRows(), import('./repairs.js').then(m => m.repairRows()), newsRows(), onbRows(), kbRows(), pushRows(), chatRows()].map(p => p.catch(() => [])));   // תיקונים: ממתינים לאישור / הוחזרו (db/112)
+  const parts = await Promise.all([noPushRows(), tourRows(), unclosedRows(), schedRows(), weeklyRows(), certRows(), equipRows(), import('./repairs.js').then(m => m.repairRows()), import('./defects.js').then(m => m.attnRows()), import('./clientreport.js').then(m => m.dueRows()), newsRows(), onbRows(), kbRows(), pushRows(), chatRows()].map(p => p.catch(() => [])));   // תיקונים: ממתינים לאישור / הוחזרו (db/112) · ליקויים ודוחות ללקוח לשליחה (rc189)
   let items = parts.flat();
   if (items.some(x => x.k === 'onb')) items = items.filter(x => x.k !== 'kb');   // הקליטה כבר מפנה להדרכות החובה
   return items;

@@ -1,6 +1,8 @@
 // דוח ללקוח — נבנה לבד מהחתימה האחרונה; "מה נכנס" (פאנל) בוחר מכל מקורות הפרויקט ועורכים בתוך הדוח — נשמר לפרויקט (db/144) (מה שהחותם בחר: ימים, זוגות לפני/אחרי מאותו יום, משימות, כמויות, תקלות שטופלו, דירוג, חתימה). לא נשלח במייל — PDF/קישור/קולאז׳ מהמנהל.
 // כללים: אחריות על משימות = "E-Drone" (לא שמות עובדים); איש קשר בפוטר = החברה; לפני/אחרי = רק זוגות שהמנהל בחר בעריכה (DR.ba, מזהי photos) — אין זיווג אוטומטי (טל, v150).
 import { sb, state, isManager, signedUrls, icon, backBtn, $, $$, esc, toast, dm, coverArt, cache, isoDay, replaceHash, confirmBox, sheet, notLoadPh } from '../lib/core.js';
+import { errText } from '../lib/audit.js';
+import { draftSend } from '../lib/clientmsg.js';
 import { shareIcon, shareFile, sharePrint, pdfFrom } from '../lib/share.js';
 import { terms, serviceOf, siteCtx, fixWorks, cleanPlace, isPilot } from '../lib/service.js';
 import { visitDefault, visitPhotos } from './visits.js';
@@ -223,7 +225,7 @@ export async function renderClientReport(el, pid) {
   if (!M) { const lead = state.profile?.role === 'crew_lead' || (await sb.from('work_days').select('id').eq('project_id', pid).eq('crew_lead_id', state.user.id).limit(1).then(r => r.data?.length, () => 0));
     if (!lead) { el.innerHTML = `<header class="phead"><a class="back" href="#/p/${pid}" aria-label="חזרה">${icon('back', 20)}</a></header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>הדוח ללקוח — לראש הצוות ולמנהלים</b></span></div>`; return; } }
   const q = x => x.then(r => r.data || []).catch(() => []);
-  const [{ data: p }, days, tasks, reps0, ph, sos, { data: me }, local, iss, DR] = await Promise.all([
+  const [{ data: p }, days, tasks, reps0, ph, sos, { data: me }, local, iss, DR, ST, SC0, DF0] = await Promise.all([
     sb.from('projects').select(`*, sites(${SITE_SEL})`).eq('id', pid).single(),
     q(sb.from('work_days').select('id,day,status,work_types,signoff,gallons,material,weather_stop,report_text').eq('project_id', pid).eq('status', 'done').order('day')),
     q(sb.from('tasks').select('id,title,status,phase,visit_id,buildings(name)').eq('project_id', pid).neq('status', 'dropped').order('day_no').order('seq')),
@@ -234,6 +236,10 @@ export async function renderClientReport(el, pid) {
     cache.get('signoff-last:' + pid).catch(() => null),
     q(sb.from('issues').select('id,kind,body,resolution,closed_at').eq('project_id', pid).eq('status', 'closed').in('kind', ['site', 'other']).order('closed_at')),
     loadDraft(pid, 'final'),
+    // rc189: מצב הדוח (טיוטה / אושר / נשלח), שינויי היקף שאושרו (בלי סכום), ליקויים שאומתו
+    sb.rpc('client_report_state', { p: pid }).then(r => r.data || null, () => null),
+    sb.rpc('scope_list', { p: pid }).then(r => (r.data?.items || []).filter(x => x.status === 'approved'), () => []),
+    q(sb.from('defects').select('id,title,facade,fix_note,buildings(name)').eq('project_id', pid).eq('status', 'verified').order('verified_at')),
   ]);
   if (!p) { el.innerHTML = `<header class="phead">${backBtn('#/')}<h1>דוח ללקוח</h1></header><div class="empty-line">הפרויקט לא נמצא</div>`; return; }
   // דוחות ביקור (מנהלים — RLS) → "סיכום הפיילוט" / "ממצאי ביקור"; השירות קובע את השפה של כל הדוח
@@ -280,6 +286,11 @@ export async function renderClientReport(el, pid) {
   const ISI = iss.length ? iss.map(x => ({ k: 'is:' + x.id, l: x.body || '', r: x.resolution || '', on: sec.issues && (!snapIss.length || snapIss.some(y => y.b === x.body)) }))
     : snapIss.map((x, i) => ({ k: 'iss:' + i, l: x.b || '', r: x.r || '', on: sec.issues }));
   const hasSo = !!(so || legacy);
+  // rc189: שינויי היקף שאושרו + ליקויים שאומתו — כל פעולה בשטח מופיעה בדוח (שרשרת). בלי סכומים
+  const SCI = SC0.map(x => ({ k: 'sc:' + x.id, l: `${x.kind === 'remove' ? 'הורדה' : 'תוספת'}: ${x.title}${x.building ? ' · ' + x.building : ''}${x.days ? ` · ${x.days} ${Number(x.days) === 1 ? 'יום' : 'ימי'} עבודה` : ''}`, on: true }));
+  // it-security: הערת התיקון של הצוות כבויה כברירת מחדל (טקסט פנימי). המנהל מדליק ב"מה נכנס" אם מתאים ללקוח
+  const DFI = DF0.flatMap(x => [{ k: 'df:' + x.id, l: [x.title, x.buildings?.name, x.facade].filter(Boolean).join(' · '), on: true },
+    ...(x.fix_note ? [{ k: 'dfn:' + x.id, l: 'מה תוקן: ' + x.fix_note, on: false }] : [])]);
   const on = (k, d) => DR.sel[k] ?? d, tx = (k, d) => DR.txt[k] ?? d;
   const rating = so?.rating || null, ok = so ? so.full_ok !== false : legacy ? legacy.satisfied !== false : null;
   const signer = so?.signer_name || legacy?.name || '', role = so?.signer_role || legacy?.role || '', signedAt = (so?.created_at || legacy?.at) ? isoDay(new Date(so?.created_at || legacy?.at)) : '';   // תאריך ישראל, לא UTC
@@ -321,6 +332,7 @@ export async function renderClientReport(el, pid) {
     const T = TI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, x.l), b: x.b }));
     const RP = RPI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, [x.l, x.b].filter(Boolean).join(' · ')) }));
     const IS = ISI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, [x.l, x.r].filter(Boolean).join(' — ')) }));
+    const SC = SCI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, x.l) })), DF = DFI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, x.l) }));
     const RTs = allDates.filter(d => RT.has(d) && on('r:' + d, false)).map(d => ({ d, k: 'r:' + d, t: tx('r:' + d, RT.get(d)) })).filter(x => x.t.trim());
     const qty = sec.qty ? (snap?.qty || { gallons: L.reduce((s, x) => s + (x.gal || 0), 0), material: [...new Set(L.map(x => x.mat).filter(Boolean))] }) : null;
     const showSo = signer && on('so', hasSo);
@@ -350,6 +362,8 @@ export async function renderClientReport(el, pid) {
           ${qty && (qty.gallons || qty.material?.length) ? `<div class="cr-qty">${qty.gallons ? `<span><b><bdi dir="ltr">${qty.gallons}</bdi></b> גלונים בסה״כ</span>` : ''}${qty.material?.length ? `<span>${esc(qty.material.join(' · '))}</span>` : ''}</div>` : ''}` : ''}
         ${listSec('REPAIRS', 'נקודות שתוקנו', RP)}
         ${listSec('RESOLVED', 'נקודות שטופלו', IS)}
+        ${listSec('CHANGES', 'שינויים בהיקף העבודה', SC)}
+        ${listSec('CLIENT NOTES', 'הערות שטופלו', DF)}
       </div>${foot(++pn)}</div>
       <div class="pg"><div class="pad">
         ${showSo ? `<div class="rsec">CLIENT APPROVAL</div><h2>אישור הלקוח</h2><div class="rule"></div><div class="cr-sign"><div class="cr-sv"><div class="k">החותם</div><div class="v">${bdi(signer)}${role ? ` · ${esc(role)}` : ''}</div>
@@ -375,6 +389,8 @@ export async function renderClientReport(el, pid) {
     { t: 'משימות שבוצעו', items: TI.map(x => ({ k: x.k, l: x.l, s: x.b || '', on: x.on })) },
     { t: 'פרוטוקול תיקונים', items: RPI.map(x => ({ k: x.k, l: x.l, s: x.b || '', on: x.on })) },
     { t: 'תקלות שטופלו', items: ISI.map(x => ({ k: x.k, l: x.l, s: x.r, on: x.on })) },
+    { t: 'שינויי היקף שאושרו', items: SCI.map(x => ({ k: x.k, l: x.l, on: x.on })) },
+    { t: 'הערות שטופלו', items: DFI.map(x => ({ k: x.k, l: x.l, on: x.on })) },
     { t: 'חתימת הלקוח', items: signer ? [{ k: 'so', l: signer + (role ? ' · ' + role : ''), s: signedAt ? fmt(signedAt) : '', on: hasSo }] : [] },
   ];
   const save = draftSaver(pid, 'final', DR), ref = {};
@@ -383,10 +399,16 @@ export async function renderClientReport(el, pid) {
     $$('[data-baadd]', cr).forEach(b => b.onclick = () => pickPair([...byId.values()].filter(url), url, DR.ba, pr => { DR.ba.push(pr); save.soon(); draw(); }));
     $$('[data-bax]', cr).forEach(b => b.onclick = () => { const pr = cur.BA[+b.dataset.bax]; if (!pr) return; DR.ba = DR.ba.filter(x => !(x.b === pr[0].id && x.a === pr[1].id)); save.soon(); draw(); });
     if (y != null) cr.closest('.app').scrollTop = y; };
-  el.innerHTML = `<div class="rep-toolbar"><a class="back" href="#/p/${pid}/s" aria-label="חזרה">${icon('back', 20)}</a><b class="grow">דוח ללקוח${hasSo ? '' : ' <span class="pill warn">לפני חתימה</span>'}</b>
+  // rc189: טיוטה ← אושר ← נשלח. ליים אחד: אישור (טיוטה) / שליחה ללקוח (אושר) / PDF (נשלח, או למי שלא מאשר)
+  const CAN = !!ST?.can_approve, stv = ST?.status || 'draft';
+  const stPill = !ST ? '' : stv === 'sent' ? `<span class="pill ok">נשלח <bdi dir="ltr">${dm(isoDay(new Date(ST.sent_at)))}</bdi></span>` : stv === 'approved' ? '<span class="pill">אושר</span>'
+    : `<span class="pill">${ST.changed ? 'נערך אחרי האישור' : 'טיוטה'}</span>`;
+  const mainBtn = !CAN ? '' : stv === 'draft' ? `<button class="btn primary sm" id="crok">${icon('check', 16)} אישור</button>`
+    : stv === 'approved' ? `<button class="btn primary sm" id="crsend">${icon('send', 16)} שליחה ללקוח</button>` : `<button class="btn ghost sm" id="crsend">${icon('send', 16)}<span class="rt-l"> שליחה שוב</span></button>`;
+  el.innerHTML = `<div class="rep-toolbar"><a class="back" href="#/p/${pid}/s" aria-label="חזרה">${icon('back', 20)}</a><div class="grow rt-t"><b>דוח ללקוח</b>${!hasSo || stPill ? `<span class="rt-st">${hasSo ? '' : '<span class="pill warn">לפני חתימה</span>'}${stPill}</span>` : ''}</div>
       <button class="btn ghost sm" id="rpkb">${icon('check', 16)}<span class="rt-l"> מה נכנס</span></button>
-      ${M ? `<button class="btn ghost sm" id="shr">${icon('send', 16)}<span class="rt-l"> קישור</span></button>` : ''}<button class="btn ghost sm" id="collage">קולאז׳</button><button class="btn ghost sm" id="print">הדפסה</button>
-      ${M ? `<button class="btn ghost sm" id="crsave" aria-label="שמירה לתיק הפרויקט">${icon('folder', 16)}<span class="rt-l"> לתיק</span></button>` : ''}<button class="btn primary sm" id="crsh" aria-label="שיתוף PDF">${shareIcon(16)} PDF</button></div>
+      <button class="btn ghost sm" id="collage">קולאז׳</button><button class="btn ghost sm" id="print">הדפסה</button>
+      ${M ? `<button class="btn ghost sm" id="crsave" aria-label="שמירה לתיק הפרויקט">${icon('folder', 16)}<span class="rt-l"> לתיק</span></button>` : ''}<button class="btn ${mainBtn && stv !== 'sent' ? 'ghost' : 'primary'} sm" id="crsh" aria-label="שיתוף PDF">${shareIcon(16)} PDF</button>${mainBtn}</div>
     <div class="creport" id="cr"></div>`;
   draw();
   document.body.classList.add('printing-report');
@@ -397,9 +419,22 @@ export async function renderClientReport(el, pid) {
     if (!baOn) return toast('סעיף התמונות כבוי בהחתמה');
     if (pr) return collage([url(pr[0])], [url(pr[1])], place, btn);
     pickPair([...byId.values()].filter(url), url, DR.ba, x => { DR.ba.push(x); save.soon(); draw(); collage([url(byId.get(x.b))], [url(byId.get(x.a))], place, btn); }); };
-  $('#crsh').onclick = e => sharePrint(e.currentTarget, $('#cr'), `דוח E-Drone - ${place}`, `דוח סיכום · ${place}`);
+  // PDF: אחרי השיתוף, ואם הדוח מאושר — שואלים אם נשלח ללקוח (רק לחיצה מפורשת רושמת)
+  $('#crsh').onclick = async e => { await sharePrint(e.currentTarget, $('#cr'), `דוח E-Drone - ${place}`, `דוח סיכום · ${place}`);
+    if (!CAN || stv === 'draft') return;
+    if (!(await confirmBox('הדוח נשלח ללקוח?', { ok: 'נשלח' }))) return;
+    const { error } = await sb.rpc('client_report_sent', { p: pid, p_via: 'pdf' }); if (error) return toast(errText(error, 'לא נשמר — נסו שוב'));
+    toast('נרשם: הדוח נשלח'); renderClientReport(el, pid); };
+  const okb = $('#crok'); if (okb) okb.onclick = async () => {
+    if (okb.disabled) return; okb.disabled = true;
+    try {
+      await save.now();
+      if (ST?.open_defects && !(await confirmBox(ST.open_defects > 1 ? `${ST.open_defects} ליקויים עוד פתוחים` : 'ליקוי אחד עוד פתוח', { ok: 'אישור הדוח' }))) return;
+      const { error } = await sb.rpc('client_report_approve', { p: pid }); if (error) return toast(errText(error, 'לא אושר — נסו שוב'));
+      toast('הדוח אושר'); renderClientReport(el, pid);
+    } finally { okb.disabled = false; } };
+  const sdb = $('#crsend'); if (sdb) sdb.onclick = async () => { await save.now(); sendReport(p, () => renderClientReport(el, pid)); };
   const sv = $('#crsave'); if (sv) sv.onclick = e => saveReport(e.currentTarget, pid, `דוח E-Drone - ${place}`, `${pilot ? 'דוח סיכום פיילוט' : 'דוח סיכום'} · ${dm(isoDay())}`);
-  const sh = $('#shr'); if (sh) sh.onclick = () => shareLink(p, pid);
   bindPicker($('#rpkb'), groups, DR, save, draw, ref);
 }
 
@@ -417,14 +452,24 @@ function pickPair(P, url, used, done) {
   step1();
 }
 
-// קישור ללקוח (share.html): מתקדם לבד מ"התקדמות" ל"דוח סיום" ברגע שנחתם. משתמשים בקישור הפעיל אם יש
-async function shareLink(p, pid) {
-  if (!isManager()) return;
+// קישור ללקוח (share.html): התקדמות בזמן העבודה, ו"דוח סיום" רק אחרי שהדוח אושר (rc189, functions/share). הקישור הפעיל אם יש
+async function linkUrl(pid) {
   let { data: s } = await sb.from('project_shares').select('token,expires_at').eq('project_id', pid).eq('revoked', false).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (!s) ({ data: s } = await sb.from('project_shares').insert({ project_id: pid, created_by: state.user.id }).select('token').single());
-  if (!s) return toast('הקישור לא נוצר — נסו שוב');
-  const u = location.origin + location.pathname.replace(/[^/]*$/, '') + 'share.html?t=' + s.token;
-  try { if (navigator.share) await navigator.share({ title: `E-Drone · ${p.sites?.name || p.name}`, url: u }); else { await navigator.clipboard.writeText(u); toast('הקישור הועתק'); } } catch { }
+  return s?.token ? location.origin + location.pathname.replace(/[^/]*$/, '') + 'share.html?t=' + s.token : null;
+}
+// שליחה ללקוח (rc189): רק דוח מאושר. טיוטת הודעה + קישור, האדם שולח בעצמו, ו"נשלח" נרשם רק בלחיצה. שום דבר לא יוצא לבד
+export async function sendReport(p, after) {
+  const { data: st, error } = await sb.rpc('client_report_state', { p: p.id });
+  if (error) return toast(errText(error, 'לא נטען — נסו שוב'));
+  if (!st?.can_approve) return toast('שליחה ללקוח: טל או מנהל התפעול');
+  if (st.status === 'draft') { toast(st.changed ? 'הדוח נערך אחרי האישור — לאשר שוב' : 'קודם לאשר את הדוח'); if (!location.hash.startsWith('#/client-report/')) location.hash = `#/client-report/${p.id}`; else after?.(); return; }
+  const u = await linkUrl(p.id); if (!u) return toast('הקישור לא נוצר — נסו שוב');
+  const who = String(p.sites?.contact_name || '').trim().split(/\s+/)[0], place = cleanPlace(p.sites?.name || String(p.name || '').replace(/^[^—]*—\s*/, ''));
+  const text = `שלום${who ? ' ' + who : ''},\nמצורף דוח הסיכום של העבודה ב${place}.\nתודה על שיתוף הפעולה,\n${state.profile?.full_name || ''} · E-Drone`;
+  await draftSend({ title: 'הודעה ללקוח · דוח סיכום', text, url: u, onSent: async via => {
+    const { error: e2 } = await sb.rpc('client_report_sent', { p: p.id, p_via: via, p_to: who || null }); if (e2) throw new Error(errText(e2, 'לא נשמר — נסו שוב'));
+    toast('נרשם: הדוח נשלח'); after?.(); } });
 }
 
 // קולאז׳ לפני/אחרי לשיווק (1080×1080) — עם לוגו, בלי שם לקוח בתמונה
@@ -598,3 +643,15 @@ export async function renderWeeklyUpdate(el, pid, ws0, autoShare = false) {
 }
 // לדוח הראשי (master.js): אותו מנוע — טיוטות, עריכה במקום, שמירה לתיק, ניסוח
 export { loadDraft, draftSaver, bindEdits, saveReport, bdi, pp, fmt };
+
+// "מחכה לך" (rc189): דוחות ללקוח שהשטח שלהם הסתיים ועוד לא נשלחו. רק למי שמאשר (טל / מנהל התפעול). צהוב אחרי 3 ימים
+export async function dueRows() {
+  if (!isManager() && state.salesAccess !== 'partner') return [];
+  const { data, error } = await sb.rpc('client_reports_due');
+  if (error || !data?.length) return [];
+  const late = data.filter(x => x.days > 3), tone = late.length ? 'warn' : '';
+  const sub = x => x.status === 'approved' ? 'אושר · לשליחה' : x.days > 0 ? `השטח הסתיים לפני ${x.days} ${x.days === 1 ? 'יום' : 'ימים'}` : 'השטח הסתיים היום';
+  if (data.length === 1) return [{ k: 'crep', tone, ic: icon('send', 18), title: `דוח ללקוח · ${data[0].name}`, sub: sub(data[0]), href: `#/client-report/${data[0].id}` }];
+  return [{ k: 'crep', tone, ic: icon('send', 18), title: `${data.length} דוחות ללקוח לשליחה`, sub: late.length ? `${late.length} מעל 3 ימים` : '',
+    list: data.map(x => ({ href: `#/client-report/${x.id}`, t: x.name, s: sub(x) })) }];
+}

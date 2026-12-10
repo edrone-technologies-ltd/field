@@ -2484,7 +2484,7 @@ body:has(.viewer) #sheet,body:has(.annot) #sheet{z-index:70}
 .tspl{max-height:38vh;overflow:auto}
 .tsp{cursor:pointer;padding-block:8px}
 .tsp input{width:22px;height:22px;accent-color:var(--lime);flex:none}
-@media screen and (max-width:420px){.rep-toolbar{gap:6px}.rep-toolbar .btn.sm{padding-inline:10px}.rep-toolbar b.grow{font-size:.95rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media screen and (max-width:420px){.rep-toolbar{gap:6px}.rep-toolbar .btn.sm{padding-inline:10px}}
 /* צילום ל-PDF (html2canvas בעותק נסתר): A4 מדויק, בלי צל */
 .pdf-render .creport{margin:0!important}
 .pdf-render .creport .pg{width:210mm!important;box-shadow:none!important;margin:0!important;zoom:1!important;transform:none!important}
@@ -3705,3 +3705,27 @@ body.ws-mini .sd-subs{display:none}
 .bline small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .bline small .bad{color:var(--bad)} .bline small .warn{color:var(--warn)}
 .bchip:has(.bdot.warn),.bchip:has(.bdot.bad){padding-inline-end:15px}
 .blist{grid-template-columns:minmax(0,1fr)} .bday{min-inline-size:0} .bline{min-inline-size:0} .bl-main{display:block;overflow:hidden;flex:1}
+/* rc189: טיוטת הודעה ללקוח · ליקויים ושינויי היקף בתיק הפרויקט */
+.cm-url{word-break:break-all;margin:-4px 0 8px}
+#pjsc:empty,#pjdf:empty{display:none}
+
+/* rc190 צי וציוד: מצב מהשער, כרטיס QR, מדבקות */
+.eqst small{white-space:normal}
+.arow.ok .aic{background:var(--okbg);color:var(--ok)}
+.chip.eqno[aria-pressed="true"]{background:var(--badbg);color:var(--bad);border-color:var(--bad)}
+.eqhero{display:flex;align-items:center;gap:12px}
+.eqhero b{font-size:1.15rem;display:block}.eqhero small{display:block}
+.qrgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.qrlab{border:1px dashed var(--line);border-radius:12px;padding:10px;text-align:center;break-inside:avoid;background:#fff;color:#000}
+.qrlab svg{width:100%;height:auto;display:block}
+.qrlab b{display:block;font-size:.95rem;margin-top:4px}
+.qrlab small{display:block;font-size:.72rem;color:#333}
+@media print{body *{visibility:hidden}.qrprint,.qrprint *{visibility:visible}.qrprint{position:absolute;inset:0}.qrgrid{grid-template-columns:repeat(4,1fr);gap:4mm}.qrlab{border:.3mm dashed #999}.noprint{display:none!important}}
+/* v182: כותרת הדוח + תג מצב. במחשב בשורה אחת; בטלפון הכותרת והתג מעל הכפתורים, התג בשורה משלו ובטקסט מלא */
+.rep-toolbar{flex-wrap:wrap}.rep-toolbar .btn.sm{flex:none;white-space:nowrap}
+.rep-toolbar .rt-t{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;flex:1 0 auto;max-width:calc(100% - 56px)}
+.rep-toolbar .rt-st{display:flex;flex-wrap:wrap;gap:6px}
+@media screen and (max-width:420px){
+  .rep-toolbar .rt-t{flex:1 0 calc(100% - 56px);flex-direction:column;align-items:flex-start;gap:4px}
+  .rep-toolbar .rt-t b{white-space:normal;font-size:1rem;line-height:1.25}
+}

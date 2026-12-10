@@ -157,7 +157,8 @@ export async function renderMaintCard(el, r, ctx = {}) {
   const go = $('#mgo'); if (go) go.onclick = () => { location.hash = `#/equipment/${r.id}/service`; };
   $$('[data-sv]', el).forEach(b => b.onclick = () => openService(H.find(x => x.id === b.dataset.sv), r, { after: again }));
   $$('[data-iss]', el).forEach(b => b.onclick = () => { const i = iss.find(x => x.id === b.dataset.iss); import('../lib/issue.js').then(m => m.openIssue(i, { here: 'eq:' + r.id, after: again })); });
-  $$('[data-h]', el).forEach(b => b.onclick = async () => { r.health = b.dataset.h; await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: r.health, health_date: today } }); toast(`${r.name}: ${HEALTH[r.health][0]}`); renderMaintCard(el, r, ctx); });
+  // מקורקע חוזר לשירות רק בשחרור בשם (rc190, db/340)
+  $$('[data-h]', el).forEach(b => b.onclick = async () => { if (r.health === 'grounded' && b.dataset.h !== 'grounded') return import('../lib/fleet.js').then(m => m.releaseSheet(r, () => location.reload())); r.health = b.dataset.h; await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: r.health, health_date: today } }); toast(`${r.name}: ${HEALTH[r.health][0]}`); renderMaintCard(el, r, ctx); });
   const es = $('#esv'); if (es) es.onclick = async () => { if (es.disabled) return; es.disabled = true;
     const patch = { license_until: $('#eli').value || null, insurance_until: $('#ein').value || null }; Object.assign(r, patch);
     await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch }); toast('נשמר'); renderMaintCard(el, r, ctx); };

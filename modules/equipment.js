@@ -1,6 +1,7 @@
 // ציוד: מצב הצי והציוד, היסטוריית תקלות, ודיווח תקלה בציוד. מצב הרחפנים מגיע מלוח בריאות הצי במאנדי.
 import { sb, state, isManager, cache, enqueue, flush, sheet, uid, $, $$, esc, toast, dm, isoDay, icon, backBtn, replaceHash, signedUrls, zoom, confirmBox } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
+import { assetGate, assetGates, gateHtml, releaseSheet } from '../lib/fleet.js';
 import { isGround, maintSmall, loadPending, pendingSection, openService, renderMaintCard, renderMaintService } from './maint.js';
 
 const KIND = { drone: 'רחפנים', battery: 'סוללות', vehicle: 'רכבים', trailer: 'נגררים', pump: 'משאבות', tank: 'מיכלי מים', generator: 'גנרטורים', filter: 'מערכות סינון', heater: 'דודי חימום', other: 'אחר' };
@@ -8,6 +9,7 @@ const KIND1 = { drone: 'רחפן', battery: 'סוללה', vehicle: 'רכב', tra
 const HEALTH = { ok: ['תקין', 'ok'], warning: ['במעקב', 'warn'], grounded: ['מקורקע', 'bad'], maintenance: ['בטיפול', 'warn'] };
 const SVC = { ok: ['טיפול תקין', 'ok'], due: ['טיפול מתקרב', 'warn'], overdue: ['נדרש טיפול', 'bad'], unknown: ['לא נרשם טיפול', ''] };
 const RANK = { grounded: 0, maintenance: 1, warning: 2, ok: 3 };
+const ISS = { open: ['פתוחה', 'warn'], deferred: ['עם מגבלה', 'warn'], fixed: ['טופלה · ממתינה למדווח', 'ok'], closed: ['נסגרה', 'ok'] };
 const daysTo = d => d ? Math.round((new Date(d + 'T12:00') - new Date(isoDay() + 'T12:00')) / 864e5) : null;
 const ago = d => { const n = -daysTo(d); return n <= 0 ? 'היום' : n === 1 ? 'אתמול' : n < 30 ? `לפני ${n} ימים` : n < 60 ? 'לפני חודש' : `לפני ${Math.round(n / 30)} חודשים`; };
 // תוקף (ביטוח / רישוי / טסט): פג או בעוד פחות מ-30 יום = סימון
@@ -17,17 +19,21 @@ const issueTxt = (r, i) => String(i.body || '').replace(r.name + ': ', '');
 
 export async function renderEquipment(el) {
   el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">ציוד</h1>${isManager() ? `<a class="hbtn" href="#/compliance" aria-label="תוקף ותעודות">${icon('shield', 20)}</a><button class="hbtn" id="add" aria-label="פריט ציוד">${icon('plus', 20)}</button>` : ''}</header><div id="el" class="stack lg"><div class="skel"></div></div>`;
-  let rows, iss, days;
+  let rows, iss, days, G = null;
   const pendP = loadPending();   // במקביל: טיפולים שמחכים לאישור מנהל (ריק למי שאינו מנהל)
   try {
     const since = isoDay(new Date(Date.now() - 120 * 864e5));
-    const [{ data, error }, { data: i }, { data: w }] = await Promise.all([
+    const [{ data, error }, { data: i }, { data: w }, g] = await Promise.all([
       sb.from('equipment').select('*').order('kind').order('name'),
-      sb.from('issues').select('id,equipment_id,body,status,created_at,severity,kind,project_id,work_day_id,opened_by,resolution,decision,prestart').not('equipment_id', 'is', null).order('created_at', { ascending: false }).limit(100),
+      sb.from('issues').select('id,equipment_id,body,status,created_at,severity,kind,project_id,work_day_id,opened_by,resolution,decision,prestart,grounds,limit_text').not('equipment_id', 'is', null).order('created_at', { ascending: false }).limit(100),
       sb.from('work_days').select('id,day,drone_id,vehicle_id,projects(name)').gte('day', since).or('drone_id.not.is.null,vehicle_id.not.is.null').order('day').limit(500),
+      assetGates().catch(() => null),   // שער הכשירות האחד (db/340): מצב כל כלי להיום
     ]);
-    if (error) throw error; rows = data || []; iss = i || []; days = w || []; await cache.set('equipment', { rows, iss, days });
-  } catch { ({ rows = [], iss = [], days = [] } = (await cache.get('equipment')) || {}); }
+    if (error) throw error; rows = data || []; iss = i || []; days = w || []; G = g ? Object.fromEntries(g) : null; await cache.set('equipment', { rows, iss, days, G });
+  } catch { ({ rows = [], iss = [], days = [], G = null } = (await cache.get('equipment')) || {}); }
+  // חסום = מה שהשער החזיר. בלי שער (גרסת שרת ישנה / מטמון ישן): המצב השמור
+  const gate = r => G?.[r.id] || null, blocked = r => G ? !!gate(r)?.blocked : r.health === 'grounded';
+  const hOf = r => blocked(r) ? ['לא כשיר', 'bad'] : HEALTH[r.health === 'grounded' ? 'ok' : r.health] || HEALTH.ok;
   const M = isManager(), today = isoDay();
   // אחזקת ציוד קרקע: כרטיס הכלי ומסך הטיפול (maint.js) — #/equipment/<id>[/service]
   const [, , want0, sub0] = location.hash.split('/');
@@ -36,29 +42,31 @@ export async function renderEquipment(el) {
   const PEND = await pendP;
   const use = id => { const mine = days.filter(d => d.drone_id === id || d.vehicle_id === id);
     return { last: mine.filter(d => d.day <= today).pop() || null, next: mine.find(d => d.day > today) || mine.find(d => d.day === today) || null }; };
-  const openOf = id => iss.filter(i => i.equipment_id === id && i.status === 'open');
+  const openOf = id => iss.filter(i => i.equipment_id === id && i.status !== 'closed');
   // מדד = סינון הרשימה לאותם כלים (לחיצה שנייה — הכל)
   let FIL = null;
-  const FILTERS = { ready: r => r.kind === 'drone' && r.health === 'ok', grounded: r => r.health === 'grounded', open: r => openOf(r.id).length > 0 };
+  const FILTERS = { ready: r => r.kind === 'drone' && !blocked(r), grounded: r => blocked(r), open: r => openOf(r.id).length > 0 };
   const draw = () => {
     const by = {}; rows.forEach(r => (by[r.kind] ||= []).push(r));
-    Object.values(by).forEach(a => a.sort((x, y) => (RANK[x.health] ?? 3) - (RANK[y.health] ?? 3) || x.name.localeCompare(y.name, 'he')));
-    const drones = by.drone || [], gr = rows.filter(r => r.health === 'grounded'), wr = rows.filter(r => ['warning', 'maintenance'].includes(r.health)),
+    const rk = r => blocked(r) ? 0 : RANK[r.health === 'grounded' ? 'ok' : r.health] ?? 3;
+    Object.values(by).forEach(a => a.sort((x, y) => rk(x) - rk(y) || x.name.localeCompare(y.name, 'he')));
+    const drones = by.drone || [], gr = rows.filter(blocked), wr = rows.filter(r => !blocked(r) && ['warning', 'maintenance'].includes(r.health)),
       opn = rows.filter(r => openOf(r.id).length), due = rows.filter(r => dueOf(r).length);
-    const ready = drones.filter(r => r.health === 'ok').length;
+    const ready = drones.filter(r => !blocked(r)).length;
     if (FIL && !rows.some(FILTERS[FIL])) FIL = null;
     const kf = (k, n, b, l, tone) => n ? `<button type="button" class="kpi ${tone}" data-fil="${k}" aria-pressed="${FIL === k}"><b>${b}</b><span>${l}</span></button>` : `<div class="kpi zero"><b>${b}</b><span>${l}</span></div>`;
     const summary = rows.length ? `<div class="kpis eqk">
         ${kf('ready', ready, `${ready}/${drones.length}`, 'רחפנים מוכנים', drones.length && ready === drones.length ? 'ok' : '')}
-        ${kf('grounded', gr.length, gr.length, 'מקורקעים', gr.length ? 'bad' : '')}
+        ${kf('grounded', gr.length, gr.length, 'לא כשירים', gr.length ? 'bad' : '')}
         ${kf('open', opn.length, opn.length, 'תקלות פתוחות', wr.length + opn.length ? 'warn' : '')}</div>
       ${due.length ? `<div class="alist">${due.map(r => `<button class="arow ${dueOf(r).some(x => x.n < 0) ? 'bad' : 'warn'}" type="button" data-e="${r.id}"><span class="aic">${icon('shield', 18)}</span><span class="grow"><b>${esc(r.name)}</b><small>${dueOf(r).map(dueTxt).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></button>`).join('')}</div>` : ''}` : '';
     const line = r => {
-      const h = HEALTH[r.health] || HEALTH.ok, op = openOf(r.id), u = use(r.id);
+      const h = hOf(r), op = openOf(r.id), u = use(r.id), why = blocked(r) ? (gate(r)?.block || []).map(x => x.s).join(' · ') : '';
       const stale = r.kind === 'drone' && r.service_state === 'unknown' && (!r.health_date || -daysTo(r.health_date) > 30);
       const svc = r.kind === 'drone' ? SVC[r.service_state] : null;
       const sub = [r.health_date && !stale ? 'נבדק ' + ago(r.health_date) : '', u.next ? `${u.next.day === today ? 'היום' : 'ב-' + dm(u.next.day)} · ${u.next.projects?.name || ''}` : u.last ? 'יצא ' + ago(u.last.day) : '', r.kind === 'battery' && r.cycles != null ? `${r.cycles} מחזורים` : ''].filter(Boolean);
       return `<button class="lrow eqrow ${h[1]}" data-e="${r.id}"><span class="eqdot ${h[1]}" aria-hidden="true"></span><span class="grow"><b>${esc(r.name)}</b>
+        ${why ? `<small class="eqiss">${icon('alert', 13)} ${esc(why)}</small>` : ''}
         ${op.length ? `<small class="eqiss">${icon('alert', 13)} ${esc(issueTxt(r, op[0]))}${op.length > 1 ? ` · ועוד ${op.length - 1}` : ''}</small>` : r.health !== 'ok' && (r.health_detail || r.health_note) ? `<small class="eqiss">${esc(String(r.health_detail || r.health_note).split('\n')[0])}</small>` : ''}
         ${svc && r.service_state !== 'unknown' ? `<small class="svc ${svc[1]}">${icon('wrench', 13)} ${svc[0]}${r.service_pct != null && r.service_state === 'ok' ? ` · ${Math.max(0, 100 - r.service_pct)}% נותר` : ''}</small>` : maintSmall(r)}
         ${sub.length || stale ? `<small>${stale ? `<span class="stale">${r.health_date ? 'בדיקה אחרונה ' + ago(r.health_date) : 'לא נבדק'}</span>${sub.length ? ' · ' : ''}` : ''}${esc(sub.join(' · '))}</small>` : ''}</span><span class="pill ${h[1]}">${h[0]}</span></button>`;
@@ -77,39 +85,34 @@ export async function renderEquipment(el) {
   };
   const a = $('#add'); if (a) a.onclick = () => addItem();
   function detail(r) {
-    const h = HEALTH[r.health] || HEALTH.ok, mine = iss.filter(i => i.equipment_id === r.id), u = use(r.id);
+    const h = hOf(r), mine = iss.filter(i => i.equipment_id === r.id), u = use(r.id);
     const fromMonday = !!r.monday_label;
     const up = days.filter(d => (d.drone_id === r.id || d.vehicle_id === r.id) && d.day >= today).slice(0, 4);
     sheet(`<div class="row"><h3 class="grow">${esc(r.name)}</h3><span class="pill ${h[1]}">${h[0]}</span></div>
       <div class="small muted">${esc([r.serial ? 'מס׳ ' + r.serial : '', r.health_date ? 'בדיקה אחרונה ' + dm(r.health_date) + ' · ' + ago(r.health_date) : '', u.last ? 'יצא לאחרונה ' + dm(u.last.day) + (u.last.projects?.name ? ' · ' + u.last.projects.name : '') : ''].filter(Boolean).join(' · '))}</div>
+      ${gate(r) ? `<div class="alist">${gateHtml(gate(r))}</div>` : ''}
       ${r.health_detail || r.health_note ? `<div class="note pre">${esc(r.health_detail || r.health_note)}</div>` : ''}
       ${dueOf(r).length ? `<div class="alist">${dueOf(r).map(x => `<${M ? `button type="button" data-due="${x.t === 'ביטוח' ? 'ein' : 'eli'}"` : 'div'} class="arow ${x.n < 0 ? 'bad' : 'warn'}"><span class="aic">${icon('shield', 18)}</span><span class="grow"><b>${dueTxt(x)}</b><small>${new Date(x.d).toLocaleDateString('he-IL')}</small></span>${M ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</${M ? 'button' : 'div'}>`).join('')}</div>` : ''}
       ${!fromMonday && M ? `<div class="chips">${Object.entries(HEALTH).map(([k, v]) => `<button class="chip" data-h="${k}" aria-pressed="${r.health === k}">${v[0]}</button>`).join('')}</div>` : ''}
       ${up.length ? `<div class="field">משובץ<div class="list">${up.map(d => `<a class="lrow" href="#/day/${d.id}" data-close><span class="grow"><b>${d.day === today ? 'היום' : dm(d.day)}</b><small>${esc(d.projects?.name || '')}</small></span><span class="chev">${icon('chev', 16)}</span></a>`).join('')}</div></div>` : ''}
-      ${mine.length ? `<div class="field">תקלות<div class="list">${mine.slice(0, 8).map(i => `<div class="lrow eqi" role="button" tabindex="0" data-iss="${i.id}"><span class="grow"><b>${esc(issueTxt(r, i))}</b><small>${new Date(i.created_at).toLocaleDateString('he-IL')}</small></span>${i.status === 'open' && M ? `<button class="chip" data-fix="${i.id}">${icon('check', 14)} טופל</button>` : `<span class="pill ${i.status === 'open' ? 'warn' : 'ok'}">${i.status === 'open' ? 'פתוחה' : 'טופלה'}</span>`}</div>`).join('')}</div></div>` : ''}
+      ${mine.length ? `<div class="field">תקלות<div class="list">${mine.slice(0, 8).map(i => `<div class="lrow eqi" role="button" tabindex="0" data-iss="${i.id}"><span class="grow"><b>${esc(issueTxt(r, i))}</b><small>${new Date(i.created_at).toLocaleDateString('he-IL')}</small></span>${['open', 'deferred'].includes(i.status) && M ? `<button class="chip" data-fix="${i.id}">${icon('check', 14)} טופל</button>` : `<span class="pill ${ISS[i.status]?.[1] || 'ok'}">${ISS[i.status]?.[0] || 'טופלה'}</span>`}</div>`).join('')}</div></div>` : ''}
       ${M ? `<details class="fold"><summary><span class="sh">פרטים ותוקף</span></summary><div class="stack">
         <div class="row"><label class="field grow">ביטוח עד<input type="date" id="ein" value="${r.insurance_until || ''}"></label><label class="field grow">${r.kind === 'drone' ? 'רישום עד' : r.kind === 'vehicle' ? 'טסט עד' : 'רישוי עד'}<input type="date" id="eli" value="${r.license_until || ''}"></label></div>
         <div class="row"><label class="field grow">מספר סידורי<input id="ese" value="${esc(r.serial || '')}"></label>${r.kind === 'battery' ? `<label class="field grow">מחזורי טעינה<input type="number" inputmode="numeric" id="ecy" value="${r.cycles ?? ''}"></label>` : ''}</div>
         <button class="btn ghost block" id="esv">שמירה</button></div></details>` : ''}
-      <div class="row qtag">${['לא ממריא', 'סוללה', 'מדחס / משאבה', 'צינור / דליפה', 'מצלמה', 'נזק פיזי'].map(t => `<button type="button" class="chip" data-q="${t}">${t}</button>`).join('')}</div>
-      <textarea id="eb" rows="2" placeholder="מה התקלה?"></textarea>
-      <div class="row"><button class="btn ghost grow" data-close>סגירה</button><button class="btn primary grow" id="es">דיווח תקלה</button></div>`, (s, close) => {
-      $$('[data-q]', s).forEach(b => b.onclick = () => { const t = $('#eb', s); t.value = t.value ? t.value + ', ' + b.dataset.q : b.dataset.q; t.focus(); });
-      $$('[data-h]', s).forEach(b => b.onclick = async () => { r.health = b.dataset.h; r.health_date = isoDay(); await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: r.health, health_date: r.health_date } }); close(); toast(`${r.name}: ${HEALTH[r.health][0]}`); draw(); });
+      ${M && r.health === 'grounded' ? '<button class="btn ghost block" id="erel">שחרור לשירות</button>' : ''}
+      <div class="row"><button class="btn ghost grow" data-close>סגירה</button><a class="btn primary grow" href="#/eq/${r.id}" data-close>דיווח תקלה</a></div>`, (s, close) => {
+      const rl = $('#erel', s); if (rl) rl.onclick = () => { close(); releaseSheet(r, () => location.reload()); };
+      // מקורקע חוזר לשירות רק בשחרור בשם (db/340)
+      $$('[data-h]', s).forEach(b => b.onclick = async () => { if (r.health === 'grounded' && b.dataset.h !== 'grounded') { close(); return releaseSheet(r, () => location.reload()); } r.health = b.dataset.h; r.health_date = isoDay(); await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: r.health, health_date: r.health_date } }); close(); toast(`${r.name}: ${HEALTH[r.health][0]}`); draw(); });
       $$('[data-due]', s).forEach(b => b.onclick = () => { const f = $('details.fold', s); if (f) f.open = true; const inp = $('#' + b.dataset.due, s); inp?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => inp?.focus(), 250); });
       $$('[data-iss]', s).forEach(b => b.onclick = e => { if (e.target.closest('[data-fix]')) return; const i = iss.find(x => x.id === b.dataset.iss); close(); import('../lib/issue.js').then(m => m.openIssue(i, { here: 'eq:' + r.id, after: () => draw() })); });
       $$('[data-fix]', s).forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; const i = iss.find(x => x.id === b.dataset.fix);
         Object.assign(i, { status: 'closed' }); await enqueue({ kind: 'update', table: 'issues', rowId: i.id, patch: { status: 'closed', resolution: 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() } });
-        toast('התקלה נסגרה'); close(); draw(); detail(r); });
+        toast('סומן טופל · המדווח מאשר'); close(); draw(); detail(r); });
       const sv = $('#esv', s); if (sv) sv.onclick = async () => { if (sv.disabled) return; sv.disabled = true;
         const patch = { insurance_until: $('#ein', s).value || null, license_until: $('#eli', s).value || null, serial: $('#ese', s).value.trim() || null, ...($('#ecy', s) ? { cycles: $('#ecy', s).value === '' ? null : +$('#ecy', s).value } : {}) };
         Object.assign(r, patch); await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch }); toast('נשמר'); close(); draw(); };
-      $('#es', s).onclick = async () => {
-        const body = $('#eb', s).value.trim(); if (!body) return $('#eb', s).focus();
-        if ($('#es', s).disabled) return; $('#es', s).disabled = true;
-        const row = { id: uid(), equipment_id: r.id, kind: 'equipment', body: `${r.name}: ${body}`, opened_by: state.user.id, status: 'open', severity: 'normal', created_at: new Date().toISOString() };
-        iss.unshift(row); const { created_at, ...ins } = row; await enqueue({ kind: 'insert', table: 'issues', row: ins }); close(); toast('התקלה נרשמה'); draw();
-      };
     });
   }
   function addItem(k0 = 'battery') {
@@ -169,18 +172,21 @@ async function renderDrone(el, r, ctx) {
   const batEst = b => { const f = b.cycles_at ? sum(b.cycles_at).f : 0; return { n: Math.round(Number(b.cycles || 0) + f / Math.max(1, B.length)), est: f > 0 }; };
   const batCycles = b => batEst(b).n;
   const dueC = C.filter(c => compPct(c) >= 85).sort((a, b) => compPct(b) - compPct(a));
-  const op = (ctx.iss || []).filter(i => i.equipment_id === r.id && i.status === 'open');
+  const op = (ctx.iss || []).filter(i => i.equipment_id === r.id && i.status !== 'closed');
+  const G1 = await assetGate(r.id).catch(() => null);
   const meter = (p, t) => `<span class="meter ${t}"><i style="width:${Math.max(3, Math.min(100, p))}%"></i></span>`;
   const urls = await signedUrls('field', SV.map(x => x.photo_path).filter(Boolean)).catch(() => ({}));
   $('#dl').innerHTML = `
     <div class="card stack dhero ${tone}">
-      <div class="row"><span class="eqdot ${h[1]}"></span><b class="grow">${h[0]}</b>${r.service_state && r.service_state !== 'unknown' ? `<span class="pill ${svs[1]}">${svs[0]}</span>` : ''}</div>
+      <div class="row"><span class="eqdot ${G1?.blocked ? 'bad' : h[1] === 'bad' ? 'ok' : h[1]}"></span><b class="grow">${G1?.blocked ? 'לא כשיר' : h[0] === 'מקורקע' ? 'תקין' : h[0]}</b>${r.service_state && r.service_state !== 'unknown' ? `<span class="pill ${svs[1]}">${svs[0]}</span>` : ''}</div>
       ${last ? `<div class="dnext"><b>${left[0] > 0 ? 'טיפול הבא בעוד ' + left[1](left[0]) : 'עבר מועד הטיפול'}</b><small>טיפול אחרון ${dm(last.done_on)} · ${ddays === 0 ? 'היום' : `לפני ${ddays} ימים`}</small></div>${meter(pct, tone)}` : `<div class="dnext"><b>עוד לא נרשם טיפול</b></div>`}
       ${dueC.map(c => `<button type="button" class="arow ${compPct(c) >= 100 ? 'bad' : 'warn'}" data-rc="${c.id}"><span class="aic">${icon('wrench', 16)}</span><span class="grow"><b>${compPct(c) >= 100 ? 'להחליף' : 'בקרוב להחליף'} ${esc(CK[c.kind])}${c.position ? ' ' + esc(c.position) : ''}</b><small>${compPct(c)}% מהסף</small></span><span class="chev">${icon('chev', 16)}</span></button>`).join('')}
+      ${G1 ? `<div class="alist">${gateHtml(G1)}</div>` : ''}
+      ${M && r.health === 'grounded' ? '<button class="btn ghost block" id="drel">שחרור לשירות</button>' : ''}
       <button class="btn primary block" id="svc">${icon('wrench', 18)} רישום טיפול</button>
     </div>
     <div class="kpis"><div class="kpi"><b>${hrs(since.m)}</b><span>${last ? 'שעות מאז הטיפול' : 'שעות אוויר'}</span></div><div class="kpi"><b>${since.f}</b><span>${last ? 'טיסות מאז' : 'טיסות'}</span></div>${last ? `<div class="kpi"><b>${hrs(life.m)}</b><span>סה״כ שעות</span></div>` : `<div class="kpi"><b>${life.n}</b><span>ימי טיסה</span></div>`}</div>
-    ${op.length ? `<section><h3 class="sh">תקלות פתוחות</h3><div class="list">${op.map(i => `<div class="lrow" role="button" tabindex="0" data-iss="${i.id}"><span class="aic warn">${icon('alert', 16)}</span><span class="grow"><b>${esc(issueTxt(r, i))}</b><small>${new Date(i.created_at).toLocaleDateString('he-IL')}</small></span>${M ? `<button class="chip" data-fix="${i.id}">${icon('check', 14)} טופל</button>` : ''}</div>`).join('')}</div></section>` : ''}
+    ${op.length ? `<section><h3 class="sh">תקלות פתוחות</h3><div class="list">${op.map(i => `<div class="lrow" role="button" tabindex="0" data-iss="${i.id}"><span class="aic warn">${icon('alert', 16)}</span><span class="grow"><b>${esc(issueTxt(r, i))}</b><small>${new Date(i.created_at).toLocaleDateString('he-IL')}</small></span>${M && ['open', 'deferred'].includes(i.status) ? `<button class="chip" data-fix="${i.id}">${icon('check', 14)} טופל</button>` : `<span class="pill ${ISS[i.status]?.[1] || ''}">${ISS[i.status]?.[0] || ''}</span>`}</div>`).join('')}</div></section>` : ''}
     <section><div class="sh-row"><h3 class="sh">רכיבים</h3>${M ? `<button class="more" type="button" id="cadd">${icon('plus', 16)} רכיב</button>` : ''}</div>
       ${C.length ? `<div class="list">${C.map(c => { const u = compUse(c), p = compPct(c), t = p >= 100 ? 'bad' : p >= 85 ? 'warn' : 'ok';
         return `<button type="button" class="lrow stockrow" data-c="${c.id}"><span class="grow"><b>${esc(CK[c.kind])}${c.position ? ' ' + esc(c.position) : ''}</b><small>${esc([c.serial ? 'מס׳ ' + c.serial : '', `${hrs(u.m)} ש׳ · ${u.f} טיסות`, 'מ-' + dm(c.installed_on)].filter(Boolean).join(' · '))}</small>${c.replace_hours || c.replace_cycles ? meter(p, t) : ''}</span>${p >= 100 ? '<span class="pill bad">להחליף</span>' : p >= 85 ? '<span class="pill warn">בקרוב</span>' : ''}</button>`; }).join('')}</div>`
@@ -197,22 +203,23 @@ async function renderDrone(el, r, ctx) {
     ${M ? `<details class="fold"><summary><span class="sh">מצב ופרטים</span></summary><div class="stack">
       <div class="chips">${Object.entries(HEALTH).map(([k, v]) => `<button class="chip" data-h="${k}" aria-pressed="${r.health === k}">${v[0]}</button>`).join('')}</div>
       <div class="row"><label class="field grow">ביטוח עד<input type="date" id="ein" value="${r.insurance_until || ''}"></label><label class="field grow">רישום עד<input type="date" id="eli" value="${r.license_until || ''}"></label></div>
-      <button class="btn ghost block" id="esv">שמירה</button></div></details>` : ''}
-    <button class="btn ghost block" id="rep">${icon('alert', 18)} דיווח תקלה</button>`;
+      <button class="btn ghost block" id="esv">שמירה</button>
+      <a class="btn ghost block" href="#/eq/print/${r.id}">מדבקת QR</a></div></details>` : ''}
+    <a class="btn ghost block" href="#/eq/${r.id}">${icon('alert', 18)} דיווח תקלה</a>`;
   const again = async () => { await flush().catch(() => {}); const { data } = await sb.from('equipment').select('*').eq('id', r.id).single(); renderDrone(el, data || r, ctx); };
   $$('[data-z]', el).forEach(i => i.onclick = () => zoom(i.dataset.z, 'טיפול'));
   $('#svc').onclick = () => serviceSheet(r, C, again);
   $$('[data-rc]', el).forEach(b => b.onclick = () => serviceSheet(r, C, again, { kind: 'component', comp: b.dataset.rc }));
-  $('#rep').onclick = () => issueSheet(r, ctx, again);
+  const dr = $('#drel'); if (dr) dr.onclick = () => releaseSheet(r, again);
   $$('[data-iss]', el).forEach(b => b.onclick = e => { if (e.target.closest('[data-fix]')) return; const i = (ctx.iss || []).find(x => x.id === b.dataset.iss); import('../lib/issue.js').then(m => m.openIssue(i, { here: 'eq:' + r.id, after: again })); });
   $$('[data-fix]', el).forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true;
     await enqueue({ kind: 'update', table: 'issues', rowId: b.dataset.fix, patch: { status: 'closed', resolution: 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() } });
-    const i = (ctx.iss || []).find(x => x.id === b.dataset.fix); if (i) i.status = 'closed'; toast('התקלה נסגרה'); again(); });
+    const i = (ctx.iss || []).find(x => x.id === b.dataset.fix); if (i) i.status = 'fixed'; toast('סומן טופל · המדווח מאשר'); again(); });
   ['#cadd', '#cadd2'].forEach(k => { const b = $(k); if (b) b.onclick = () => compSheet(r, null, again); });
   $$('[data-c]', el).forEach(b => b.onclick = () => M && compSheet(r, C.find(c => c.id === b.dataset.c), again));
   ['#badd', '#badd2'].forEach(k => { const b = $(k); if (b) b.onclick = () => batSheet(r, null, B, again); });
   $$('[data-b]', el).forEach(b => b.onclick = () => M && batSheet(r, B.find(x => x.id === b.dataset.b), B, again, batEst(B.find(x => x.id === b.dataset.b))));
-  $$('[data-h]', el).forEach(b => b.onclick = async () => { await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: b.dataset.h, health_date: isoDay() } }); toast(`${r.name}: ${HEALTH[b.dataset.h][0]}`); again(); });
+  $$('[data-h]', el).forEach(b => b.onclick = async () => { if (r.health === 'grounded' && b.dataset.h !== 'grounded') return releaseSheet(r, again); await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: b.dataset.h, health_date: isoDay() } }); toast(`${r.name}: ${HEALTH[b.dataset.h][0]}`); again(); });
   const es = $('#esv'); if (es) es.onclick = async () => { await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { insurance_until: $('#ein').value || null, license_until: $('#eli').value || null } }); toast('נשמר'); again(); };
 }
 
@@ -278,19 +285,5 @@ function batSheet(r, b, B, done, est) {
       else { const { error } = await sb.from('equipment').insert({ kind: 'battery', drone_id: r.id, ...v }); if (error) { go.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב')); } }
       close(); toast('נשמר'); done(); };
     const x = $('#bx', s); if (x) x.onclick = async () => { await enqueue({ kind: 'update', table: 'equipment', rowId: b.id, patch: { drone_id: null } }); close(); toast('הסוללה הוצאה מהכלי'); done(); };
-  });
-}
-function issueSheet(r, ctx, done) {
-  sheet(`<h3>תקלה · ${esc(r.name)}</h3>
-    <div class="row qtag">${['לא ממריא', 'רעידות', 'מנוע', 'סוללה', 'משאבה / ריסוס', 'צינור / דליפה', 'מצלמה', 'נזק פיזי'].map(t => `<button type="button" class="chip" data-q="${t}">${t}</button>`).join('')}</div>
-    <textarea id="eb" rows="2" placeholder="מה התקלה?"></textarea>
-    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="es">דיווח תקלה</button></div>`, (s, close) => {
-    $$('[data-q]', s).forEach(b => b.onclick = () => { const t = $('#eb', s); t.value = t.value ? t.value + ', ' + b.dataset.q : b.dataset.q; t.focus(); });
-    $('#es', s).onclick = async () => {
-      const body = $('#eb', s).value.trim(); if (!body) return $('#eb', s).focus();
-      if ($('#es', s).disabled) return; $('#es', s).disabled = true;
-      const row = { id: uid(), equipment_id: r.id, kind: 'equipment', body: `${r.name}: ${body}`, opened_by: state.user.id, status: 'open', severity: 'normal' };
-      (ctx.iss ||= []).unshift({ ...row, created_at: new Date().toISOString() }); await enqueue({ kind: 'insert', table: 'issues', row }); close(); toast('התקלה נרשמה'); done();
-    };
   });
 }

@@ -195,10 +195,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
   async function setDrone(id, drone) {
     const w = dayOf(id); if (!w || offline()) return;
     const x = drone && DR.get(drone);
-    // חסימה קשיחה (החלטת אביחי): רחפן מקורקע / ביטוח / רישום שפג ליום הזה. השרת אוכף (set_day_drone, db/300); כאן רק הודעה מהירה
-    if (x && x.health === 'grounded') return toast(`${x.name} מקורקע`, 4000);
-    if (x && x.insurance_until && x.insurance_until < w.day) return toast(`${x.name}: הביטוח פג ב-${dm(x.insurance_until)}`, 4000);
-    if (x && x.license_until && x.license_until < w.day) return toast(`${x.name}: הרישום פג ב-${dm(x.license_until)}`, 4000);
+    // חסימה קשיחה (החלטת אביחי): מקורקע / ביטוח / רישום שפג ליום הזה. הכלל היחיד בשרת (fleet_gate, db/340): set_day_drone מחזיר את הסיבה בעברית
     const { error } = await sb.rpc('set_day_drone', { w: id, drone: drone || null });
     if (error) return toast(errText(error, 'לא נשמר — נסו שוב'), 5000);
     RDY.delete(id); toast(x ? `${x.name} ביום הזה` : 'הרחפן הוסר מהיום', 2000, 'success'); reload();

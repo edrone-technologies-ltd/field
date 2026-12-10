@@ -812,11 +812,11 @@ export async function renderProject(el, id, tab = 'o') {
     const rows = [
       step(1, daysOk, 'ימי השטח נסגרו', LD.length ? `${doneN}/${LD.length}${liveD ? ' · יום פתוח עכשיו' : open.length ? ` · הבא ${dm(open[0].day)}` : ''}` : D.reps.length ? `${D.reps.length} דוחות יומיים` : 'עוד אין ימי שטח', liveD ? `#/day/${liveD.id}` : '', false),
       step(2, !!SG.length, 'חתימת לקוח', SG.length ? esc(`${SG[0].name || ''}${SG[0].at ? ' · ' + dm(isoDay(new Date(SG[0].at))) : ''}`) : '', cs && !SG.length ? '' : `#/signoff/${id}`, daysOk && !SG.length),
-      M ? step(3, !!SG.length, 'דוח ללקוח', SG.length ? 'מוכן · שיתוף ללקוח או PDF' : 'נבנה לבד מהחתימה · PDF · קולאז׳ לפני/אחרי', `#/client-report/${id}`, !!cs) : '',
+      M ? step(3, false, 'דוח ללקוח', 'נבנה לבד · טל מאשר ושולח', `#/client-report/${id}`, daysOk && (!!SG.length || !!cs)).replace('class="rdy rstep', 'id="crstep" class="rdy rstep') : '',   // rc189: המצב נטען מ-client_report_state
       M ? step(4, false, 'סיכום פנימי', 'איכות, תקלות ולקחים — לפעם הבאה', `#/summary/${id}`, !!SG.length).replace('class="rdy rstep', 'id="sumstep" class="rdy rstep') : '',
     ];
     // דוח מוכן (יש חתימה) → שיתוף בלחיצה מכאן, בלי להיכנס לדוח (אותו קישור לקוח פעיל, או חדש)
-    const shareBtn = M && SG.length ? `<button class="btn primary block" id="crshare">${icon('send', 18)} שיתוף הדוח ללקוח</button>` : '';
+    const shareBtn = M && (SG.length || daysOk) ? `<button class="btn primary block" id="crshare" hidden>${icon('send', 18)} <span>שליחת הדוח ללקוח</span></button>` : '';   // rc189: חתימה איננה תנאי (החלטה 5)
     const closeBtn = M && !cs && (pilot || (state.profile.role === 'admin' && !SG.length)) ? `<button class="btn ghost block" id="cls">${pilot ? 'סיום הפיילוט' : 'סגירה בלי חתימת לקוח'}</button>`
       // מנהל תפעול: בקשה לסגירה בלי חתימה — לאישור ההנהלה (db/143)
       : M && !cs && !pilot && !SG.length && crq?.status !== 'pending' ? `<button class="btn ghost block" id="clsreq">בקשה לסגירה בלי חתימת לקוח</button>` : '';
@@ -848,6 +848,7 @@ export async function renderProject(el, id, tab = 'o') {
       <section id="galsec" hidden><h3 class="sh">לפני / אחרי</h3><div class="photos" id="gal"></div></section>
       ${CR ? CR.statusCard(crq) : ''}
       ${closeFlow(SG, cs, crq)}
+      <div id="pjsc"></div><div id="pjdf"></div>
       ${M ? '<div id="pfiles"></div><section id="pjvis" class="stack tight"></section>' : ''}`;
     if (SG.length && !SIGNED) { SIGNED = true; drawStatus(); }
     $$('[data-cnt]', box).forEach(b => b.onclick = () => goOpen(b.dataset.cnt));   // תקלות / תוספות → 'פתוח' מסונן
@@ -862,16 +863,17 @@ export async function renderProject(el, id, tab = 'o') {
     $$('[data-z]', box).forEach(b => b.onclick = () => zoom(b.dataset.z, ''));
     const ss = $('#sumstep'); if (ss) sb.from('project_summaries').select('project_id').eq('project_id', id).maybeSingle().then(({ data }) => {
       if (data && ss.isConnected) { ss.classList.remove('next'); ss.classList.add('on'); $('.rbox', ss).innerHTML = icon('check', 16); } }, () => {});
-    const cr = $('#crshare'); if (cr) cr.onclick = async () => {
-      if (cr.disabled) return; cr.disabled = true;
-      try {
-        let { data: x } = await sb.from('project_shares').select('token').eq('project_id', id).eq('revoked', false).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
-        if (!x) ({ data: x } = await sb.from('project_shares').insert({ project_id: id, created_by: state.user.id }).select('token').single());
-        if (!x?.token) { toast('הקישור לא נוצר — נסו שוב'); return; }
-        const u = location.origin + location.pathname.replace(/[^/]*$/, '') + 'share.html?t=' + x.token;
-        try { if (navigator.share) await navigator.share({ title: `E-Drone · ${p.sites?.name || p.name}`, url: u }); else { await navigator.clipboard.writeText(u); toast('הקישור הועתק'); } } catch { /* בוטל */ }
-      } finally { cr.disabled = false; }
-    };
+    // rc189: דוח ללקוח טיוטה ← אושר ← נשלח. הכפתור לפי המצב; שליחה = טיוטת הודעה, "נשלח" רק בלחיצה. שינויי היקף וליקויים מתחת
+    import('./scope.js').then(m => m.projectSection($('#pjsc', box), p)).catch(() => {});
+    import('./defects.js').then(m => m.projectSection($('#pjdf', box), p)).catch(() => {});
+    if ($('#crstep', box)) sb.rpc('client_report_state', { p: id }).then(({ data: st }) => {
+      const cs3 = $('#crstep', box), cr = $('#crshare', box); if (!st || !cs3?.isConnected) return;
+      const sent = st.status === 'sent', appr = st.status === 'approved';
+      $('small', cs3).textContent = sent ? `נשלח ${dm(isoDay(new Date(st.sent_at)))}${st.sent_by ? ' · ' + st.sent_by.split(' ')[0] : ''}` : appr ? 'אושר · לשליחה' : st.changed ? 'נערך אחרי האישור · לאשר שוב' : 'טיוטה · לאשר';
+      if (sent) { cs3.classList.remove('next'); cs3.classList.add('on'); $('.rbox', cs3).innerHTML = icon('check', 16); }
+      if (cr && !sent && st.can_approve) { cr.hidden = false; $('span', cr).textContent = appr ? 'שליחת הדוח ללקוח' : 'לאשר את הדוח ללקוח';
+        cr.onclick = () => appr ? import('./clientreport.js').then(m => m.sendReport(p, () => reload('s'))) : (location.hash = `#/client-report/${id}`); }
+    }, () => {});
     const cq = $('#clsreq'); if (cq) cq.onclick = async () => { if (await CR.requestClose(id)) reload('s'); };
     const c = $('#cls'); if (c) c.onclick = async () => {
       // פיילוט / הדגמה: כאן רק "בוצע" (טל סוגר). התוצאה המסחרית (הומר / לא הומר / נדחה) נרשמת בכרטיס הניסיון בעסקה (rc184)

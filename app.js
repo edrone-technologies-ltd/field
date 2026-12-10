@@ -451,6 +451,7 @@ async function routeInner() {
     case 'day': return (await import('./modules/today.js')).renderDay(app, h[1]);
     case 'projects': if (guard('projects')) return isWs() ? WS.projectsMD(app, h[1] || null, h[2] || null) : (await import('./modules/projects.js')).renderProjects(app); return;   // מחשב: רשימה + פרויקט בפאנל
     case 'p': if (guard('projects')) return (await import('./modules/projects.js')).renderProject(app, h[1], h[2] || 'o'); return;
+    case 'eq': return (await import('./modules/eq.js')).renderEq(app, h[1], h[2]);   // rc190: כרטיס כלי מה-QR (כל משתמש פעיל) · #/eq/print מדבקות
     case 'equipment': if (guard('equipment')) return (await import('./modules/equipment.js')).renderEquipment(app); return;
     case 'specs': if (guard('specs')) return (await import('./modules/specs.js')).renderSites(app); return;
     case 'site': if (guard('specs')) return (await import('./modules/specs.js')).renderSite(app, h[1], h[2] === 'chat' ? 'c' : 'b'); return;
