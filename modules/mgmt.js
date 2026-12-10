@@ -2,11 +2,12 @@
 // (מספר מפתח אחד, שורה שנייה רק בחריג, לחיצה נכנסת לענף), ולמטה השבוע מול שבוע שעבר. נתונים: mgmt_overview() (db/310), קריאה אחת.
 // ליים אחד במסך: הכפתור של ההחלטה הראשונה. אדום רק לבעיה אמיתית (תקלה קריטית, יום בלי צוות, רחפן מקורקע, תוקף שפג).
 // גם #/branches: לשונית "ענפים" בטלפון — כל הענפים והמסכים שבהם, מתוך lib/branches.js.
-import { sb, state, $, esc, icon, initials, HE_DOW, dm, skeleton, noteErr, haptic, toast } from '../lib/core.js';
+import { sb, state, seesMoney, $, esc, icon, initials, HE_DOW, dm, skeleton, noteErr, haptic, toast } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { myBranches } from '../lib/branches.js';
 import { KIND } from '../lib/trials.js';
 import { bars } from '../lib/viz.js';
+import { homeCard } from '../lib/cash.js';
 
 const CK = () => 'edrone-mg:' + (state.user?.id || '');
 const first = n => (n || '').split(' ')[0];
@@ -117,7 +118,7 @@ export async function renderMgmt(el) {
   const paint = (d, stale) => {
     if (!el.isConnected) return;
     state.waitN = (d.decisions || []).length; dispatchEvent(new CustomEvent('edrone:wait', { detail: state.waitN }));   // התג באפליקציה ובסרגל = מספר ההחלטות
-    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
+    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}${d.cash ? homeCard(d.cash) : ''}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
     // אישור הדגמה / פיילוט מהמסך: אותו RPC כמו בכרטיס העסקה (trial_approve). "לא מאשר" וסיבה: בכרטיס. חסר משהו = הכרטיס
@@ -131,8 +132,10 @@ export async function renderMgmt(el) {
   };
   if (cached) paint(cached, false); else el.innerHTML = `${head}${skeleton('home')}`;
   // 8 שבועות במקביל. נכשל / עוד לא בשרת (לפני 366) = בשקט, נשאר "השבוע מול שבוע שעבר"
-  const [{ data, error }, tr] = await Promise.all([sb.rpc('mgmt_overview').then(r => r, e => ({ error: e })), sb.rpc('mgmt_trend').then(r => r, e => ({ error: e }))]);
+  const [{ data, error }, tr, ch] = await Promise.all([sb.rpc('mgmt_overview').then(r => r, e => ({ error: e })), sb.rpc('mgmt_trend').then(r => r, e => ({ error: e })),
+    seesMoney() ? sb.rpc('cash_home').then(r => r, e => ({ error: e })) : Promise.resolve({})]);   // כ-cash: כרטיס הכסף. לא קיים / נכשל = בלי כרטיס, בשקט
   if (data && !tr.error && Array.isArray(tr.data)) data.trend = tr.data;
+  if (data && !ch.error && ch.data?.state) data.cash = ch.data;
   if (error || !data) {
     if (error) noteErr(error, 'mgmt');
     if (cached) return paint(cached, true);

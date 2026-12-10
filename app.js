@@ -29,7 +29,7 @@ const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true 
 const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task']);   // משימות: גם התראה #/task/<id> נפתחת
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['mgmt', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
+const WITH_NAV = new Set(['mgmt', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -129,6 +129,7 @@ function renderMenu() {
     for (const g of groups) if (g[0] !== 'שלי') g[1] = g[1].filter(x => !inBr.has(x[0]));
     const sys = groups.find(g => g[0] === 'ניהול'); if (sys) { more = sys[1]; sys[1] = []; moreT = 'מערכת'; }
     const sh = groups.find(g => g[0] === 'שטח'); if (sh) sh[0] = 'משותף';
+    groups.splice(1, 0, ['כסף', [['#/cash', 'cash', 'תזרים', '13 שבועות, בנק, רצפה, רו״ח']]]);   // כ-cash: שותפים בלבד (גם כרטיס הכסף במסך ההנהלה)
   } else {
     more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
     if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
@@ -405,6 +406,7 @@ async function routeInner() {
   switch (h[0]) {
     case '': if (isPartner()) return (await import('./modules/mgmt.js')).renderMgmt(app);   // rc185: הבית של השותפים = מסך ההנהלה. בית התפעול: #/ops
       return (await home()).renderHome(app);
+    case 'cash': if (!isPartner()) { replaceHash('#/', false); return routeInner(); } return (await import('./modules/cash.js')).renderCash(app, h[1] || '', h[2] || '');   // כ-cash: לא שותף חוזר לבית בשקט
     case 'mgmt': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderMgmt(app);
     case 'branches': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderBranches(app);
     case 'ops': return (await import('./modules/ops.js')).renderOps(app);
@@ -434,7 +436,7 @@ async function routeInner() {
     case 'myreports': return (await import('./modules/appreports.js')).renderMyReports(app, h[1]);   // הדיווחים שלי (#/myreports/<id> = לפתוח דיווח)
     case 'weather': return (await import('./modules/weather.js')).renderWeather(app, h[1] || '');
     case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
-      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today');
+      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today', h[2] || null);   // #/sales/team/<משתמש>
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);
