@@ -1,5 +1,5 @@
 // מודול אפיונים: אתרים ← מבנים ← טופס אפיון למבנה שלם.
-import { sb, state, can, isManager, isPartner, cache, enqueue, signedUrls, pendingPhotos, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, icon, ask, dm, navButtons, sheet, replaceHash, goUp, thumbUrls , folderGrid, coverArt, coverFor, backBtn, confirmBox, isoDay, dayLabel, heAnd } from '../lib/core.js';
+import { sb, state, can, isManager, isPartner, isRep, cache, enqueue, signedUrls, pendingPhotos, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, icon, ask, dm, navButtons, sheet, replaceHash, goUp, thumbUrls , folderGrid, coverArt, coverFor, backBtn, confirmBox, isoDay, dayLabel, heAnd } from '../lib/core.js';
 import { mon } from '../lib/core.js';
 import { hideMoneyText } from '../lib/core.js';
 import { shrink } from '../lib/store.js';
@@ -257,7 +257,7 @@ function siteTools(s, opts = {}) {
   t.push(`<button class="stile ${s.lat ? '' : 'todo'}" type="button" data-st="loc"><span class="mic ${s.lat ? 'ok' : ''}">${icon('pin', 19)}</span><b>${s.lat ? 'ניווט ותחזית' : 'שמירת מיקום'}</b>${s.lat ? '<small>Waze · Maps · 4 ימים</small>' : ''}</button>`);
   if (isManager()) t.push(`<button class="stile" type="button" data-st="task"><span class="mic">${icon('send', 19)}</span><b>משימה לצוות</b><small>${s.contact_name ? 'ליצור קשר עם ' + esc(s.contact_name.split(' ')[0]) : 'מעקב על הליד'}</small></button>`);
   if (isManager() && s.kind === 'lead') t.push(`<button class="stile" type="button" data-st="merge"><span class="mic">${icon('folder', 19)}</span><b>שיוך לאתר קיים</b></button>`);
-  if (can('finance') && opts.price) t.push(`<button class="stile" type="button" data-st="price"><span class="mic">${icon('cash', 19)}</span><b>הערכת מחיר</b><small>${opts.days ? nf(opts.days) + ' ימי עבודה' : 'אחרי הזנת ימים'}</small></button>`);
+  if ((can('finance') || isRep()) && opts.price) t.push(`<button class="stile" type="button" data-st="price"><span class="mic">${icon('cash', 19)}</span><b>הערכת מחיר</b><small>${opts.days ? nf(opts.days) + ' ימי עבודה' : 'אחרי הזנת ימים'}</small></button>`);
   return `<div class="stools">${t.join('')}</div>`;
 }
 function bindSiteTools(s, opts = {}) {
@@ -401,7 +401,14 @@ function siteOpts(s, siteDays) {
     return [{ l: pre + optLabel(0) + (b.spec.base_name ? ' · ' + b.spec.base_name : ''), d: bd, site: siteDays }, ...live.map((v, i) => ({ l: pre + optLabel(i + 1) + (v.name ? ' · ' + v.name : ''), d: vd(v), site: siteDays - bd + vd(v) }))];
   });
 }
+// 397: מחשבון v2 כברירת מחדל (שותף: רצפה / מטרה / תרומה; נציג: מחיר בלבד). הקודם נשאר במתג עד אישור אביחי.
 async function priceCard(s, days, opts = []) {
+  const box = $('#price'); if (!box) return;
+  const old = can('finance') && localStorage.getItem('calc_old') === '1';
+  if (!old) return (await import('./calc2.js')).calcCard(box, s, days, opts, can('finance') ? () => { localStorage.setItem('calc_old', '1'); priceCard(s, days, opts); } : null);
+  return priceCardOld(s, days, opts);
+}
+async function priceCardOld(s, days, opts = []) {
   const box = $('#price'); if (!box) return;
   const { data } = await sb.from('pricing_params').select('key, value');
   if (!data?.length) { box.remove(); return; }
@@ -415,9 +422,10 @@ async function priceCard(s, days, opts = []) {
     box.innerHTML = `<div class="row"><span class="mic">${icon('cash', 19)}</span><span class="grow"><b>הערכת מחיר</b><small class="muted">${nf(days)} ימים · ${Math.round(d.km)} ק״מ מב״ש${d.est ? ' (משוער)' : ''}${e.far ? ' · כולל לינה' : ''}</small></span></div>
       <div class="kpis"><div class="kpi"><b>₪${nf(Math.round(e.price))}</b><span>מחיר לפני מע״מ</span></div><div class="kpi"><b>₪${nf(Math.round(e.cost))}</b><span>עלות מלאה</span></div><div class="kpi"><b>₪${nf(Math.round(e.price / days))}</b><span>ליום</span></div></div>
       <div class="row pmargin"><small class="grow muted">מרווח</small><div class="stepper"><button type="button" data-m="-5">−</button><b class="sval">${m}%</b><button type="button" data-m="5">+</button></div></div>
-      <small class="muted">יום ₪${nf(Math.round(e.daily))} · נסיעה${e.far ? '+לינה' : ''} ₪${nf(Math.round(e.travel))}</small>
+      <div class="row"><small class="grow muted">יום ₪${nf(Math.round(e.daily))} · נסיעה${e.far ? '+לינה' : ''} ₪${nf(Math.round(e.travel))}</small><button class="chip sm" type="button" id="c2new">מחשבון חדש</button></div>
       ${opts.length ? `<div class="list optsum">${opts.map(o => { const od = Math.ceil(o.site - 1e-3); return `<div class="lrow optrow"><span class="grow">${esc(o.l)}<small class="muted"> · ${fmtD(od)}</small></span><b>${od > 0 ? '₪' + nf(Math.round(estimate(P, od, d.km, m).price)) : '—'}</b></div>`; }).join('')}</div>` : ''}`;
     $$('[data-m]', box).forEach(b => b.onclick = () => { m = Math.min(80, Math.max(0, m + Number(b.dataset.m))); draw(); });
+    $('#c2new', box).onclick = () => { localStorage.removeItem('calc_old'); priceCard(s, days, opts); };
   };
   draw();
 }
@@ -615,8 +623,9 @@ export async function renderBuilding(el, slug, bid) {
     </div>
     <div class="sec"><h3>תמונות והערות</h3>
       <div class="field">תמונות מהאתר<div class="photos" id="ph_site"></div></div>
-      <label class="field" for="notes">הערות מיוחדות<textarea id="notes">${esc(form.notes || '')}</textarea></label>
-      <label class="field" for="highlights">דגשים להצעה<textarea id="highlights" placeholder="הגבלות גישה, שעות עבודה, אזורים בעייתיים">${esc(form.highlights || '')}</textarea></label>
+      <label class="field" for="notes"><span>הערות מיוחדות <small class="muted small">· גלוי לאיש המכירות</small></span><textarea id="notes">${esc(form.notes || '')}</textarea></label>
+      <label class="field" for="highlights"><span>דגשים להצעה <small class="muted small">· גלוי לאיש המכירות</small></span><textarea id="highlights" placeholder="הגבלות גישה, שעות עבודה, אזורים בעייתיים">${esc(form.highlights || '')}</textarea></label>
+      ${isPartner() ? `<label class="field" for="inotes" id="inotesf" hidden><span>הערות פנימיות (שותפים בלבד) <small class="muted small">· לא מוצג לאיש המכירות ולצוות</small></span><textarea id="inotes" placeholder="עלויות, מרווח, שיקולי תמחור"></textarea></label>` : ''}
     </div></fieldset>
     ${editable ? '' : '<div class="empty-line">צפייה בלבד</div>'}`;
   const bar = document.createElement('div'); bar.className = 'bar';
@@ -784,6 +793,18 @@ export async function renderBuilding(el, slug, bid) {
   $('#fm').onclick = () => { fl.value = Math.max(0, (Number(fl.value) || 0) - 1); fl.oninput(); };
   $('#fp').onclick = () => { fl.value = Math.min(200, (Number(fl.value) || 0) + 1); fl.oninput(); };
   ['obstacles_text', 'notes', 'highlights'].forEach(k => $('#' + k).oninput = e => set(k, e.target.value));
+  // 393: הערות פנימיות (שותפים בלבד) — טבלה נפרדת spec_private, לא בטופס ולא בתור. שרת בלי 393: השדה נשאר מוסתר.
+  const inf = $('#inotesf'), ino = $('#inotes');
+  if (inf && ino && spec.id) {
+    sb.from('spec_private').select('internal_notes').eq('spec_id', spec.id).maybeSingle().then(({ data, error }) => {
+      if (error || !ino.isConnected) return; ino.value = data?.internal_notes || ''; inf.hidden = false; });
+    let it = null, last = null;
+    const put = async () => { it = null; const v = ino.value; if (v === last) return;
+      const { error } = await sb.rpc('spec_private_set', { p_spec: spec.id, p_text: v });
+      if (error) toast(navigator.onLine ? 'ההערה הפנימית לא נשמרה' : 'הערה פנימית נשמרת רק עם קליטה', 2600, 'error'); else last = v; };
+    ino.oninput = () => { clearTimeout(it); it = setTimeout(put, 900); };
+    ino.onblur = () => { if (it) { clearTimeout(it); put(); } };
+  }
   const ar = $('#area'); if (ar) ar.oninput = () => { set('area_m2', ar.value === '' ? null : Math.max(0, Number(ar.value))); rate(); };
   const spb = $('#splitb'); if (spb) spb.onclick = async () => {
     if (!navigator.onLine) return toast('יצירת מבנים דורשת קליטה');

@@ -121,6 +121,9 @@ export async function renderMgmt(el) {
     el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}${d.cash ? homeCard(d.cash) : ''}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
+    // 393: בקשות אפיון שממתינות לאישור — שורה מתחת להחלטות (לא נספרת במספר שמגיע מהשרת)
+    const sr = document.createElement('div'); sr.hidden = true; el.querySelector('.mg-dec')?.append(sr);
+    import('./survey-req.js').then(m => m.queueRow(sr)).catch(() => {});
     // אישור הדגמה / פיילוט מהמסך: אותו RPC כמו בכרטיס העסקה (trial_approve). "לא מאשר" וסיבה: בכרטיס. חסר משהו = הכרטיס
     const ok = el.querySelector('[data-trok]');
     if (ok) ok.onclick = async () => { ok.disabled = true;

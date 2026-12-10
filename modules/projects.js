@@ -535,6 +535,7 @@ export async function renderProject(el, id, tab = 'o') {
         ${p.work_notes ? kv('clipboard', 'דגשים לצוות', esc(noMoney$(p.work_notes)).replace(/\n/g, '<br>'), M ? 'notes' : '') : M ? `<div class="lrow kv" data-act="notes" role="button" tabindex="0"><span class="mic">${icon('plus', 19)}</span><span class="grow"><span class="muted">הוספת דגשים לצוות</span></span></div>` : ''}
         ${p.summary ? kv('chat', 'תמונת ביצוע', esc(p.summary)) : ''}
         ${ADMIN() && f ? kv('shield', 'כספים', `${f.price_net ? '₪' + nf(f.price_net) + ' נטו' : '—'}${f.gross_pct ? ` · רווח ${nf(f.gross_pct)}%` : ''}${f.payment_status ? ' · ' + esc(f.payment_status) : ''}`) : ''}
+        ${seesMoney() ? `<a class="lrow kv" href="#/pcost/p/${id}"><span class="mic">${icon('cash', 19)}</span><span class="grow"><b>רווחיות</b><small>הכנסה, עלות, ימים ודיוק</small></span><span class="chev">${icon('chev', 18)}</span></a>` : ''}
         ${M ? `<button class="lrow kv" id="share" type="button"><span class="mic">${icon('send', 19)}</span><span class="grow"><b>קישור התקדמות ללקוח</b></span><span class="chev">${icon('chev', 18)}</span></button>` : ''}
       </div>
       <div id="pjcontacts"></div>

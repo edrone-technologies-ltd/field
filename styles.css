@@ -4601,3 +4601,68 @@ button.cs-lev{width:100%;border:0;border-bottom:1px solid var(--hair);background
   #xpprint .px-t tr.fut td{color:#666;font-style:italic}
   #xpprint bdi{white-space:nowrap}
 }
+
+/* 393: בקשות אפיון (survey-req.js) — כרטיס הנציג ותור המאשר */
+.sv-top,.sv-slot{display:flex;align-items:center;gap:12px}
+.sv-top b,.sv-slot b{display:block;font-size:var(--t-b,1rem);line-height:1.3}
+.sv-top small,.sv-slot small{display:block;color:var(--muted);font-size:var(--t-meta,.82rem);margin-top:2px}
+.sv-card{display:flex;flex-direction:column;gap:12px}
+.sv-slot .mic{flex:none}
+.sv-slot b{font-size:1.12rem;font-variant-numeric:tabular-nums}
+.sv-note{background:var(--bg2);border-radius:var(--r-sm,10px);padding:8px 10px;color:var(--ink)}
+.sv-day:empty{display:none}
+.sv-free{color:var(--ok);display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.sv-hit{color:var(--warn);font-weight:600}
+.sv-conf{border:1px solid var(--line);border-radius:var(--r-sm,10px);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.sv-conf.hit{border-color:var(--warn);background:var(--warnbg)}
+.sv-conf.hit>small b{color:var(--warn)}
+.sv-cl{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:baseline;font-size:.9rem}
+.sv-cl .num{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:600}
+.sv-cl small{grid-column:2;color:var(--muted);font-size:.8rem}
+.sv-cl.me .grow{font-weight:600}
+.sv-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.sv-3 .btn{min-width:0;padding:0 8px}
+.btn.sv-ok{background:var(--okbg);color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 35%,transparent)}
+.btn.sv-no{color:var(--bad)}
+.sv-acts{margin:2px 0 6px}
+.sv-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:6px 0 10px}
+.sv-kv small{display:block;color:var(--muted);font-size:.78rem}
+.sv-kv b{display:block;font-weight:600;font-size:.95rem}
+.sv-ph{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.sv-th{aspect-ratio:1;border-radius:10px;border:0;background:var(--bg2) center/cover no-repeat;cursor:pointer;padding:0}
+.sv-more{display:grid;place-items:center;color:var(--muted);font-weight:600}
+.sv-when{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.sv-when input{font-variant-numeric:tabular-nums}
+.sv-qh{margin-top:12px}
+.sv-b summary .pill{margin-inline-start:auto}
+@media (min-width:1100px){.sv-kv{grid-template-columns:repeat(3,minmax(0,1fr))}.sv-ph{grid-template-columns:repeat(6,1fr)}#svq{max-width:760px}}
+
+/* 395 שיוך עלויות + רווחיות */
+.pcbar{height:10px;border-radius:99px;background:var(--card2);display:flex;overflow:hidden;margin-top:6px}
+.pcbar i{display:block;height:100%;background:var(--ok)} .pcbar i.lt{background:color-mix(in srgb,var(--ok) 40%,transparent)}
+.pcall{width:100%}
+.pcsug{display:block;margin:4px 0 2px} .pcsug .pill{white-space:normal;display:inline-block}
+.kpis.pcm{grid-template-columns:1fr 1fr} .kpis.pcm .pcw{grid-column:1/-1} .pcrow .stack.tight{flex:none}
+.chk{display:flex;align-items:center;gap:8px;font-size:.93rem;padding:6px 0}
+.kpi b.ok{color:var(--ok)} .kpi b.warn{color:var(--warn)} .kpi b.bad{color:var(--bad)}
+
+/* 397 מחשבון תמחור v2 (modules/calc2.js): ליים אחד, אדום רק לרצפה כשהמחיר המוצע מתחתיה */
+.c2bal{margin:10px 0 2px;padding:10px 12px;border-radius:var(--r-sm);background:var(--card2);font-weight:600;font-size:.95rem}
+.c2bal.ok{background:var(--limebg);color:var(--ink)} .c2bal.warn{background:var(--warnbg);color:var(--ink)}
+.c2k{margin-top:10px} .c2k .kpi b{font-size:1.15rem;font-variant-numeric:tabular-nums} .c2k1{grid-template-columns:repeat(2,1fr);margin-top:10px}
+.kpi.c2low{background:var(--badbg)} .kpi.c2low b{color:var(--bad)} .c2warn{display:block;color:var(--bad);font-weight:600;margin-top:4px}
+.c2price{margin-top:12px} .c2price input{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.c2tog{margin:12px 0 4px}
+.c2in{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin-top:8px} .c2in .field{margin:0;font-size:.8rem} .c2in input{min-width:0}
+.c2lines{margin-top:10px} .c2g{margin-top:10px} .c2g>small{display:block;margin-bottom:2px}
+.c2l{border-top:1px solid var(--hair)} .c2l summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none} .c2l summary::-webkit-details-marker{display:none}
+.c2l summary b{font-variant-numeric:tabular-nums} .c2l .chev{display:grid;place-items:center;color:var(--muted);transform:rotate(-90deg);transition:transform .18s var(--ease)} .c2l[open] .chev{transform:rotate(90deg)}
+.c2k .kpi span small{display:block;color:var(--muted);font-size:.72rem;font-variant-numeric:tabular-nums}
+.c2f{padding:0 0 10px;color:var(--muted);font-size:.85rem;unicode-bidi:plaintext}
+.c2foot{margin-top:10px;gap:8px;align-items:center} .c2opts .optsum{margin-top:8px}
+.c2par{display:grid;gap:4px} .c2par small[data-at]{font-size:.72rem}
+.c2days{display:block;margin-top:10px}
+.c2acts{margin:8px 0 4px} .c2st.def{color:var(--warn)}
+.c2ref{align-items:flex-start;gap:10px} .c2kv{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.8rem;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.c2flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px} .c2flags .pill{font-size:.72rem} .c2note{display:block;margin-top:4px;color:var(--ink)}
+.c2recal .lrow{align-items:flex-start;gap:10px}

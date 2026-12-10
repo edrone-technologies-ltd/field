@@ -77,6 +77,11 @@ export async function newExpense(projectId, done, back, file0 = null) {
     const sync = () => { $('#fuel', s).hidden = cat !== 'fuel'; const v = $('#veh', s); if (v) v.hidden = cat !== 'fuel'; };
     $$('[data-c]', s).forEach(b => b.onclick = () => { cat = b.dataset.c; $$('[data-c]', s).forEach(x => x.setAttribute('aria-pressed', x === b)); sync(); }); sync();
     $('#rc', s).onchange = e => { file = e.target.files[0] || file; pic(); $('#xa', s)?.focus(); };
+    // השיוך נולד בשטח (db/395): תאריך אחר → הפרויקט של יום השטח שלי באותו תאריך, כל עוד לא בחרו פרויקט ביד
+    let picked = false; $('#xp', s).onchange = () => { picked = true; };
+    $('#xd', s).onchange = async () => { if (picked) return; const d = $('#xd', s).value; if (!d) return;
+      try { const { data } = await sb.from('work_days').select('project_id,work_day_crew!inner(user_id)').eq('day', d).neq('status', 'cancelled').eq('work_day_crew.user_id', state.user.id).limit(1);
+        const pid = data?.[0]?.project_id; if (pid && !picked && $('#xp', s).querySelector(`option[value="${pid}"]`)) $('#xp', s).value = pid; } catch { /* אופליין: נשאר מה שהיה, השרת ישייך לפי יום השטח */ } };
     $('#xgo', s).onclick = async () => {
       if (!cat) { const c = $('#xcc', s); c.classList.remove('need'); void c.offsetWidth; c.classList.add('need'); return toast('מה סוג ההוצאה?'); }
       const amount = +$('#xa', s).value; if (!(amount > 0)) return toast('חסר סכום');

@@ -1,5 +1,5 @@
 // E-Drone שטח · נקודת כניסה: כניסה, מסגרת עם ניווט תחתון, ניתוב בין המסכים.
-import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, isLeanRep, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
+import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, seesMoney, isLeanRep, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
 import { errText } from './lib/audit.js';
 import './lib/photo.js';   // בכל בחירת תמונה: צילום או מהגלריה
 
@@ -29,7 +29,7 @@ const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true 
 const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task']);   // משימות: גם התראה #/task/<id> נפתחת
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['mgmt', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'my', 'myreports', 'sales', 'bids', 'opp']);
+const WITH_NAV = new Set(['mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -391,7 +391,7 @@ async function routeInner() {
   if (h.length === 1 && tabs().some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
   if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' || h[0] === 'client' || h[0] === 'clients' ? 'menu' : h[0]);
   else if (isPartner() && !['branches', 'schedule', 'dispatch', 'today'].includes(h[0]) && BR?.branchOf(h[0])) nav(WITH_NAV.has(h[0]), 'branches');   // rc185: שותף בתוך ענף — הלשונית "ענפים"
-  else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
+  else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'pcost', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
   const guard = m => can(m) || deny();
@@ -408,6 +408,7 @@ async function routeInner() {
       return (await home()).renderHome(app);
     case 'cash': if (!isPartner()) { replaceHash('#/', false); return routeInner(); } return (await import('./modules/cash.js')).renderCash(app, h[1] || '', h[2] || '');   // כ-cash: לא שותף חוזר לבית בשקט
     case 'mgmt': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderMgmt(app);
+    case 'sreq': return (await import('./modules/survey-req.js')).renderSurveyQueue(app);   // 393: בקשות אפיון (המאשר: שותף / ops_survey_notify — השרת אוכף)
     case 'branches': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderBranches(app);
     case 'ops': return (await import('./modules/ops.js')).renderOps(app);
     case 'live': if (!isManager()) return deny(); return (await import('./modules/live.js')).renderLive(app);
@@ -427,6 +428,7 @@ async function routeInner() {
     case 'dispatch': { await (await import('./modules/dispatch.js')).renderDispatch(app, h[1]); if (isWs() && h[2] === 'd' && /^[0-9a-f-]{36}$/.test(h[3] || '')) WS.drawerDay(h[3], h[1] || ''); return; }
     case 'master-report': if (!isManager()) return deny(); return (await import('./modules/master.js')).renderMaster(app, h[1]);   // דוח ראשי — פנימי, מנהלים
     case 'client-report': { const m = await import('./modules/clientreport.js'); return h[2] === 'w' ? m.renderWeeklyUpdate(app, h[1], h[3], h[4] === 's') : m.renderClientReport(app, h[1]); }   // w = עדכון שבועי ללקוח
+    case 'pcost': { if (!seesMoney()) return deny(); const m = await import('./modules/pcost.js'); return h[1] === 'p' && /^[0-9a-f-]{36}$/.test(h[2] || '') ? m.renderProjectPnl(app, h[2]) : m.renderCostQueue(app); }   // שיוך עלויות + רווחיות — שותפים (db/395)
     case 'costs': if (!can('finance')) return deny(); return (await import('./modules/costs.js')).renderCosts(app, h[1]);   // עלויות — כספים בלבד (db/129)
     case 'kb': { const m = await import('./modules/knowledge.js'); return h[1] === 'c' ? m.renderKb(app, decodeURIComponent(h[2] || '')) : h[1] ? m.renderKbItem(app, h[1]) : m.renderKb(app); }
     case 'onboarding': return (await import('./modules/onboarding.js')).renderOnboarding(app);
