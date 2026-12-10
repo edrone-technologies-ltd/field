@@ -6,6 +6,7 @@ import { sb, state, $, esc, icon, initials, HE_DOW, dm, skeleton, noteErr, hapti
 import { errText } from '../lib/audit.js';
 import { myBranches } from '../lib/branches.js';
 import { KIND } from '../lib/trials.js';
+import { bars } from '../lib/viz.js';
 
 const CK = () => 'edrone-mg:' + (state.user?.id || '');
 const first = n => (n || '').split(' ')[0];
@@ -14,6 +15,8 @@ const N = n => `<bdi dir="ltr" class="num">${Number(n || 0).toLocaleString('he-I
 const ILS = v => { if (v == null) return ''; const x = Number(v), a = Math.abs(x);
   const s = a >= 1e6 ? (x / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : a >= 1e4 ? Math.round(x / 1e3) + 'K' : Math.round(x).toLocaleString('he-IL');
   return `<bdi dir="ltr" class="num">₪${s}</bdi>`; };
+// 1 = "יום אחד", לא "1 ימים". one = הנוסח המלא ליחיד
+const Q = (n, one, many) => Number(n) === 1 ? one : `${N(n)} ${many}`;
 const greet = h => h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
 
 // ---------- מחכה להחלטה שלך ----------
@@ -49,27 +52,27 @@ const K = (...a) => a.filter(Boolean).map(x => `<span class="nw">${x}</span>`).j
 const ROW = {
   sales: s => ({
     key: s.open_value != null ? K(`${ILS(s.open_value)} אצל לקוחות`, `${N(s.open_quotes)} הצעות`) : K(`${N(s.open_quotes)} הצעות אצל לקוחות`),
-    ex: [ex(s.big_no_next, 'warn', `${N(s.big_no_next)} עסקאות גדולות בלי צעד הבא`), ex(s.stale21, 'warn', `${N(s.stale21)} הצעות מעל 21 יום`)] }),
+    ex: [ex(s.big_no_next, 'warn', Q(s.big_no_next, 'עסקה גדולה אחת בלי צעד הבא', 'עסקאות גדולות בלי צעד הבא')), ex(s.stale21, 'warn', Q(s.stale21, 'הצעה אחת מעל 21 יום', 'הצעות מעל 21 יום'))] }),
   ops: o => ({
     key: o.days_week ? K(`${N(o.days_week)} ימי שטח השבוע`, `מחר ${N(o.tomorrow)}`) : 'אין ימי שטח השבוע',
     ex: [ex(o.critical, 'bad', `${N(o.critical)} ${o.critical === 1 ? 'תקלה קריטית פתוחה' : 'תקלות קריטיות פתוחות'}`),
-      ex(o.unstaffed_soon, 'bad', `${N(o.unstaffed_soon)} ימים קרובים בלי צוות מלא`),
-      ex(o.unstaffed_soon ? 0 : o.unstaffed_week, 'warn', `${N(o.unstaffed_week)} ימים השבוע בלי צוות מלא`),
-      ex(o.ended_open, 'warn', `${N(o.ended_open)} הסתיימו ולא נסגרו`)] }),
+      ex(o.unstaffed_soon, 'bad', Q(o.unstaffed_soon, 'יום קרוב אחד בלי צוות מלא', 'ימים קרובים בלי צוות מלא')),
+      ex(o.unstaffed_soon ? 0 : o.unstaffed_week, 'warn', Q(o.unstaffed_week, 'יום אחד השבוע בלי צוות מלא', 'ימים השבוע בלי צוות מלא')),
+      ex(o.ended_open, 'warn', Q(o.ended_open, 'פרויקט אחד הסתיים ולא נסגר', 'פרויקטים הסתיימו ולא נסגרו'))] }),
   money: m => ({
     key: m.unbilled ? K(`בוצע ולא חויב ${ILS(m.unbilled_value)}`, `${N(m.unbilled)} ${m.unbilled === 1 ? 'פרויקט' : 'פרויקטים'}`) : 'אין עבודות שממתינות לחיוב',
-    ex: [ex(m.unbilled_unknown, 'warn', `${N(m.unbilled_unknown)} בלי סכום מההצעה`)] }),
+    ex: [ex(m.unbilled_unknown, 'warn', Q(m.unbilled_unknown, 'אחד בלי סכום מההצעה', 'בלי סכום מההצעה'))] }),
   people: p => ({
-    key: K(p.pending ? `${N(p.pending)} בקשות ממתינות` : 'אין בקשות ממתינות', p.out_today ? `${N(p.out_today)} בחופש היום` : ''),
-    ex: [ex(p.pending_old, 'warn', `${N(p.pending_old)} ממתינות יותר מ-3 ימים`)] }),
+    key: K(p.pending ? Q(p.pending, 'בקשה אחת ממתינה', 'בקשות ממתינות') : 'אין בקשות ממתינות', p.out_today ? Q(p.out_today, 'עובד אחד בחופש היום', 'בחופש היום') : ''),
+    ex: [ex(p.pending_old, 'warn', Q(p.pending_old, 'אחת ממתינה יותר מ-3 ימים', 'ממתינות יותר מ-3 ימים'))] }),
   fleet: f => ({
     key: f.drones ? `<bdi dir="ltr" class="num">${f.ok}/${f.drones}</bdi> רחפנים כשירים` : 'אין רחפנים רשומים',
-    ex: [ex(f.grounded, 'bad', `${N(f.grounded)} ${f.grounded === 1 ? 'מקורקע' : 'מקורקעים'}`), ex(f.service_due, 'warn', `${N(f.service_due)} לטיפול השבוע`)] }),
+    ex: [ex(f.grounded, 'bad', `${N(f.grounded)} ${f.grounded === 1 ? 'מקורקע' : 'מקורקעים'}`), ex(f.service_due, 'warn', Q(f.service_due, 'אחד לטיפול השבוע', 'לטיפול השבוע'))] }),
   purchase: p => ({
     key: p.low_stock ? `מלאי נמוך: ${N(p.low_stock)} ${p.low_stock === 1 ? 'פריט' : 'פריטים'}` : 'המלאי מעל המינימום',
     ex: [] }),
   safety: s => ({
-    key: s.soon ? `${N(s.soon)} פגים בחודש הקרוב` : s.expired ? 'שאר המסמכים בתוקף לחודש הקרוב' : 'הכל בתוקף לחודש הקרוב',
+    key: s.soon ? Q(s.soon, 'מסמך אחד פג בחודש הקרוב', 'פגים בחודש הקרוב') : s.expired ? 'שאר המסמכים בתוקף לחודש הקרוב' : 'הכל בתוקף לחודש הקרוב',
     ex: [ex(s.expired, 'bad', `${N(s.expired)} ${s.expired === 1 ? 'פג תוקף' : 'פגו תוקף'}`)] }),
 };
 const DATA = { sales: 'sales', ops: 'ops', money: 'money_row', people: 'people', fleet: 'fleet', purchase: 'purchase', safety: 'safety' };
@@ -80,16 +83,30 @@ function rows(d) {
     const extra = b.k === 'ops' ? `<a class="mg-chip" href="#/dispatch">${icon('calendar', 16)}<span>לוח שיבוץ</span></a>` : '';   // טל: לחיצה אחת ללוח
     return `<div class="mg-row${e.some(x => x.tone === 'bad') ? ' has-bad' : ''}"><a class="mg-go" href="${b.home}" data-br="${b.k}">
       <span class="mic">${icon(b.ic, 20)}</span><span class="grow"><b>${b.t}</b><small class="mg-key">${r.key}</small>
-      ${e.length ? `<small class="mg-ex">${e.map(x => `<span class="${x.tone}">${x.tone === 'bad' ? '<i class="dot bad" aria-hidden="true"></i>' : ''}${x.t}</span>`).join('<span class="sep" aria-hidden="true">·</span>')}</small>` : ''}</span>
+      ${e.length ? `<small class="mg-ex">${e.map(x => `<span class="${x.tone}">${x.tone === 'bad' ? '<i class="dot bad" aria-hidden="true"></i>' : ''}${x.t}</span>`).join('')}</small>` : ''}</span>
       <span class="chev">${icon('chev', 16)}</span></a>${extra}</div>`;
   }).join('');
 }
 // ---------- השבוע מול שבוע שעבר: חץ ניטרלי (לא אדום / ירוק) ----------
 function week(w) {
   const it = (t, p) => { if (!p) return ''; const [a, b] = p, d = a - b;
-    return `<span class="mg-wk-it">${t} ${N(a)}${d ? ` <small class="muted">(<bdi dir="ltr">${d > 0 ? '▲' : '▼'}${Math.abs(d)}</bdi>)</small>` : ''}</span>`; };
+    return `<span class="mg-wk-it">${t} ${N(a)}${d ? ` <small class="muted">(${d > 0 ? '▲' : '▼'}\u2009${N(Math.abs(d))})</small>` : ''}</span>`; };
   const L = [it('ימי שטח', w?.field_days), it('לידים חדשים', w?.leads), it('זכיות', w?.wins)].filter(Boolean);
   return L.length ? `<section class="mg-wk"><h3 class="sh">השבוע מול שבוע שעבר</h3><p>${L.join('<span class="sep" aria-hidden="true">·</span>')}</p></section>` : '';
+}
+
+// ---------- 8 שבועות (db/366 mgmt_trend): המספר של השבוע, שינוי מהשבוע שעבר (חץ ניטרלי) ועמודות 8 שבועות. בלי ליים, בלי אדום ----------
+// T = 8 שורות מהישן לחדש. לידים / זכיות = null למי שאינו שותף, ואז השורה לא מוצגת. בלי T (לפני 366): week() הישן
+function trend(T) {
+  const it = (k, t) => {
+    const v = T.map(r => r[k]); if (v.some(x => x == null)) return '';
+    const a = Number(v[7]) || 0, b = Number(v[6]) || 0, d = a - b;
+    const ch = d ? `${d > 0 ? '▲' : '▼'}\u2009${N(Math.abs(d))} משבוע שעבר` : 'כמו שבוע שעבר';   // החץ קודם לקריאה מימין
+    const sr = `${t}: השבוע ${a}, ${d ? (d > 0 ? `${d} יותר` : `${-d} פחות`) + ' משבוע שעבר' : 'כמו שבוע שעבר'}. 8 שבועות: ${v.join(', ')}`;
+    return `<div class="mg-tr-r" role="group" aria-label="${esc(sr)}"><span class="mg-tr-t"><b>${t}</b><small aria-hidden="true">${ch}</small></span>
+      <span class="mg-tr-n" aria-hidden="true">${N(a)}</span>${bars(v, { w: 96, h: 32, label: sr })}</div>`; };
+  const L = [it('field_days', 'ימי שטח'), it('leads', 'לידים חדשים'), it('wins', 'זכיות')].filter(Boolean);
+  return L.length ? `<section class="mg-wk mg-tr" aria-label="8 שבועות"><h3 class="sh">8 שבועות</h3><div class="mg-tr-l">${L.join('')}</div></section>` : '';
 }
 
 export async function renderMgmt(el) {
@@ -100,7 +117,7 @@ export async function renderMgmt(el) {
   const paint = (d, stale) => {
     if (!el.isConnected) return;
     state.waitN = (d.decisions || []).length; dispatchEvent(new CustomEvent('edrone:wait', { detail: state.waitN }));   // התג באפליקציה ובסרגל = מספר ההחלטות
-    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${week(d.week)}
+    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
     // אישור הדגמה / פיילוט מהמסך: אותו RPC כמו בכרטיס העסקה (trial_approve). "לא מאשר" וסיבה: בכרטיס. חסר משהו = הכרטיס
@@ -113,7 +130,9 @@ export async function renderMgmt(el) {
       renderMgmt(el); };
   };
   if (cached) paint(cached, false); else el.innerHTML = `${head}${skeleton('home')}`;
-  const { data, error } = await sb.rpc('mgmt_overview').then(r => r, e => ({ error: e }));
+  // 8 שבועות במקביל. נכשל / עוד לא בשרת (לפני 366) = בשקט, נשאר "השבוע מול שבוע שעבר"
+  const [{ data, error }, tr] = await Promise.all([sb.rpc('mgmt_overview').then(r => r, e => ({ error: e })), sb.rpc('mgmt_trend').then(r => r, e => ({ error: e }))]);
+  if (data && !tr.error && Array.isArray(tr.data)) data.trend = tr.data;
   if (error || !data) {
     if (error) noteErr(error, 'mgmt');
     if (cached) return paint(cached, true);

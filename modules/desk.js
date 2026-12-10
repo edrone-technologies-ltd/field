@@ -2,7 +2,7 @@
 // עם הפריטים עצמם ותיקון בלחיצה (ניהול יום, אישור תיקון, "טופל", "סופק", סימון מוכנות). מטריצת התקדמות לפי חזית.
 // המצב (שבוע, מסננים, מיון, פריט פתוח) בכתובת — קישור פותח בדיוק את אותו מקום. j/k שורות · Enter פאנל · Esc סגירה · / חיפוש.
 // קריאה אחת לשרת (desk_week, db/121) + תחזית. בלי כסף — חוץ מ"להוצאת חשבונית" (invoice_queue, db/220+222): שותפים בלבד, השרת אוכף.
-import { sb, state, isManager, isPartner, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, timeAgo, shortName, backBtn, stLabel, replaceHash, nf } from '../lib/core.js';
+import { sb, state, isManager, isPartner, $, $$, esc, icon, isoDay, dm, HE_D1, toast, sheet, timeAgo, shortName, backBtn, stLabel, replaceHash, nf, confirmBox } from '../lib/core.js';
 import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { errText } from '../lib/audit.js';
 import { wxKey } from '../lib/night.js';
@@ -74,7 +74,7 @@ export async function renderDesk(el, qs = '') {
   D.el = $('#dk', el); D.el.addEventListener('click', onClick);
   // תצוגות שמורות: סינון + מיון + לשונית, בשם, לכל משתמש. Alt+1…9 מעבר מהיר
   import('../lib/views.js').then(V => { if (D?.el.isConnected) D.vb = V.viewsBar($('#dkv', D.el), 'desk', { get: () => Object.fromEntries(VK.map(k => [k, D.S[k] === DEF[k] ? '' : D.S[k]])), apply: applyView }); }).catch(() => {});
-  if (isPartner()) loadInv();
+  if (isPartner()) { loadInv(); loadBwd(); }
   await load();
 }
 // 220/222: תור "להוצאת חשבונית" — לשותפים בלבד (גל). קריאה בלבד: אין כתיבה למורנינג ולמאנדי מכאן
@@ -83,6 +83,23 @@ async function loadInv() {
   if (my !== D) return;
   D.inv = error || !data ? null : data;
   if (D.data) { kpis(); if (D.S.sel === '*~inv') panel(); }
+}
+// 363 (כספים כ1): "חויב בלי מסמך מורנינג" — מסומן כחויב, אבל אין מסמך מורנינג מקושר. הצעה לפי ח"פ / סכום / תאריך (לא לפי שם). שותף מקשר.
+// לפני שהשרת מעודכן (אין fin_billed_without_doc) או לא שותף: שגיאה → הקטע לא מוצג
+async function loadBwd() {
+  const my = D, { data, error } = await sb.rpc('fin_billed_without_doc').then(r => r, e => ({ error: e }));
+  if (my !== D) return;
+  D.bwd = error || !data ? null : data;
+  if (D.data && D.S.sel === '*~inv') panel();
+}
+async function linkDoc(b) {
+  const r = (D.bwd?.rows || []).find(x => x.id === b.dataset.p), c = r?.cands.find(x => String(x.doc) === b.dataset.bwd); if (!c) return;
+  const ok = await confirmBox(`לקשר את ${c.t} ${c.no} ל"${r.n || 'הפרויקט'}"?`, { body: `${r.why || ''}. הקישור נרשם ביומן, ואפשר לבטל אותו רק עם סיבה.`, ok: 'קישור' });
+  if (!ok) return;
+  b.disabled = true;
+  const { error } = await sb.rpc('fin_doc_assign_project', { p_doc: c.doc, p_project: r.id, p_note: 'מילוי לאחור: ' + (r.why || ''), p_backfill: true });
+  if (error) { b.disabled = false; return toast(errText(error)); }
+  toast('המסמך קושר', 1600, 'success'); loadInv(); loadBwd();
 }
 function skeleton() { return `<div class="dksk">${'<i></i>'.repeat(7)}</div>`; }
 
@@ -232,11 +249,24 @@ function invPanel(p) {
       ${MONDAY_UI && r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}</div>`).join('');
   p.innerHTML = `<header class="dkph"><div class="grow"><h3>להוצאת חשבונית</h3><small>${head}</small></div><button type="button" class="dkic" id="dkx" aria-label="סגירה">${icon('x', 18)}</button></header>
     <div class="dkpb"><div class="dkinvk"><span>חציון מסיום לחשבונית</span><b>${med}</b></div>
-    ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}</div>`;
+    ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}${bwdSec()}</div>`;
   const was = p.hidden; p.hidden = false; p.classList.remove('out'); if (was) { act('desk:inv'); p.classList.add('in'); setTimeout(() => p.classList.remove('in'), 220); }
   document.body.classList.add('dk-open');
   $('#dkx', p).onclick = close;
+  $$('[data-bwd]', p).forEach(b => { b.onclick = () => linkDoc(b); });
   $$('.dkinvm, [data-inva]', p).forEach(a => a.addEventListener('click', () => act(a.classList.contains('dkinvm') ? 'desk:inv-project' : 'desk:inv-link')));
+}
+const BWD_T = { confident: 'התאמה בטוחה', likely: 'התאמה סבירה · לבדוק', open: 'לא נמצא מסמך · לבדוק במורנינג' };
+function bwdSec() {
+  const R = D.bwd?.rows || []; if (!R.length) return '';
+  const d = v => num2(Math.round(v));
+  return `<section class="dkbwd"><h4>חויב בלי מסמך מורנינג <small>${d(R.length)}</small></h4>` + R.map(r => {
+    const one = r.tier !== 'open' && r.cands.length === 1 ? r.cands[0] : null;
+    const cs = r.cands.slice(0, 3).map(x => `${esc(String(x.t))} ${num2(esc(String(x.no)))} · ${sd(x.d)} · ${ils(x.a)}`).join(' / ');
+    return `<div class="dkr dkinv ${r.tier === 'open' ? '' : 'warn'}"><a class="grow dkinvm" href="#/p/${r.id}"><b>${esc(r.n || 'פרויקט')}</b>
+      <small>${esc(BWD_T[r.tier] || '')} · ${esc(r.why || '')}</small>${cs ? `<small>${cs}</small>` : ''}</a>
+      ${one ? `<button type="button" class="btn ghost sm" data-bwd="${one.doc}" data-p="${r.id}">קישור</button>` : ''}</div>`;
+  }).join('') + '</section>';
 }
 const act = n => import('../lib/track.js').then(m => m.act(n)).catch(() => {});
 

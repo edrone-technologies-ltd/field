@@ -30,10 +30,10 @@ function editSheet(p, S, B, x, done) {
     $('#scok', sh).onclick = async e => {
       const t = $('#sct', sh).value.trim(); if (t.length < 2) { $('#sct', sh).focus(); return toast('מה משתנה?'); }
       const dv = $('#scd', sh).value, av = money ? $('#sca', sh).value : '';
-      e.currentTarget.disabled = true;
+      const b = e.currentTarget; b.disabled = true;
       const { error } = await sb.rpc('scope_change_save', { p_id: x?.id || uid(), p_project: p.id, p_kind: kind, p_title: t, p_building: $('#scb', sh)?.value || null,
         p_days: dv === '' ? null : Number(dv), p_amount: av === '' ? null : Number(av) });
-      if (error) { e.currentTarget.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב')); }
+      if (error) { b.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב')); }
       close(); toast('נשמר'); done();
     };
   });
@@ -48,9 +48,9 @@ function approveSheet(x, money, done) {
     $('#apok', sh).onclick = async e => {
       const n = $('#apn', sh).value.trim(), r = $('#apr', sh).value.trim();
       if (!n) { $('#apn', sh).focus(); return toast('מי אישר?'); } if (!r) { $('#apr', sh).focus(); return toast('מה התפקיד שלו?'); }
-      e.currentTarget.disabled = true;
+      const b = e.currentTarget; b.disabled = true;
       const { error } = await sb.rpc('scope_change_set', { p_id: x.id, p_status: 'approved', p_client_name: n, p_client_role: r });
-      if (error) { e.currentTarget.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב')); }
+      if (error) { b.disabled = false; return toast(errText(error, 'לא נשמר — נסו שוב')); }
       close(); toast('השינוי אושר'); done();
     };
   });

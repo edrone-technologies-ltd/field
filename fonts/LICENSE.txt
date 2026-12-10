@@ -1,0 +1,2 @@
+Heebo, Rubik, JetBrains Mono: SIL Open Font License 1.1 (https://openfontlicense.org).
+מקור: Google Fonts (fonts.gstatic.com), הורדו 09/12/2026. תת-קבוצות: עברית + לטינית (Heebo, Rubik), לטינית (Mono). גופנים משתנים (variable).

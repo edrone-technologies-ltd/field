@@ -7,11 +7,9 @@
 //   עסקאות: מי שיש לו מכירות (שותף / נציג; נציג רואה רק את שלו, בלי סכומים). admin שאינו שותף ותפעול: בלי (אביחי: גיא לא רואה מכירות).
 //   כסף (פרטי חיוב, client_billing): can_see_money() בלבד. ההגנה עצמה ב-RLS; כאן רק לא מציגים.
 import { sb, isManager, isPartner, isRep, hasSales, seesMoney, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, navUrls, isoDay, sheet, toast, replaceHash } from '../lib/core.js';
-import { hideMoneyText } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
-// כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים
-const noMoney = t => hideMoneyText(t) || null;   // core.js — אותו כלל בכל האפליקציה
+// כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים (הרקע: lib/bgnote.js)
 const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,client_id,end_client_id,buildings(id,specs(status))';
 const intl = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? d : d.replace(/^0/, '972'); };
 const local = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? '0' + d.slice(3) : d; };
@@ -225,10 +223,10 @@ export async function renderClient(el, id, sec0 = '') {
   const pane = (k, html) => `<div class="stack lg cl-pane" data-pane="${k}"${k === sec ? '' : ' hidden'}>${html}</div>`;
   el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : back0)}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button>' : ''}</header>
     <div class="stack lg">
+      <div id="cbg"></div>
       ${kpis}
       <div class="tabs scroll-x cl-tabs" role="tablist" aria-label="חלקי התיק">${tabs.map(([k, l]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="${k === sec}">${l}</button>`).join('')}</div>
-      ${pane('general', `${crumbs || facts.length > 1 || noMoney(c.notes) ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div>
-          ${noMoney(c.notes) ? `<small class="muted clamp3">${esc(noMoney(c.notes))}</small>` : ''}</div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
+      ${pane('general', `${crumbs || facts.length > 1 ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div></div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
         ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
           ${kids.length ? `<div class="list">${kids.map(k => { const ns = (sites || []).filter(s => s.client_id === k.id).length; return `<a class="lrow" href="#/client/${k.id}"><span class="grow"><b>${esc(k.name)}</b><small>${[kindName(k.kind), ns ? n1(ns, 'אתר אחד', 'אתרים') : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>` : '<div class="empty-line">עוד אין חברות</div>'}</section>` : ''}
         <div id="cws"></div>
@@ -248,6 +246,7 @@ export async function renderClient(el, id, sec0 = '') {
     $$('[data-sec]', el).forEach(x => x.setAttribute('aria-selected', x === b)); $$('[data-pane]', el).forEach(x => { x.hidden = x.dataset.pane !== k; });
     replaceHash(clientHref(id, k === 'general' ? '' : k), false); });
   $('#cedit') && ($('#cedit').onclick = () => clientSheet(c, A, re));
+  import('../lib/bgnote.js').then(m => m.bgNote($('#cbg', el), c)).catch(() => {});   // v183: רקע על הלקוח בראש התיק (עריכה במקום)
   $('#ckid') && ($('#ckid').onclick = () => addChildSheet(c, A, re));
   $$('[data-site]', el).forEach(b => { b.onclick = e => { if (!e.target.closest('[data-stop]')) siteSheet(S.get(b.dataset.site), names, re); }; b.onkeydown = e => { if (e.key === 'Enter') b.onclick(e); }; });
   // אנשי קשר מכל הרמות, עם תג: הקבוצה (גם בכרטיס חברה שתחתיה), החברות, האתרים ומקבלי השירות. מי רואה איזה איש קשר: RLS (contact_access)

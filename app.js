@@ -241,6 +241,8 @@ function snapShow(h, keepY) {
   snapEl.innerHTML = s.html; app.after(snapEl);   // אחרי #app — חיפוש לפי מזהה מוצא קודם את המסך האמיתי
   snapEl.scrollTop = keepY ? s.y : 0;
   app.classList.add('under');
+  // v183: תמונת המצב לא נשארת אף פעם מעל המסך האמיתי (pointer-events:none + #app מוסתר = "נתקע"), גם אם הטעינה נתקעה או ניווט אחר עקף את snapDone
+  const mine = snapEl; setTimeout(() => { if (snapEl === mine) { snapEl.remove(); snapEl = null; app.classList.remove('under'); } }, 4000);
   return true;
 }
 // כשהמסך האמיתי מוכן (בלי שלד) — מחזירים את מקום הגלילה ומורידים את תמונת המצב. לכל היותר 3 שניות
@@ -298,6 +300,7 @@ async function route(ev) {
   const quiet = ev?.noAnim; if (quiet) freshReads();
   const keepY = !quiet && (d === 'back' || (prev != null && isRootHash(cur) && isRootHash(prev) && cur !== prev));
   const snapped = ev === REFRESH ? snapShow(cur, true) : !quiet && d !== 'same' && cur !== prev && snapShow(cur, keepY);
+  if (!snapped && snapEl) { snapEl.remove(); snapEl = null; app.classList.remove('under'); }
   transition(snapped || quiet ? '' : !ev ? 'fade' : d === 'same' ? '' : prev != null && isRootHash(cur) && isRootHash(prev) ? 'fade' : d === 'back' ? 'back' : 'fwd');
   lastHash = cur; titleReset();
   // מסך שנתקע על שלד טעינה (קליטה חלשה) — אחרי 15 שניות מציעים לנסות שוב במקום להמתין לנצח
@@ -599,8 +602,12 @@ initNav();
 // מזהים (הגובה ירד מתחת למקסימום שנמדד / לגובה המסך) ומכריחים מדידה מחדש בהסתרה והחזרה רגעית של התוכן.
 {
   let maxVH = innerHeight;
-  addEventListener('resize', () => { if (innerWidth < innerHeight) maxVH = Math.max(maxVH, innerHeight); });
+  addEventListener('resize', () => { if (innerWidth < innerHeight && !zoomed()) maxVH = Math.max(maxVH, innerHeight); });
+  // v183 (דיווח 10/12, "לא מצליח לגלול, נתקע"): דף מוגדל (צביטה, או הגדלה אוטומטית של iOS בשדה קטן מ-16px) הוא לא מקלדת.
+  // בהגדלה innerHeight קטן וכל הזזה של התצוגה מפעילה scroll — הריפוי החזיר ל-0 והסתיר/החזיר את #app באמצע המחווה, והגלילה מתה
+  const zoomed = () => (window.visualViewport?.scale || 1) > 1.01;
   const heal = () => {
+    if (zoomed()) return;
     // הדף עצמו לא אמור לגלול (רק #app). אם iOS הזיז אותו (מקלדת/פוקוס) — הכותרת עולה מתחת לשורת הסטטוס והבר התחתון נחתך
     if (scrollY || document.documentElement.scrollTop || document.body.scrollTop) { scrollTo(0, 0); document.body.scrollTop = 0; }
     if (innerWidth > innerHeight || maxVH - innerHeight <= 4) return;

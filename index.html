@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101613" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D1116" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F6F2" media="(prefers-color-scheme: light)">
 <meta name="color-scheme" content="dark light">
 <meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -28,15 +28,17 @@
 <meta name="twitter:description" content="מערכת השטח של E-Drone: אפיונים, ימי שטח, פרויקטים והדרכות">
 <meta name="twitter:image" content="https://edrone-technologies-ltd.github.io/field/og/app.jpg?v=4634b0dee7">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://pshdouedsfaklqdggfst.supabase.co" crossorigin>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://server.arcgisonline.com">
 <link rel="stylesheet" href="styles.css">
-<script>try{var t=localStorage.getItem('edrone-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<!-- גופנים לא חוסמים את הציור הראשון -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Rubik:wght@500;700;800&display=swap" media="print" onload="this.media='all'">
+<!-- גופנים מקומיים (fonts/, ברשימת האופליין): העברית נטענת מראש, כך שאין קפיצה בציור הראשון -->
+<link rel="preload" href="fonts/heebo-hebrew.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/rubik-hebrew.woff2" as="font" type="font/woff2" crossorigin>
+<!-- מצב תצוגה: בחירה ידנית (data-theme) גוברת; אחרת לפי הטלפון (data-scheme). הטוקנים הבהירים מוגדרים פעם אחת ב-styles.css -->
+<script>(function(){var r=document.documentElement,m=matchMedia('(prefers-color-scheme: light)'),s=function(){r.dataset.scheme=m.matches?'light':'dark'};try{var t=localStorage.getItem('edrone-theme');if(t)r.dataset.theme=t}catch(e){}s();m.addEventListener&&m.addEventListener('change',s)})()</script>
 <!-- כל שרשרת הטעינה במקביל (במקום קובץ אחרי קובץ) -->
 <link rel="modulepreload" href="lib/core.js">
 <link rel="modulepreload" href="lib/store.js">
@@ -51,7 +53,7 @@
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@supabase/node-fetch@2.6.15/+esm" crossorigin>
 </head>
 <body>
-<div id="app" class="app"><div class="boot" aria-label="טוען"><img src="icon-192.png" alt="" width="72" height="72"></div></div>
+<div id="app" class="app"><div class="boot" aria-label="טוען"><img src="mark.svg" alt="" width="72" height="72"></div></div>
 <div id="net" class="net" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <div id="sheet" class="sheet" hidden></div>

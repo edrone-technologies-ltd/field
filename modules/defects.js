@@ -39,7 +39,7 @@ export function reportSheet(p, buildings = [], done) {
     const pic = bindCam(sh, 'dfp', 'תמונה');
     $('#dfok', sh).onclick = async e => {
       const t = $('#dft', sh).value.trim(); if (t.length < 2) { $('#dft', sh).focus(); return toast('מה הליקוי?'); }
-      e.currentTarget.disabled = true;
+      const b = e.currentTarget; b.disabled = true;
       try {
         const id = uid(), f = pic(); let ph = null;
         if (f) ph = await addFieldPhoto(f, { kind: 'issue', project_id: p.id, ...($('#dfb', sh)?.value ? { building_id: $('#dfb', sh).value } : {}) });
@@ -47,7 +47,7 @@ export function reportSheet(p, buildings = [], done) {
           p_facade: $('#dff', sh).value.trim() || null, p_source: src, p_client: src === 'client' ? $('#dfcn', sh).value.trim() || null : null, p_photo: ph?.id || null } });
         close(); toast(navigator.onLine ? 'הליקוי נרשם' : 'נשמר בטלפון · יישלח כשיש קליטה');
         await flush().catch(() => {}); done?.();
-      } catch (er) { e.currentTarget.disabled = false; toast(errText(er, 'לא נשמר — נסו שוב')); }
+      } catch (er) { b.disabled = false; toast(errText(er, 'לא נשמר — נסו שוב')); }
     };
   });
 }
@@ -62,14 +62,14 @@ export function fixSheet(d, done) {
     $('#fxpn', sh).textContent = 'תמונת אחרי';
     $('#fxok', sh).onclick = async e => {
       const f = pic(); if (!f) return toast('תיקון נסגר רק עם תמונת אחרי');
-      e.currentTarget.disabled = true;
+      const b = e.currentTarget; b.disabled = true;
       try {
         const today = await sb.from('work_days').select('id').eq('project_id', d.project_id).eq('day', isoDay()).neq('status', 'cancelled').limit(1).then(r => r.data?.[0]?.id || null, () => null);
         const ph = await addFieldPhoto(f, { kind: 'fix', project_id: d.project_id, ...(d.building_id ? { building_id: d.building_id } : {}) });
         await enqueue({ kind: 'rpc', fn: 'defect_fix', qk: 'photos:' + ph.id, args: { p_id: d.id, p_photo: ph.id, p_note: $('#fxn', sh).value.trim() || null, p_day: today } });
         close(); toast(navigator.onLine ? 'סומן "תוקן" · ממתין לאישור המדווח' : 'נשמר בטלפון · יישלח כשיש קליטה');
         await flush().catch(() => {}); done?.();
-      } catch (er) { e.currentTarget.disabled = false; toast(errText(er, 'לא נשמר — נסו שוב')); }
+      } catch (er) { b.disabled = false; toast(errText(er, 'לא נשמר — נסו שוב')); }
     };
   });
 }

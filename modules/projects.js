@@ -1,11 +1,12 @@
 // פרויקטים: מרכז הביצוע. סקירה ממאנדי + אתר ואפיון, תכנית עבודה מהאפיון, שיבוץ ימים, צ׳אט צוות, תקלות וסיכום.
-import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, seesMoney } from '../lib/core.js';
+import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, hasSales, seesMoney } from '../lib/core.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { availability } from '../lib/avail.js';
 import { facadeOrder } from '../lib/sun.js';
 import { isNight, nightRange, nightTag, nightToggleHtml, bindNight } from '../lib/night.js';
 import { dtTag, dtPickHtml, bindDtPick, isWorkDay, SHORT as DT_SHORT, cancelWhy, cancelNote } from '../lib/daytype.js';
 import { errText } from '../lib/audit.js';
+import { ring } from '../lib/viz.js';   // v6: טבעת התקדמות (SVG, בלי ספרייה)
 import { sb, state, can, isManager, cache, enqueue, signedUrls, covers, coverArt, folderGrid, sheet, icon, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, isoDay, dayLabel, dm, ask, confirmBox, backBtn, HE_D1, leadMark, coverFor, skeleton } from '../lib/core.js';
 
 const ARCHIVE = 'group_mm5052gw';
@@ -143,9 +144,11 @@ export async function renderProject(el, id, tab = 'o') {
   const T0 = isoDay(), OPENP = isOpenProject(p);
   // מסך אחד (אביחי 18/10): כותרת · שורת מצב · מונים + צעד הבא · פתוח · תכנית עבודה · תיק הפרויקט · אפיון · צ׳אט | ימי שטח
   const showSpec = p.site_id && (M || can('specs'));
+  const BG = p.client_id && (seesMoney() || hasSales());   // v183: רקע על הלקוח — שותפים ומכירות (it-security: לא למנהל תפעול, הסינון של כסף בטקסט חופשי הוא הערכה)
   el.innerHTML = `<div class="pj">
     <header class="phead pjhead">${backBtn('#/projects')}<span class="grow"><h1>${esc(p.name)}</h1><small class="pjsub">${esc([p.client_name, p.service].filter(Boolean).join(' · '))}</small></span>
       <button type="button" class="hbtn" id="pjnew" aria-label="חדש">${icon('plus', 22)}</button></header>
+    ${BG ? '<div id="pjbg"></div>' : ''}
     <div class="pjstat" id="pjstat"></div>
     <div class="pjcnt" id="pjcnt"></div>
     <div class="pjgrid">
@@ -166,6 +169,7 @@ export async function renderProject(el, id, tab = 'o') {
     </div></div>`;
   // צ׳אט: כמה לא נקראו (צוות שטח + לפני ביצוע של האתר)
   import('./chat.js').then(async m => { const n = m.unreadOf(await m.workUnread(), { project: p }); const b = $('#fchatb', el); if (n && b) b.innerHTML = m.ubadge(n); }).catch(() => {});
+  if (BG && navigator.onLine) sb.from('clients').select('id,name,notes').eq('id', p.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#pjbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#pjbg', el), c)); }, () => {});
   const nw = $('#pjnew', el); if (nw) nw.onclick = () => import('./reports.js').then(m => m.newReport(id));
   // סעיף מקופל נטען בפתיחה הראשונה
   const lazy = (fid, fn) => { const f = $('#' + fid, el); if (!f) return; let done = false; f.addEventListener('toggle', () => { if (f.open && !done) { done = true; fn(); } }); };
@@ -338,7 +342,7 @@ export async function renderProject(el, id, tab = 'o') {
     const pill = isPartner() ? `<button type="button" class="sttxt slink ${TONE[p.status_label] ?? ''}" data-setst>${esc(stLabel(p.status_label) || 'סטטוס')}</button>`
       : `<b class="sttxt ${TONE[p.status_label] ?? ''}">${esc(stLabel(p.status_label))}</b>`;
     const dayTxt = tot ? (doneW >= tot ? (tot === 1 ? 'יום העבודה בוצע' : `${mono(String(tot))} ימי עבודה בוצעו`) : `יום ${mono(String(cur))} מתוך ${mono(String(tot))} ימי עבודה`) : '';
-    $('#pjstat', el).innerHTML = `${p.engagement === 'פיילוט' ? '<b class="sttxt pilot">פיילוט</b>' : ''}${pill}
+    $('#pjstat', el).innerHTML = `${tot ? ring(Math.round(Math.min(doneW, tot) / tot * 100), { size: 44, stroke: 5, label: `${Math.min(doneW, tot)} מתוך ${tot} ימי עבודה בוצעו` }) : ''}${p.engagement === 'פיילוט' ? '<b class="sttxt pilot">פיילוט</b>' : ''}${pill}
       ${dayTxt ? `<button type="button" class="slink" data-goday="${curDay?.id || ''}">${dayTxt}</button>` : ''}
       ${nx ? `<a class="slink strong" href="#/day/${nx.id}">${nx.day === T0 ? 'היום' : 'הבא: ' + esc(dayLabel(nx.day))}${nx.report_time ? ', יציאה ' + mono(nx.report_time.slice(0, 5)) : ''}${nx.site_arrival ? ' · באתר ' + mono(nx.site_arrival.slice(0, 5)) : ''}</a>` : ''}`;
     const g = $('[data-goday]', el); if (g) g.onclick = () => focusDay(g.dataset.goday);
