@@ -1,10 +1,12 @@
-// כסף · תזרים (כ-cash, ממשק): #/cash (תזרים), #/cash/bank (בנק, cashbank.js), #/cash/floor (רצפה ומעטפות), #/cash/books (לרו"ח).
+// כסף · תזרים (כ-cash, ממשק): #/cash (תזרים), #/cash/bank (בנק, cashbank.js), #/cash/books (לרו"ח, מכפתור בתחתית הבנק).
+// פישוט 10/12 (אביחי: "לא הבנתי את הרצפה"): שתי לשוניות, הרצפה = "קו אדום" בשורה אחת, גרף עם קו אחד + הקו האדום,
+// מתג "מה אם לקוחות יאחרו" במקום שלושה תרחישים. #/cash/floor מפנה לתזרים. הנתונים (מעטפות, כרית, טווח) נשארים במנוע.
 // שותפים בלבד (isPartner; השער ב-app.js מחזיר לבית בשקט, והשרת חוסם כל קריאה ב-can_see_money()). מקור: db/376, 375, 380.
 // אב-טיפוס ועיצוב: ~/edrone-wt/cash-design (CONCEPT.md, DATA_CONTRACT.md). החלטות אביחי 10/12: רצפה מדורגת (אדום = החלטה 14, "כסף שלנו", יעד כרית),
 // במחשב בלי לוח 13 עמודות (רק השבוע הנבחר, כמו בטלפון), הזמן משמאל לימין, יתרה יומית בתצוגה שבועית (השפל = היום הנמוך), צנרת = מתג,
 // קו "אם כולם היו משלמים בזמן", פס טווח מ-P90, דיוק התחזית.
 // ליים אחד במסך: "לשמור" במה-אם, אחרת "לנסות" של מה לעשות עכשיו, אחרת העלאת קובץ ראשון. אדום רק מתחת לרצפה ולקו הרצפה.
-import { sb, state, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, enqueue, isPartner, backBtn, skeleton } from '../lib/core.js';
+import { sb, state, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, enqueue, isPartner, backBtn, skeleton, dm } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { ring } from '../lib/viz.js';
 import * as C from '../lib/cash.js';
@@ -12,32 +14,77 @@ import { notesBtn, bindNotes } from '../lib/cashnotes.js';
 import * as P from '../lib/cashplan.js';
 
 const { money, ils, D } = C;
-const TABS = [['', 'תזרים'], ['bank', 'בנק'], ['floor', 'רצפה'], ['books', 'לרו״ח']];
-const S = { sc: 'expected', pipe: false, sel: null, moves: {}, v: null, key: '', acc: null, A: null, over: {} };   // נשמר בין לשוניות (לא בכתובת)
+const TABS = [['', 'תזרים'], ['bank', 'בנק'], ['all', 'הכל']];
+const S = { sc: 'expected', pipe: false, rr: true, ar: false, day: null, moves: {}, v: null, key: '', acc: null, A: null, over: {}, ch: null, mine: 0 };   // נשמר בין לשוניות (לא בכתובת)
 const CK = k => `edrone-cash:${state.user?.id || ''}:${k}`;
 const rd = k => { try { return JSON.parse(localStorage.getItem(CK(k)) || 'null'); } catch { return null; } };
 const wr = (k, v) => { try { localStorage.setItem(CK(k), JSON.stringify(v)); } catch { /* מקום */ } };
 const gone = e => e?.code === '42501';
+const MOOD = { ok: 'תקין', warn: 'לשים עין', bad: 'לפעול' };
+const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// לפני → אחרי: הכי נמוך היום, והתוספת בירוק. פס קטן, בלי צירים
+function beforeAfter(a, z) {
+  const mx = Math.max(Math.abs(a), Math.abs(z), 1), wa = a <= 0 ? 3 : Math.max(6, a / mx * 100), wz = Math.max(wa + 3, Math.max(0, z) / mx * 100);
+  return `<span class="cs-ba"><span class="cs-bat" aria-hidden="true"><i class="b${a < 0 ? ' neg' : ''}" style="width:${wa.toFixed(1)}%"></i><i class="g" style="inset-inline-start:${wa.toFixed(1)}%;width:${(wz - wa).toFixed(1)}%"></i></span>
+    <small>הכי נמוך עולה מ-${money(a)} ל-<b class="${z < 0 ? 'bad' : ''}">${money(z)}</b></small></span>`;
+}
+// תחזית קודמת (רוח רפאים, וואו 3): שומרים בטלפון יתרה יומית של התצוגה הרגילה, פעם ביום, 10 ימים אחורה.
+// מציגים את הצילום הישן ביותר בשבוע האחרון, מיושר לפי תאריך, ורק אם הוא שונה באמת (מעל 2% בנקודה כלשהי)
+function keepSnap(B, today) {
+  const SK = 'snap:' + (S.rr ? 1 : 0), o = rd(SK) || {}; if (o[today]) return;
+  o[today] = { d0: B.days[0].d, liq: B.days.map(x => Math.round(x.liq)) };
+  for (const k of Object.keys(o)) if (C.diffDays(today, k) > 10) delete o[k];
+  wr(SK, o);
+}
+function snapshot(B, today) {
+  const o = rd('snap:' + (S.rr ? 1 : 0)) || {}, k = Object.keys(o).filter(d => d < today && C.diffDays(today, d) <= 8).sort()[0]; if (!k) return null;
+  const s = o[k], liq = B.days.map(x => { const i = C.diffDays(x.d, s.d0); return x.d >= k && i >= 0 && i < s.liq.length ? s.liq[i] : null; });
+  const span = Math.max(1, ...B.days.map(x => Math.abs(x.liq)));
+  return liq.some((y, i) => y != null && Math.abs(y - B.days[i].liq) > span * 0.02) ? { at: k, liq } : null;
+}
+// ספירה קצרה של המספר הגדול, רק כשהוא משתנה (לא בכל צביעה מחדש)
+function countUp(box, n) {
+  const e = box?.querySelector('bdi'); if (!e) return;
+  if (S.shown === n || REDUCED()) { S.shown = n; return; }
+  const from = S.shown == null ? n * 0.72 : S.shown, t0 = performance.now(), dur = 650; S.shown = n;
+  const f = t => { if (!e.isConnected) return; const k = Math.min(1, (t - t0) / dur), q = 1 - Math.pow(1 - k, 3), x = from + (n - from) * q;
+    e.textContent = `${x < 0 ? '−' : ''}₪${C.K(x)}`; if (k < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+// מעבר בין מצבים: אותם 91 ימים, הקו והקו האדום "זורמים" למקום החדש (420ms). בלי תנועה: מצייר מיד
+function morph(dc, g, prev) {
+  const end = () => C.setPaths(dc, C.chartPaths(g, g.yl, g.yf));
+  const same = prev && prev.yl.every((y, i) => Math.abs(y - g.yl[i]) < 0.5) && prev.yf.every((y, i) => Math.abs(y - g.yf[i]) < 0.5);
+  const n0 = prev?.nt?.length === g.nt.length ? prev.nt : g.nt;
+  if (!prev || same || REDUCED()) return end();
+  dc.classList.add('morph'); const t0 = performance.now(), dur = 420, mix = (a, b, q) => a.map((y, i) => y + (b[i] - y) * q);
+  C.setPaths(dc, C.chartPaths(g, prev.yl, prev.yf, n0));
+  const f = t => { if (!dc.isConnected) return; const k = Math.min(1, (t - t0) / dur), q = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    C.setPaths(dc, C.chartPaths(g, mix(prev.yl, g.yl, q), mix(prev.yf, g.yf, q), mix(n0, g.nt, q)));
+    if (k < 1) requestAnimationFrame(f); else dc.classList.remove('morph'); };
+  requestAnimationFrame(f);
+}
 const missing = e => e?.code === 'PGRST202' || /Could not find the function/i.test(e?.message || '');
 
 // ---------- מעטפת: כותרת, לשוניות, הערות ----------
 export function shell(el, tab, ctx) {
-  el.innerHTML = `<div class="cs" data-tab="${tab || 'cash'}"><header class="phead">${backBtn('#/')}<h1 class="grow">כסף</h1><span id="csage"></span>${notesBtn()}</header>
-    <div class="tabs cs-tabs" role="tablist" aria-label="כסף">${TABS.map(([k, t]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${(tab || '') === k}">${t}</button>`).join('')}</div>
+  const on = tab === 'books' ? 'bank' : tab || '';   // לרו"ח = תחת בנק
+  el.innerHTML = `<div class="cs" data-tab="${tab || 'cash'}"><header class="phead">${backBtn(tab === 'books' ? '#/cash/bank' : '#/')}<h1 class="grow">כסף</h1><span id="csage"></span>${notesBtn()}</header>
+    <div class="tabs cs-tabs" role="tablist" aria-label="כסף">${TABS.map(([k, t]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${on === k}">${t}</button>`).join('')}</div>
     <div id="csb"></div></div>`;
   el.querySelectorAll('.cs-tabs [data-tab]').forEach(b => b.onclick = () => { haptic('tap'); replaceHash('#/cash' + (b.dataset.tab ? '/' + b.dataset.tab : '')); });
   bindNotes(el, ctx);
   return el.querySelector('#csb');
 }
-const age = v => !v?.bank_as_of ? '' : `<span class="cs-age${v.state === 'stale' ? ' stale' : ''}"><i></i>${v.state === 'stale' ? `בנק לפני <bdi dir="ltr" class="num">${Number(v.bank_age_days) || 0}</bdi> ימים` : `בנק עד ${D(v.bank_as_of)}`}</span>`;
 const oops = (t, retry = true) => `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${t}</b>${retry ? `<button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button>` : ''}</div>`;
 const staleNote = at => `<p class="cs-stale">אין חיבור · המספרים נכונים ל-<bdi dir="ltr" class="num">${new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>`;
 
 export async function renderCash(el, sub = '', arg = '') {
   if (!isPartner()) { replaceHash('#/', true); return; }   // לא שותף: בית, בלי הודעה
   if (sub === 'bank') return (await import('./cashbank.js')).renderBank(el, arg);
-  if (sub === 'floor') return renderFloor(el);
+  if (sub === 'floor') { replaceHash('#/cash', true); return; }   // הלשונית הוסרה; קישור ישן → תזרים
   if (sub === 'books') return renderBooks(el);
+  if (sub === 'all') return (await import('./cashexplore.js')).renderExplore(el, arg);   // 389: כל הכסף, סינון, כרטסות, ייצוא
   return renderFlow(el);
 }
 
@@ -45,14 +92,18 @@ export async function renderCash(el, sub = '', arg = '') {
 // תזרים
 // =====================================================================================================
 async function renderFlow(el) {
-  const b = shell(el, '', () => ({ screen: 'cash', scenario: S.sc, pipeline: S.pipe || undefined, week: S.sel ?? S.v?.low_point?.week_idx, line: S.line, tab: S.acc || undefined }));
-  const key = `${S.sc}:${S.pipe ? 1 : 0}`;
+  const b = shell(el, '', () => ({ screen: 'cash', scenario: S.sc, pipeline: S.pipe || undefined, run_rate: S.rr, at_risk: S.ar || undefined, line: S.line, tab: S.acc || undefined }));
+  const key = `${S.sc}:${S.pipe ? 1 : 0}:${S.rr ? 1 : 0}:${S.ar ? 1 : 0}`;
   if (S.key !== key) { S.v = rd('v:' + key); S.key = key; }
-  S.A ||= rd('acc'); P.setServer(rd('reco'));
+  S.A ||= rd('acc'); S.ch ||= rd('ch'); P.setServer(rd('reco'));
   if (S.v) paint(el, b, S.v); else b.innerHTML = `<div class="cs-sk"><i class="skb"></i><i class="skb tall"></i><i class="skb"></i></div>`;
-  const [{ data, error }, ac] = await Promise.all([sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe }).then(r => r, e => ({ error: e })),
+  // 387: ארבעה פרמטרים (קצב רגיל, "אם ישלם"). שרת לפני 387: החתימה הישנה, בלי השכבות
+  const view = () => sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe, p_at_risk: S.ar, p_run_rate: S.rr })
+    .then(r => missing(r.error) ? sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe }) : r).then(r => r, e => ({ error: e }));
+  const [{ data, error }, ac] = await Promise.all([view(),
     sb.rpc('cash_accounts').then(r => r, e => ({ error: e })),   // לפני 381: בלי חשבונות, בשקט
-    sb.rpc('cash_reco_states').then(r => { if (!r.error) { P.setServer(r.data); wr('reco', r.data); } }, () => {})]);   // לפני 382: סימונים בטלפון בלבד
+    sb.rpc('cash_reco_states').then(r => { if (!r.error) { P.setServer(r.data); wr('reco', r.data); } }, () => {}),   // לפני 382: סימונים בטלפון בלבד
+    sb.rpc('cash_changes').then(r => { if (!r.error && r.data) { S.ch = r.data; wr('ch', r.data); } }, () => {})]);   // לפני 383: בלי "מאתמול"
   if (!el.isConnected || S.key !== key) return;
   if (!ac.error && ac.data?.accounts) { S.A = ac.data; wr('acc', ac.data); }
   if (error || !C.okView(data) && data?.state !== 'no_bank') {
@@ -63,15 +114,35 @@ async function renderFlow(el) {
     b.querySelector('[data-retry]')?.addEventListener('click', () => renderFlow(el));
     return;
   }
-  const { days, ...keep } = data; wr('v:' + key, { ...keep, _at: Date.now() });   // בלי days: חוסך מקום בטלפון
+  const { days, ...keep } = data; wr('v:' + key, { ...keep, _at: Date.now() });   // בלי days: המסך מחשב יומי מהשורות (C.model)
   S.v = data; paint(el, b, data);
 }
 const acctOf = id => S.over[id] || S.A?.lines?.[id]?.account || null;
 const accs = () => (S.A?.accounts || []).filter(a => !a.restricted && a.kind === 'current');
-const dayHead = d => `${C.dow(d)} ${D(d)}`;
+// "עודכן היום ב-07:00" / "עודכן עכשיו" (שינוי שלי ב-10 הדקות האחרונות). מקור: cash_changes.updated_at, אחרת זמן הטעינה
+const fresh = v => { const t = Date.now() - S.mine < 6e5 ? Date.now() : Date.parse(S.ch?.updated_at || v.as_of); if (!t) return '';
+  const f = x => new Date(x).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' });
+  const tday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(t)), td = C.todayIL(), yd = C.addDays(td, -1);
+  const txt = Date.now() - t < 120000 ? 'עכשיו' : tday === td ? `היום <bdi dir="ltr" class="num">${f(t)}</bdi>` : tday === yd ? `אתמול <bdi dir="ltr" class="num">${f(t)}</bdi>` : D(tday);
+  return `<span class="cs-age">${txt}</span>`; };
+// בנק ישן מ-3 ימי עסקים (א-ה): שורה שקטה עם העלאה בלחיצה
+function bankOld(v, today) {
+  if (!v.bank_as_of) return ''; let n = 0;
+  for (let d = C.addDays(v.bank_as_of, 1); d < today; d = C.addDays(d, 1)) { const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w !== 5 && w !== 6) n++; }
+  return n > 3 ? `<p class="cs-hl cs-old">הבנק מעודכן עד ${D(v.bank_as_of)}. <a href="#/cash/bank">להעלות קובץ חדש</a></p>` : '';
+}
+// "מאתמול": השינוי בנקודה הכי נמוכה + הסיבה הכי גדולה
+function since() {
+  const c = S.ch; if (!c?.since || !Number(c.delta) || !(c.reasons || []).length) return '';
+  const r = c.reasons[0], L = esc(r.label || '');
+  const why = r.kind === 'bank' ? (r.dir === 'in' ? `נכנס לבנק ${money(r.amount)}${L ? ' מ' + L : ''}` : `יצא מהבנק ${money(r.amount)}${L ? ' ל' + L : ''}`)
+    : r.kind === 'invoice' ? `יצאה חשבונית ל${L} (${money(r.amount)})` : r.kind === 'manual' ? `נוסף ידנית: ${L}` : r.kind === 'new' ? `נוסף ${L}`
+    : r.kind === 'moved' ? `${L} עבר ל-${D(r.date)}` : r.kind === 'amount' ? `הסכום של ${L} השתנה` : `${L} ירד מהתחזית`;
+  return `<p class="cs-hl cs-since">מ${c.since === C.addDays(C.todayIL(), -1) ? 'אתמול' : '-' + dm(c.since)}: הכי נמוך ${Number(c.delta) > 0 ? 'עלה' : 'ירד'} ב-${money(Math.abs(Number(c.delta)))}. ${why}</p>`;
+}
 
 function paint(el, b, v, stale = false) {
-  $('#csage', el).innerHTML = age(v);
+  $('#csage', el).innerHTML = v.state === 'no_bank' || !C.okView(v) ? fresh(v) : '';   // בתזרים: "עודכן" בפס המספרים
   if (v.state === 'no_bank' || !C.okView(v)) {
     b.innerHTML = `<div class="card cs-empty"><div class="cs-empty-g" aria-hidden="true"></div><h2>עוד אין תזרים</h2><p class="muted">התזרים מתחיל מיתרה אמיתית בבנק. אחרי קובץ הבנק הראשון יופיעו כאן 13 שבועות קדימה.</p>
       <a class="btn primary" href="#/cash/bank">להעלות קובץ בנק</a></div>`;
@@ -79,12 +150,18 @@ function paint(el, b, v, stale = false) {
   }
   const AC = accs(); if (S.acc && !AC.some(a => a.code === S.acc)) S.acc = null;
   const acct = S.acc ? AC.find(a => a.code === S.acc) : null;
-  const V = acct ? P.acctView(v, S.A, acct.code, acctOf) : v;   // חשבון: השורות שלו, "רצפה" = סוף המסגרת
+  // קו אדום שהשותף גרר (כמו הסף ב-Float): יתרה בבנק, נשמר בטלפון. ברירת מחדל = הקו של המנוע (סוף המסגרת + כרית)
+  const thr = acct ? null : rd('thr'), lim0 = Number(v.credit_limit) || 0;
+  const V = acct ? P.acctView(v, S.A, acct.code, acctOf) : thr != null ? { ...v, weeks: v.weeks.map(w => ({ ...w, floor: thr + lim0 })) } : v;   // חשבון: השורות שלו, "רצפה" = סוף המסגרת
   const moved = Object.keys(S.moves).length;
-  const B = acct ? C.model(V, {}) : C.base(v), m = moved || acct ? C.model(V, S.moves) : B;
+  const B = C.model(V, {}), m = moved ? C.model(V, S.moves) : B;   // יומי מהשורות, אותה נוסחה כמו השרת
   const low = m.low, bad = Number(low.above_floor) < 0, lineOf = id => m.lines.find(l => l.id === id) || v.lines.find(l => l.id === id);
-  const vsx = n => acct ? (Number(n) < 0 ? 'מעבר למסגרת' : 'לפני סוף המסגרת') : C.vs(n);
-  if (S.sel == null || S.sel < 0 || S.sel > 12) S.sel = low.week_idx;
+  // כל שורה נפתחת: בנק / קצב רגיל = כרטיס קריאה, השאר = הכרטיס המלא (383)
+  const openAny = id => { const L = lineOf(id); if (!L) return; S.line = id;
+    if (L.confidence === 'actual' || String(id).startsWith('b:') || L.source?.type === 'run_rate') return openBank(L, m, bal, AC);
+    openCard(el, id, L); };
+  const today = v.today || C.todayIL();
+  if (!S.day || !m.days.some(x => x.d === S.day)) S.day = today;
   // --- כל הכסף + השפל ---
   const all = AC.reduce((s, a) => s + Number(a.balance || 0), 0), dep = (S.A?.accounts || []).filter(a => a.restricted || a.kind === 'deposit');
   const now = v.now || {};
@@ -92,149 +169,437 @@ function paint(el, b, v, stale = false) {
   const cz = (low.causes || []).slice(0, 3), czSum = (low.causes || []).reduce((s, c) => s + Number(c.amount || 0), 0);
   const hold = low.holding_line_id && lineOf(low.holding_line_id), late = m.lines.find(l => Number(l.scenario_shift_days) > 0);
   const why = cz.length ? `באותו שבוע יוצאים <b>${cz.map(c => esc(c.label)).join(', ')}</b> (${money(czSum)})${late ? `, ו<b>${esc(late.label)}</b> עוד לא שילם` : hold ? `. מחזיק אותך: <b>${esc(hold.label)}</b> ב-${D(hold.date)}` : ''}.` : '';
-  const hero = `<div class="card cs-hero"><div class="cs-lbl">${acct ? esc(P.accName(acct)) + ' · היום' : 'כל הכסף היום'}</div>
+  // שורה 1: כל הכסף · שורה 2: הכי נמוך (יתרה בבנק) · שורה 3: הקו האדום והמרווח. "יתרה" = נזיל פחות המסגרת
+  const lim = acct ? Number(acct.credit_limit) || 0 : Number(v.credit_limit) || 0, bal = liq => Number(liq) - lim;
+  const t0d = m.days[Math.max(0, m.days.findIndex(x => x.d >= today))];
+  const redBal = acct ? -lim : thr != null ? thr : Number(now.floor ?? low.floor) - lim, gapNow = acct ? Number(acct.liquid) : thr != null ? bal(t0d.liq) - thr : Number(now.available ?? (Number(now.liquid) - Number(now.floor)));
+  const cross = m.weeks.find(x => Number(x.min_above_floor) < 0 && (x.min_day || x.end) >= today);
+  const redTxt = r => r < 0 ? `${ils(-r)} מינוס` : r > 0 ? `${ils(r)} בבנק` : 'אפס בבנק';
+  // מצב רוח לכל המסך (צבע עדין בכרטיס ובנהר): תקין / לשים עין / לפעול. אותן מילים כמו בכרטיס במסך ההנהלה
+  const soonAny = AC.some(a => { const lm = Number(a.credit_limit) || 0, bl = Number(a.balance) || 0; return bl < -lm || !!P.firstCross(P.acctView(v, S.A, a.code, acctOf), S.moves); });
+  const mood = bad ? 'bad' : Number(low.above_floor) < Math.max(25000, Math.abs(Number(low.floor) || 0) * 0.2) || (!acct && soonAny) ? 'warn' : 'ok';
+  // רוח הרפאים של התחזית הקודמת (בטלפון הזה): רק בתצוגה הרגילה של כל החברה, בלי שינוי פתוח
+  const plain = !acct && S.sc === 'expected' && !S.pipe && !S.ar && !moved, sn = plain ? snapshot(B, today) : null;
+  // ימי אוויר: עד היום הראשון מתחת לקו האדום (בחשבון: עד סוף המסגרת). סוללה של 13 תאים = 13 שבועות
+  const t0 = Math.max(0, m.days.findIndex(x => x.d >= today));
+  const xi = m.days.findIndex((x, i) => i >= t0 && x.liq - (Number(m.weeks[x.wi]?.floor) || 0) < 0), xd = xi < 0 ? null : m.days[xi].d;
+  const air = xd ? C.diffDays(xd, today) : null;
+  const cells = m.weeks.map(w => `<i class="${!xd || C.addDays(w.start, 6) < xd ? 'on' : 'off'}"></i>`).join('');   // הזמן משמאל לימין, כמו בגרף
+  const warnAcc = !acct && AC.map(a => { const lm = Number(a.credit_limit) || 0, bl = Number(a.balance) || 0; return { a, over: bl < -lm, xd: P.firstCross(P.acctView(v, S.A, a.code, acctOf), S.moves) }; }).find(x => x.over || x.xd);
+  const why1 = bad ? `המרווח נגמר ב-${D(xd || low.date)}` : warnAcc ? `${esc(P.accName(warnAcc.a))} ${warnAcc.over ? 'חרג מהמסגרת' : `יעבור את המסגרת ב-${D(warnAcc.xd)}`}`
+    : mood === 'warn' ? `המרווח קטן ב-${D(low.date)}` : acct ? 'לא עובר את המסגרת ב-13 השבועות' : 'יש אוויר לכל 13 השבועות';
+  const fr = fresh(v);
+  const hero = `<div class="cs-hero3"><div class="cs-lbl">${acct ? esc(P.accName(acct)) + ' היום' : 'כל הכסף היום'}${!acct && dep.length ? ` <span class="muted">(בלי ${dep.map(a => money(a.balance)).join(' ו')} בפיקדון)</span>` : ''}</div>
     <div class="cs-top">${money(topN)}</div>
-    ${acct ? `<small class="muted">מסגרת ${money(acct.credit_limit)} · נשאר בה ${money(Math.min(Number(acct.liquid), Number(acct.credit_limit)))}</small>`
-      : dep.length ? `<small class="muted">${dep.map(a => `${esc(P.accName(a) || a.label)} ${money(a.balance)} בנפרד, לא נספר`).join(' · ')}</small>` : ''}
-    <div class="cs-lowrow"><div class="cs-lbl">הכי נמוך ב-13 השבועות הבאים</div>
-      <div class="cs-big${bad ? ' bad' : ''}">${money(low.above_floor)}<small>${vsx(low.above_floor)} · ${C.dow(low.date)} ${D(low.date)}</small></div></div>
-    ${why && !acct ? `<p class="cs-why">${why}</p>` : ''}</div>`;
-  // --- שבבי חשבון ---
-  const today = v.today || C.todayIL();
-  const chips = AC.length > 1 ? `<div class="cs-accs" role="group" aria-label="חשבון"><button type="button" class="cs-acc all" data-acc="" aria-pressed="${!S.acc}"><b>הכל</b></button>${AC.map(a => {
+    <div class="cs-sub"><span class="cs-subl">הכי נמוך</span> <b class="${bad ? 'bad' : ''}">${money(bal(low.liquid))}</b> <span class="cs-subd">${C.dow(low.date)} ${D(low.date)}</span></div>
+    <div class="cs-moodrow"><p class="cs-mood" role="status"><span class="cs-mtag"><i aria-hidden="true"></i>${MOOD[mood]}</span><span class="cs-mwhy">${why1}</span></p>
+      <div class="cs-bat2" role="img" aria-label="${xd ? `${air} ימי אוויר עד הקו האדום` : '13 שבועות של אוויר'}"><span class="cs-cells" aria-hidden="true">${cells}</span>
+        <span class="cs-air">${xd ? `<b class="num">${air}</b> ימי אוויר` : '<b class="num">13</b> שבועות'}</span></div></div>
+    <p class="cs-meta">${fr ? `עודכן ${fr}` : ''}${v.bank_as_of ? ` · בנק עד ${D(v.bank_as_of)}` : ''}${!acct ? ` · עד הקו האדום ${money(gapNow)}` : ''}</p>
+    ${!acct ? bankOld(v, today) : ''}</div>`;   // "מאתמול" עבר לכפתור התחזית הקודמת (סבב UX 3: הכי נמוך הופיע 4 פעמים)
+  const whyP = why && !acct ? `<p class="cs-why cs-whyb">${why}</p>` : '';
+  // --- חשבונות: שני "מכלים" קטנים. המילוי = כמה מקום נשאר עד סוף המסגרת. לחיצה מסננת, לחיצה נוספת חוזרת להכל ---
+  const chips = AC.length > 1 ? `<div class="cs-tanks" role="group" aria-label="חשבון">${AC.map(a => {
       const av = P.acctView(v, S.A, a.code, acctOf), xd = P.firstCross(av, S.moves), lim = Number(a.credit_limit) || 0, bal = Number(a.balance) || 0;
-      const over = bal < -lim, soon = !over && !!xd, used = lim ? Math.max(0, Math.min(100, -bal / lim * 100)) : 0;
-      return `<button type="button" class="cs-acc${over || soon ? ' bad' : ''}" data-acc="${esc(a.code)}" aria-pressed="${S.acc === a.code}"><b>${esc(P.accName(a))}</b><span class="num">${money(bal)}</span>
-        ${lim ? `<small class="nw">${bal < 0 ? `${money(-bal)} מתוך ${money(lim)}` : `מסגרת ${money(lim)}`}</small><i class="cs-accbar" aria-hidden="true"><i style="width:${used.toFixed(0)}%"></i></i>` : ''}
-        ${over ? '<small class="cs-accw">חרגת מהמסגרת</small>' : soon ? `<small class="cs-accw">${lim ? 'יעבור את המסגרת' : 'ייכנס למינוס'} ב-${D(xd)}</small>` : ''}</button>`; }).join('')}</div>` : '';
-  // --- תרחיש + צנרת ---
-  const seg = `<div class="cs-segw"><div class="seg cs-seg" role="group" aria-label="תרחיש">${['pessimistic', 'expected', 'optimistic'].map(k => { const x = v.scenarios?.[k]?.above_floor;
-      return `<button type="button" data-sc="${k}" aria-pressed="${S.sc === k}">${C.SCEN[k].t}${x != null && !acct ? `<small class="${x < 0 ? 'bad' : ''}">${money(x, true)}</small>` : ''}</button>`; }).join('')}</div>
-    <label class="cs-sw"><input type="checkbox" id="cspipe" ${S.pipe ? 'checked' : ''}><span class="cs-swk" aria-hidden="true"></span>עם הצעות פתוחות</label></div>`;
+      const over = bal < -lim, soon = !over && !!xd, room = lim + bal, fill = lim ? Math.max(0, Math.min(1, room / lim)) : 1, on = S.acc === a.code;
+      const sub = over ? 'חרגת מהמסגרת' : soon ? `${lim ? 'יעבור את המסגרת' : 'ייכנס למינוס'} ב-${D(xd)}` : lim ? (bal < 0 ? `נשאר ${money(room)} במסגרת` : 'המסגרת פנויה') : bal >= 0 ? 'בפלוס' : 'במינוס';
+      return `<button type="button" class="cs-tank2${over || soon ? ' bad' : fill < 0.35 ? ' low' : ''}" data-acc="${esc(a.code)}" aria-pressed="${on}">
+        <span class="cs-tk" aria-hidden="true"><i style="--f:${fill.toFixed(3)}"></i></span>
+        <span class="grow"><b>${esc(P.accName(a))}</b><span class="num cs-tkv">${money(bal)}</span><small class="${over || soon ? 'cs-accw' : ''}">${sub}</small></span>
+        ${on ? `<span class="cs-tkx" aria-hidden="true">${icon('x', 14)}</span>` : ''}</button>`; }).join('')}</div>` : '';
+  // --- שני מתגים: מה אם לקוחות יאחרו (= התרחיש הזהיר) · עם הצעות פתוחות ---
+  // קצב רגיל (387): בבסיס לפי P50; עם "אם לקוחות יאחרו" לפי P90. הטקסט מהשרת: "בלי עבודות חדשות" / "עם קצב רגיל של X ₪ בחודש"
+  const chipSw = (id, on, t, title = '') => `<label class="cs-chipsw"${title ? ` title="${esc(title)}"` : ''}><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span>${t}</span></label>`;
+  const seg = `<div class="cs-chips" role="group" aria-label="מה להראות">${acct ? `<button type="button" class="cs-fchip" data-acc="${esc(acct.code)}">מציג: ${esc(P.accName(acct))} ${icon('x', 13)}</button>` : ''}
+    ${chipSw('cslate', S.sc === 'pessimistic', 'לקוחות מאחרים')}${v.run_rate ? chipSw('csrr', S.rr, 'קצב רגיל', v.run_rate.text || '') : ''}${chipSw('cspipe', S.pipe, '+ הצעות')}</div>`;
   // --- איזון: עד 3 המלצות ---
   const recs = P.plan(v, S.A, acctOf, S.moves);
   const recT = r => r.kind === 'transfer' ? `להעביר ${C.ils(r.amount)} מ${esc(r.from)} ל${esc(r.to)} עד ${D(r.by)}${r.before.length ? `, לפני ${r.before.map(esc).join(' ו')}` : ''}`
     : r.kind === 'bill' ? `להוציא עכשיו חשבוניות על מה שבוצע (${money(r.amount)})`
     : r.kind === 'late' ? `לטלפן ל${esc(r.label)}: מאחר <bdi dir="ltr" class="num">${r.days}</bdi> ימים מעבר לרגיל`
     : r.kind === 'move' ? `לדחות את ${esc(r.label)} ל-${D(r.to)}, עד ${D(r.by)}`
-    : `ניכיון לחשבונית של ${esc(r.label)} (${money(r.amount)})`;
-  const recS = r => [r.kind === 'transfer' ? `${esc(r.to)} לא עובר את המסגרת${r.partial ? ' (חלקי)' : ''}` : r.kind === 'late' ? `שומר על ${money(r.gain)} בשפל` : `השפל ${money(r.gain, true)}`,
+    : `לקבל מהבנק עכשיו את הכסף של החשבונית של ${esc(r.label)} (${money(r.amount)})`;
+  const recS = r => [r.kind === 'transfer' ? `${esc(r.to)} לא עובר את המסגרת${r.partial ? ' (חלקי)' : ''}` : r.kind === 'late' ? `שומר ${money(r.gain)} במרווח` : `המרווח גדל ב-${money(r.gain)}`,
     r.kind === 'transfer' || r.kind === 'move' ? '' : `עד ${D(r.by)}`, r.cost ? `עלות כ-${C.ils(r.cost)}` : 'בלי עלות'].filter(Boolean).join(' · ');
-  const bal = recs.length ? `<h2 class="sh cs-h">איזון</h2><div class="card cs-levs cs-recs">${recs.map(r => `<div class="cs-rec" data-rk="${esc(r.key)}">
-      <div class="grow"><b>${recT(r)}</b><small>${recS(r)}</small></div>
-      <div class="cs-rec-a">${r.kind === 'move' ? `<button type="button" class="btn sm ghost" data-try="${esc(r.line)}" data-to="${esc(r.to)}">לנסות</button>` : ''}
-        <button type="button" class="btn sm ghost" data-done="done">בוצע</button><button type="button" class="link sm" data-done="na">לא רלוונטי</button></div></div>`).join('')}</div>` : '';
-  // --- גרף ---
-  const acc = v.accuracy;
-  const chart = `<div class="card cs-chart"><div class="cs-hz" id="cshz"></div>
-    <div class="cs-leg"><span><i class="fl"></i>${acct ? 'סוף המסגרת' : 'רצפה'}</span>${acct ? '' : '<span><i class="cu"></i>יעד כרית</span><span><i class="band"></i>טווח: מאחרים כמו בעבר ↔ כולם בזמן</span><span><i class="tm"></i>אם כולם היו משלמים בזמן</span>'}${moved ? '<span><i class="gh"></i>לפני השינוי</span>' : ''}</div>
-    <p class="cs-src">${esc(C.SCEN[S.sc].why)}${S.pipe ? ', ועוד הצעות פתוחות לפי הסיכוי' : ''} · ${acc && acc.accuracy_pct != null ? `התחזית ל-4 שבועות קדימה פגעה ב-<b class="num">${Number(acc.accuracy_pct)}%</b>` : 'דיוק התחזית יופיע אחרי 4 שבועות'}</p></div>`;
+  const lowBal = bal(low.liquid), lead = k => k === 0 && !moved ? 'primary' : 'ghost';
+  const ba = r => r.gain > 0 && (r.kind === 'bill' || r.kind === 'move' || r.kind === 'discount') ? beforeAfter(lowBal, lowBal + Number(r.gain)) : `<small>${recS(r)}</small>`;
+  const recH = recs.length ? `<h2 class="sh cs-h">מה לעשות</h2><div class="card cs-levs cs-recs">${recs.map((r, k) => `<div class="cs-rec" data-rk="${esc(r.key)}">
+      <span class="cs-ok" aria-hidden="true">${icon('check', 18)}</span>
+      <div class="grow"><b>${recT(r)}</b>${ba(r)}</div>
+      <div class="cs-rec-a">${r.kind === 'move' ? `<button type="button" class="btn sm ${lead(k)}" data-try="${esc(r.line)}" data-to="${esc(r.to)}">לנסות</button>`
+        : `<button type="button" class="btn sm ${lead(k)}" data-done="done">בוצע</button>`}<button type="button" class="btn sm ghost" data-done="na">לא רלוונטי</button></div></div>`).join('')}</div>` : '';
+  // --- זום על ציר הזמן ---
+  const t0i = Math.max(0, m.days.findIndex(x => x.d >= today)), N0 = m.days.length - 1, yEnd = m.days.findIndex(x => x.d === today.slice(0, 4) + '-12-31');
+  const ZR = { d: [Math.max(0, t0i - 1), Math.min(N0, t0i + 4)], w: [t0i, Math.min(N0, t0i + 6)], m: [t0i, Math.min(N0, t0i + 30)], q: [0, N0], y: [t0i, yEnd > t0i + 3 ? yEnd : N0] };
+  const zm = ZR[S.zm] ? S.zm : 'q', range = ZR[zm];
+  const zoom = `<div class="cs-zoom" role="tablist" aria-label="טווח">${[['d', 'היום'], ['w', 'השבוע'], ['m', 'החודש'], ['q', '13 שבועות'], ['y', 'עד סוף השנה']].map(([k, t]) => `<button type="button" role="tab" data-zm="${k}" aria-selected="${zm === k}">${t}</button>`).join('')}</div>`;
+  // --- האירועים שמזיזים את הקו הכי הרבה (תגיות על הגרף) + "הסיפור ב-3 שורות" ---
+  const short = l => { const t = String(l.label || '').replace(/\s*[·(].*$/, '').trim(), w = t.split(/\s+/); return w.slice(0, t.length > 14 ? 2 : 3).join(' ').slice(0, 16); };
+  const evOf = l => ({ id: l.id, i: m.days.findIndex(x => x.d === l.date), text: short(l), amt: l.dir === 'in' ? Number(l.amount) : -Number(l.amount), k: C.kindOf(l), mv: C.movable(l) });
+  const inRange = l => l.date >= m.days[range[0]].d && l.date <= m.days[range[1]].d;
+  const cz0 = (low.causes || [])[0], upL = m.lines.filter(l => l.dir === 'in' && l.date >= today && l.confidence !== 'actual').sort((p, q) => q.amount - p.amount)[0], r0 = recs[0];
+  const r0line = r0 && (r0.kind === 'move' ? r0.line : r0.kind === 'late' ? r0.key.slice(5) : null);
+  const must = [cz0?.line_id, upL?.id, r0line].filter(Boolean);
+  const evN = 6;
+  const evL = [...new Set([...must, ...m.lines.filter(inRange).sort((p, q) => q.amount - p.amount).map(l => l.id)])].map(id => m.lines.find(l => l.id === id)).filter(l => l && inRange(l)).slice(0, evN * 3);
+  const seenT = new Set(), events = evL.map(evOf).filter(e => e.i >= 0 && !seenT.has(e.text) && seenT.add(e.text)).slice(0, evN).sort((p, q) => p.i - q.i);   // ממוספרים לפי הזמן, משמאל לימין   // שכר חודשי = תגית אחת
+  const czS = (low.causes || []).slice(0, 2), czT = (low.causes || []).reduce((t, c) => t + Number(c.amount || 0), 0);
+  const story = [
+    czS.length ? ['dn', cz0.line_id, `<b>יורד:</b> עד ${D(low.date)} יוצאים ${czS.map(c => esc(c.label)).join(' ו')}${(low.causes || []).length > 2 ? ' ועוד' : ''}, יחד ${money(Math.abs(czT))}`] : null,
+    upL ? ['up', upL.id, `<b>מרים:</b> ${esc(upL.label)} ${money(upL.amount, true)} ב-${D(upL.date)}${upL.date > low.date ? ', אחרי הנקודה הכי נמוכה' : ''}`] : null,
+    ['do', r0line || '', r0 ? `<b>לעשות:</b> ${recT(r0)}` : `<b>לעשות:</b> כלום כרגע. הקו מעל הקו האדום`]].filter(Boolean);
+  const storyH = acct ? '' : `<ol class="cs-story">${story.map(([k, id, t]) => `<li><button type="button" class="cs-st ${k}" data-hl="${esc(id)}">${icon(k === 'dn' ? 'M12 5v14 M6 13l6 6 6-6' : k === 'up' ? 'M12 19V5 M6 11l6-6 6 6' : 'check', 16)}<span>${t}</span></button></li>`).join('')}</ol>`;
+  const canDrag = m.lines.some(l => l.date >= today && C.movable(l)), hint = canDrag && !rd('dragged');
+  const leg = [moved ? '<span><i class="gh"></i>לפני השינוי</span>' : '', sn ? `<button type="button" class="cs-legb" data-snap aria-expanded="${!!S.snapOpen}"><i class="sn"></i>התחזית מ-${D(sn.at)}</button>` : ''].filter(Boolean).join('');
+  const evList = innerWidth < 1024 && events.length ? `<ol class="cs-evl">${events.map((e, n) => `<li><button type="button" class="cs-evi" data-open="${esc(e.id)}"><i class="num">${n + 1}</i><span>${esc(e.text)}</span><b class="num${e.amt > 0 ? ' in' : ''}">${e.amt < 0 ? '−' : '+'}₪${C.K(e.amt)}</b><small>${D(m.days[e.i].d)}</small></button></li>`).join('')}</ol>` : '';
+  const thrChip = thr != null ? `<button type="button" class="cs-fchip" data-thr0>הקו האדום שלי: ${money(thr)} ${icon('x', 13)}</button>` : '';
+  const chart = `<div class="cs-chart3"><div class="cs-strip">${zoom}${seg}${thrChip}</div><div class="cs-hz" id="cshz"></div>${evList}<span class="sr" aria-live="polite" id="cslive"></span>
+    ${leg ? `<div class="cs-leg" id="csleg">${leg}</div>` : ''}${sn && S.snapOpen ? `<div class="cs-snapw">${since() || '<p class="cs-hl cs-since">אין שינוי גדול מאז</p>'}</div>` : ''}
+    ${hint ? `<p class="cs-hint">${icon('M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11.5v-2a1.5 1.5 0 0 1 3 0V12 M14 10.5a1.5 1.5 0 0 1 3 0V12 M17 11.5a1.5 1.5 0 0 1 3 0V16a5 5 0 0 1-5 5h-2a5 5 0 0 1-4.2-2.3L5.5 15a1.5 1.5 0 0 1 2.5-1.6L8 13', 15)}${matchMedia('(pointer:fine)').matches ? 'לוחצים על תשלום לפרטים, גוררים אותו ליום אחר, וגם את הקו האדום' : 'נגיעה בתשלום לפרטים. החזקה וגרירה מזיזה אותו, וגם את הקו האדום'}</p>` : ''}</div>`;
   // --- מה עלול להחמיר (כל החברה) ---
   const inRecs = new Set(recs.filter(r => r.kind === 'late').map(r => r.key.slice(5)));   // לא כופלים את מה שכבר בהמלצות
-  const risks = acct ? [] : (v.levers || []).filter(x => x.kind === 'risk' && !inRecs.has(x.line_id)).map(x => ({ ...x, line: lineOf(x.line_id) })).filter(x => x.line);
-  const risk = risks.length ? `<h2 class="sh cs-h">מה עלול להחמיר</h2><div class="card cs-levs">${risks.map(x => `<div class="cs-lev"><div class="grow"><b>${esc(x.line.label)} משלם ב-${D(x.line.date)}</b>
-      <small>${money(x.amount)} · אם מאחר בחודש: <span class="cs-d${Number(x.delta_low) < 0 ? ' bad' : ''}">${money(x.delta_low, true)}</span> לשפל</small></div></div>`).join('')}</div>` : '';
-  // --- מה אם ---
-  const wi = moved ? `<div class="cs-wi" role="status"><div class="grow">מה אם · <bdi dir="ltr" class="num">${moved}</bdi> ${moved === 1 ? 'שינוי' : 'שינויים'}<br><span class="muted">השפל: ${money(B.low.above_floor)} ←</span> <b class="${bad ? 'bad' : ''}">${money(low.above_floor)}</b></div>
+  const risks = acct ? [] : (v.levers || []).filter(x => x.kind === 'risk' && !x.at_risk && !inRecs.has(x.line_id)).map(x => ({ ...x, line: lineOf(x.line_id) })).filter(x => x.line);
+  // תקבול בסיכון (387): בחוץ מהבסיס; מנוף "אם X ישלם" כאן, לא מתג. לחיצה מכניסה / מוציאה אותו (p_at_risk)
+  const ars = acct ? [] : (v.levers || []).filter(x => x.at_risk);
+  const arT = x => { const d = Number(x.delta_low) || 0, dep = Number(v.at_risk?.total_dependent_out) || 0;
+    return `${money(Number(v.at_risk?.total_in) || Math.abs(Number(x.amount)))}${dep ? ` (ותשלום של ${money(dep)} שתלוי בו)` : ''} · המרווח ${d >= 0 ? 'גדל' : 'קטן'} ב-<span class="cs-d${d < 0 ? ' bad' : ' ok'}">${money(Math.abs(d))}</span>`; };
+  const risk = risks.length || ars.length ? `<h2 class="sh cs-h">מה עלול להשתנות</h2><div class="card cs-levs">${ars.map(x => `<button type="button" class="cs-lev" data-ar aria-pressed="${S.ar}"><div class="grow"><b>${esc(x.label)}</b>
+      <small>${arT(x)}</small></div><span class="btn sm ghost">${S.ar ? 'להוציא' : 'לנסות'}</span></button>`).join('')}${risks.map(x => `<button type="button" class="cs-lev" data-card="${esc(x.line.id)}"><div class="grow"><b>${esc(x.line.label)} משלם ב-${D(x.line.date)}</b>
+      <small>${money(x.amount)} · אם יאחר בחודש, המרווח קטן ב-<span class="cs-d${Number(x.delta_low) < 0 ? ' bad' : ''}">${money(Math.abs(Number(x.delta_low)))}</span></small></div></button>`).join('')}</div>` : '';
+  // חוב פתוח בלי תאריך (385): לא בגרף. "תן לזה תאריך" מכניס לתחזית (cash_debt_date). "לידיעה" = בלי מועד החזר
+  const od = acct ? null : v.open_debts, odI = od?.items || [];
+  const debts = odI.length ? `<h2 class="sh cs-h">חוב פתוח בלי תאריך</h2><div class="card cs-levs cs-debts">${odI.map(x => `<div class="cs-lev"><div class="grow"><b>${esc(x.label)}</b>
+      <small>${money(x.amount)}${x.kind === 'info' ? ' · לידיעה, בלי מועד החזר' : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
+      ${x.kind === 'debt' ? `<button type="button" class="btn sm ghost" data-debt="${esc(x.line_id)}" data-dl="${esc(x.label)}">תן לזה תאריך</button>` : ''}</div>`).join('')}
+      ${Number(od.total) ? `<p class="muted small cs-dsum">סה״כ חוב בלי תאריך: ${money(od.total)}. לא נכלל בגרף עד שיש לו תאריך.</p>` : ''}</div>` : '';
+  // --- מה אם ("לנסות" מההמלצות) ---
+  const one = moved === 1 ? Object.entries(S.moves)[0] : null, oneL = one && m.lines.find(l => l.id === one[0]);
+  const b0 = bal(B.low.liquid), b1 = bal(low.liquid);
+  const wi = moved ? `<div class="cs-wi" role="status"><div class="grow">${oneL ? `<b>להזיז את ${esc(oneL.label)} ל-${D(one[1])}?</b>` : `מה אם · <bdi dir="ltr" class="num">${moved}</bdi> שינויים`}<br><span class="muted">הכי נמוך: ${money(b0)} ←</span> <b class="${bad ? 'bad' : b1 > b0 ? 'up' : ''}">${money(b1)}</b></div>
     <button type="button" class="btn sm ghost" data-undo>לבטל</button><button type="button" class="btn sm primary" data-save>לשמור</button></div>` : '';
-  // --- השבוע הנבחר, לפי יום ---
-  const w = m.weeks[S.sel], wl = m.lines.filter(l => l.week_idx === S.sel).sort((a, c) => a.date < c.date ? -1 : a.date > c.date ? 1 : c.amount - a.amount);
-  const wbad = Number(w.min_above_floor) < 0, byDay = [];
-  for (const l of wl) { const g = byDay[byDay.length - 1]; if (g && g.d === l.date) g.ls.push(l); else byDay.push({ d: l.date, ls: [l] }); }
-  const aTag = id => { const c = acctOf(id), a = AC.find(x => x.code === c); return !acct && AC.length > 1 && a ? `<span class="cs-at">${esc(P.accName(a))}</span>` : ''; };
-  const week = `<div class="card cs-wk${w.zone === 'rough' ? ' rough' : ''}" data-w="${S.sel}">
-    <div class="cs-wk-h"><button type="button" class="cs-wk-nav" data-wk="-1" aria-label="שבוע קודם" ${S.sel === 0 ? 'disabled' : ''}>${icon('chev', 18)}</button>
-      <div class="grow"><b>${S.sel === 0 ? 'השבוע' : 'שבוע ' + (S.sel + 1)}${w.zone === 'rough' ? ' · הערכה' : ''}</b><small><span class="nw">${D(w.start)}–${D(w.end)}</span> · <span class="nw">נכנס ${money(w.inflow)}</span> · <span class="nw">יוצא ${money(w.outflow)}</span></small></div>
-      <div class="cs-wk-v"><b class="${wbad ? 'bad' : ''}">${money(w.min_above_floor)}</b><small>${acct ? (wbad ? 'מעבר למסגרת' : 'לפני סוף המסגרת') : wbad ? 'מתחת לרצפה' : 'מעל הרצפה'} ביום הנמוך</small></div>
-      <button type="button" class="cs-wk-nav next" data-wk="1" aria-label="שבוע הבא" ${S.sel === 12 ? 'disabled' : ''}>${icon('chev', 18)}</button></div>
-    <div class="cs-lns">${byDay.map(g => `<div class="cs-day">${dayHead(g.d)}</div>${g.ls.map(l => `<button type="button" class="cs-ln${l.moved ? ' moved' : ''}${l.can_move === false || l.confidence === 'actual' ? ' fixed' : ''}" data-id="${esc(l.id)}">
-        <span class="grow"><b>${esc(l.label)}${l.moved ? ' <small class="muted">· הוזז</small>' : ''}</b><small><span class="cs-conf ${esc(l.confidence)}">${C.CONF[l.confidence] || ''}</span> · ${C.SRC[l.source?.type] || ''}${aTag(l.id) ? ' · ' + aTag(l.id) : ''}</small></span>
-        <span class="cs-amt">${ils(l.dir === 'in' ? l.amount : -l.amount, true)}</span></button>`).join('')}`).join('') || '<p class="muted cs-none">אין תנועות בשבוע הזה</p>'}</div></div>`;
-  b.innerHTML = `${stale ? staleNote(v._at || v.as_of) : ''}${wi}<div class="cs-grid"><div class="cs-a">${hero}${chips}${bal}${seg}</div><div class="cs-c">${chart}${week}</div><div class="cs-l">${risk}</div></div>`;
-  const hz = $('#cshz', b), draw = () => { if (!hz.isConnected) return; hz.innerHTML = C.horizon(m, V, { W: Math.max(260, hz.clientWidth), h: innerWidth >= 1024 ? 250 : 210, ghost: moved ? B.weeks.map(x => Number(x.min_liquid)) : null, sel: S.sel, floorLabel: acct ? 'סוף המסגרת' : 'רצפה' }); };
+  // --- מה קורה ביום שנבחר (במקום השבוע) ---
+  const di = Math.max(0, m.days.findIndex(x => x.d === S.day)), dd = m.days[di], dl = m.lines.filter(l => l.date === dd.d).sort((a, c) => c.amount - a.amount);
+  const day = `<div class="card cs-dp" id="csdp">
+    <div class="cs-wk-h"><button type="button" class="cs-wk-nav" data-dd="1" aria-label="יום הבא" ${di >= m.days.length - 1 ? 'disabled' : ''}>${icon('chev', 18)}</button>
+      <div class="grow"><b>${C.dow(dd.d)} ${D(dd.d)}${dd.d === today ? ' · היום' : ''}</b><small><span class="nw">בסוף היום ${money(bal(dd.liq))}</span>${dd.in ? ` · <span class="nw">נכנס ${money(dd.in)}</span>` : ''}${dd.out ? ` · <span class="nw">יוצא ${money(dd.out)}</span>` : ''}</small></div>
+      ${dd.d !== today ? '<button type="button" class="btn sm ghost" data-dtoday>השבוע</button>' : ''}
+      <button type="button" class="cs-wk-nav next" data-dd="-1" aria-label="יום קודם" ${di === 0 ? 'disabled' : ''}>${icon('chev', 18)}</button></div>
+    ${stepNote(v, dd.d, acct)}<div class="cs-lns">${dl.map(l => lineRow(l, acct, AC, today)).join('') || '<p class="muted cs-none">אין תנועות ביום הזה</p>'}</div>
+    <div class="cs-add"><button type="button" class="btn sm ghost" data-add="out">+ תשלום</button><button type="button" class="btn sm ghost" data-add="in">+ תקבול</button></div></div>`;
+  b.innerHTML = `${stale ? staleNote(v._at || v.as_of) : ''}${wi}<div class="cs-grid cs-g3 mood-${mood}"><section class="cs-stage" aria-label="תזרים">${hero}${chart}${storyH}</section><div class="cs-a">${chips}${recH}${whyP}</div><div class="cs-c">${day}</div><div class="cs-l">${risk}${debts}</div></div>`;
+  const hz = $('#cshz', b);
+  const draw = () => { if (!hz.isConnected) return;
+    const W = Math.max(260, hz.clientWidth), H = innerWidth >= 1024 ? 360 : 300;
+    const g = C.dayChart(m, { W, h: H, lim, ghost: moved ? B.days.map(x => x.liq) : null, snap: sn?.liq, today, range, events,
+      redLbl: acct ? 'סוף המסגרת' : `${thr != null ? 'הקו שלי' : 'קו אדום'} ${Math.abs(redBal) >= 1000 ? `${redBal < 0 ? '−' : ''}₪${C.K(redBal)}` : '0'}`, marks: innerWidth < 1024, thr: !acct });
+    hz.innerHTML = g.html; const dc = hz.firstElementChild;
+    const rk = range.join(':'), prev = S.geo && S.geo.W === W && S.geo.h === H && S.geo.rk === rk && S.geo.yl.length === g.N ? S.geo : null;
+    S.geo = { W, h: H, rk, yl: g.yl, yf: g.yf, nt: g.nt };
+    C.placeTags(dc, g);
+    if (hint) dc.querySelector('.cs-ev.mv.on')?.classList.add('wig');
+    morph(dc, g, prev);
+    scrub(dc, g, m, bal, di, i => { S.day = m.days[i].d; again(true); }, {
+      V, moves: S.moves, linesOn: d => m.lines.filter(l => l.date === d), lim,
+      open: openAny,
+      openDay: j => { const ls = m.lines.filter(l => l.date === m.days[j].d);
+        if (ls.length === 1) return openAny(ls[0].id);
+        S.day = m.days[j].d; again(true); document.getElementById('csdp')?.scrollIntoView({ block: 'nearest', behavior: REDUCED() ? 'auto' : 'smooth' }); },
+      drop: (id, d) => {
+        const orig = V.lines.find(l => l.id === id)?.date;
+        if (d === orig) delete S.moves[id]; else S.moves[id] = d;
+        S.day = d; wr('dragged', 1);
+        const m2 = C.model(V, S.moves), dl = bal(m2.low.liquid) - bal(m.low.liquid);
+        if (Math.abs(dl) >= 500) toast(`הכי נמוך ${dl > 0 ? 'עלה' : 'ירד'} ב-\u2066₪${C.K(dl)}\u2069`, 2200, dl > 0 ? 'success' : 'warn');
+        again(true);
+      } });
+    if (!acct && !rd('thrSeen')) dc.querySelector('.cs-thr')?.classList.add('wig');
+    if (!acct) thrDrag(dc, g, lim, val => { wr('thr', val); wr('thrSeen', 1); haptic('success'); toast(`הקו האדום עכשיו \u2066${val < 0 ? '−' : ''}₪${C.K(val)}\u2069. הכל מחושב מולו`, 2400); again(true); }); };
   draw();
-  if (!paint.rz) { paint.rz = true; let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const root = document.querySelector('.cs[data-tab="cash"]'); if (root && S.v) paint(root.parentElement, root.querySelector('#csb'), S.v); }, 150); }); }
-  const again = () => { paint(el, b, v, stale); };
-  hz.onclick = e => { const c = e.target.closest('[data-w]'); if (c) { S.sel = +c.dataset.w; haptic('tap'); again(); } };
-  b.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => { const c = x.dataset.acc || null; S.acc = S.acc === c ? null : c; S.sel = null; haptic('tap'); again(); });
-  b.querySelectorAll('[data-sc]').forEach(x => x.onclick = () => { if (S.sc === x.dataset.sc) return; S.sc = x.dataset.sc; S.moves = {}; S.sel = null; haptic('tap'); renderFlow(el); });
+  countUp($('.cs-top', b), topN);
+  if (!paint.rz) { paint.rz = true; let t, w0 = innerWidth; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; clearTimeout(t); t = setTimeout(() => { const root = document.querySelector('.cs[data-tab="cash"]'); if (root && S.v) paint(root.parentElement, root.querySelector('#csb'), S.v); }, 150); }); }
+  const again = (keepScroll) => { const y = keepScroll ? document.querySelector('.app')?.scrollTop : null; paint(el, b, v, stale); if (y != null) document.querySelector('.app').scrollTop = y; };
+  b.querySelectorAll('[data-open]').forEach(x => x.onclick = () => { haptic('tap'); openAny(x.dataset.open); });
+  b.querySelector('[data-thr0]')?.addEventListener('click', () => { wr('thr', null); haptic('tap'); toast('הקו האדום חזר לסוף המסגרת', 2000); again(true); });
+  b.querySelectorAll('[data-zm]').forEach(x => x.onclick = () => { S.zm = x.dataset.zm; haptic('tap'); again(true); });
+  b.querySelectorAll('[data-hl]').forEach(x => x.onclick = () => { const id = x.dataset.hl; haptic('tap');
+    if (!id) return b.querySelector('.cs-recs')?.scrollIntoView({ block: 'center', behavior: REDUCED() ? 'auto' : 'smooth' });
+    const go = () => { const t = b.querySelector(`.cs-ev[data-line="${CSS.escape(id)}"]`); b.querySelectorAll('.cs-ev.hl').forEach(e => e.classList.remove('hl'));
+      if (t && !t.hidden) { t.classList.add('hl'); setTimeout(() => t.classList.remove('hl'), 2400); b.querySelector('.cs-hz')?.scrollIntoView({ block: 'nearest', behavior: REDUCED() ? 'auto' : 'smooth' }); }
+      else openAny(id); };
+    if (!b.querySelector(`.cs-ev[data-line="${CSS.escape(id)}"]`) && S.zm && S.zm !== 'q') { S.zm = 'q'; again(true); requestAnimationFrame(() => { const nb = document.getElementById('csb'); nb?.querySelector(`[data-hl="${CSS.escape(id)}"]`)?.click(); }); return; }
+    go(); });
+  b.querySelector('[data-snap]')?.addEventListener('click', () => { S.snapOpen = !S.snapOpen; haptic('tap'); again(true); });
+  if (plain) keepSnap(B, today);
+  b.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => { const c = x.dataset.acc || null; S.acc = S.acc === c ? null : c; haptic('tap'); again(); });
+  $('#cslate', b).onchange = e => { S.sc = e.target.checked ? 'pessimistic' : 'expected'; S.moves = {}; haptic('tap'); renderFlow(el); };
   $('#cspipe', b).onchange = e => { S.pipe = e.target.checked; S.moves = {}; renderFlow(el); };
-  b.querySelectorAll('[data-wk]').forEach(x => x.onclick = () => { S.sel = Math.max(0, Math.min(12, S.sel + +x.dataset.wk)); again(); });
-  b.querySelectorAll('[data-try]').forEach(x => x.onclick = () => { S.moves[x.dataset.try] = x.dataset.to; S.sel = C.wkIdx(v.weeks[0].start, x.dataset.to); haptic('tap'); again(); });
+  $('#csrr', b)?.addEventListener('change', e => { S.rr = e.target.checked; S.moves = {}; haptic('tap'); renderFlow(el); });
+  b.querySelector('[data-ar]')?.addEventListener('click', () => { S.ar = !S.ar; S.moves = {}; haptic('tap'); renderFlow(el); });
+  b.querySelectorAll('[data-debt]').forEach(x => x.onclick = () => debtDate(el, x.dataset.debt, x.dataset.dl, today));
+  b.querySelectorAll('[data-dd]').forEach(x => x.onclick = () => { S.day = m.days[Math.max(0, Math.min(m.days.length - 1, di + +x.dataset.dd))].d; again(true); });
+  b.querySelector('[data-dtoday]')?.addEventListener('click', () => { S.day = today; again(true); });
+  b.querySelectorAll('[data-try]').forEach(x => x.onclick = () => { S.moves[x.dataset.try] = x.dataset.to; S.day = x.dataset.to; haptic('tap'); again(); });
   // בוצע / לא רלוונטי: משותף לשותפים (cash_reco_set, 382). בלי קליטה: לתור. לפני 382: נשאר בטלפון
   b.querySelectorAll('[data-done]').forEach(x => x.onclick = async () => {
     const key = x.closest('[data-rk]').dataset.rk, st = x.dataset.done, args = { p_key: key, p_state: st };
-    P.dismiss(key, st); haptic('tap'); toast(st === 'done' ? 'סומן כבוצע' : 'הוסר מהרשימה', 1600); again();
+    P.dismiss(key, st); const row = x.closest('.cs-rec');
+    if (st === 'done' && !REDUCED()) { row.classList.add('done'); haptic('success'); toast('סומן כבוצע', 1600, 'tap'); setTimeout(() => el.isConnected && again(true), 760); }
+    else { haptic('tap'); toast(st === 'done' ? 'סומן כבוצע' : 'הוסר מהרשימה', 1600); again(true); }
     if (!navigator.onLine) return enqueue({ kind: 'rpc', fn: 'cash_reco_set', qk: 'cash_reco:' + key, args });
     const { error } = await sb.rpc('cash_reco_set', args);
     if (error && !missing(error)) toast(errText(error, 'הסימון לא נשמר לשותפים'), 3000, 'error');
   });
   b.querySelector('[data-undo]')?.addEventListener('click', () => { S.moves = {}; again(); });
   b.querySelector('[data-save]')?.addEventListener('click', e => save(el, v, e.currentTarget));
-  lineEvents(b, v, m, again);
+  b.querySelectorAll('[data-card]').forEach(x => x.onclick = () => openAny(x.dataset.card));
+  b.querySelectorAll('[data-add]').forEach(x => x.onclick = () => openCard(el, null, null, { dir: x.dataset.add, date: dd.d < today ? today : dd.d }));
 }
 
-// שורה: לחיצה = חלון עם הזזה בשבועות (חלופה נגישה לגרירה) והחלפת חשבון. גרירה: עכבר מיד, מגע בלחיצה ארוכה, נוחתים על עמודה בגרף
-function lineEvents(b, v, m, again) {
-  b.querySelectorAll('.cs-ln').forEach(el => {
-    const L = m.lines.find(l => l.id === el.dataset.id); if (!L) return;
-    const fixed = L.can_move === false || L.confidence === 'actual';
-    let timer = null, ghost = null, st = null, target = null;
-    const at = (x, y) => { const t = document.elementFromPoint(x, y)?.closest('#cshz [data-w]'); return t ? +t.dataset.w : null; };
-    const mark = w => b.querySelectorAll('#cshz [data-w]').forEach(n => n.classList.toggle('drop', +n.dataset.w === w));
-    const begin = e => { ghost = document.createElement('div'); ghost.className = 'cs-ghostdrag'; ghost.textContent = L.label; document.body.appendChild(ghost); el.classList.add('dragging'); move(e); };
-    const move = e => { if (!ghost) return; ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; target = at(e.clientX, e.clientY); mark(target); };
-    const stop = () => { ghost?.remove(); ghost = null; el.classList.remove('dragging'); mark(-1); };
-    if (!fixed) {
-      el.addEventListener('pointerdown', e => { st = { x: e.clientX, y: e.clientY }; if (e.pointerType === 'mouse') timer = 'm'; else timer = setTimeout(() => { try { el.setPointerCapture(e.pointerId); } catch { /* */ } begin(e); haptic('light'); }, 320); });
-      el.addEventListener('pointermove', e => {
-        if (!st) return; const far = Math.hypot(e.clientX - st.x, e.clientY - st.y);
-        if (timer === 'm' && !ghost && far > 6) { try { el.setPointerCapture(e.pointerId); } catch { /* */ } begin(e); }
-        else if (timer && timer !== 'm' && !ghost && far > 8) { clearTimeout(timer); timer = null; }
-        move(e); if (ghost) e.preventDefault();
-      });
-      el.addEventListener('pointerup', () => { if (timer && timer !== 'm') clearTimeout(timer);
-        if (ghost) { const w = target; stop(); if (w != null && w !== L.week_idx) { S.moves[L.id] = C.shiftTo(v, L, w); S.sel = w; again(); } el.dataset.dragged = '1'; setTimeout(() => delete el.dataset.dragged, 50); }
-        timer = null; st = null; });
-      el.addEventListener('pointercancel', () => { stop(); timer = null; st = null; });
-    }
-    el.addEventListener('click', () => { if (el.dataset.dragged) return; S.line = L.id; openLine(v, L, fixed, again); });
+// שורה ברשימה: שם, סימן מקור קטן (בנק / מורנינג / אפליקציה / ידני / שונה), "באיחור", חשבון, סכום
+const ORIGIN = { bank_line: 'בנק', morning_doc: 'מורנינג', to_bill: 'אפליקציה', manual: 'ידני', run_rate: 'קצב רגיל' };
+function lineRow(l, acct, AC, today) {
+  const t = l.source?.type, late = l.overdue || (l.dir === 'in' && t === 'morning_doc' && l.due_date && l.due_date < today);
+  const a = !acct && AC.length > 1 ? AC.find(x => x.code === acctOf(l.id)) : null;
+  const tags = [l.expected_basis === 'user_override' ? 'שונה ידנית' : ORIGIN[t], l.depends_on && 'תלוי בתקבול', a && P.accName(a)].filter(Boolean);
+  const est = l.tag === 'cpa' ? '<span class="cs-est">לפי דוחות רו"ח</span>' : l.estimate || t === 'run_rate' ? '<span class="cs-est">הערכה</span>' : '',   // 391: tag
+    ar = l.at_risk ? '<span class="cs-late">בסיכון</span>' : '';
+  return `<button type="button" class="cs-ln${l.moved ? ' moved' : ''}" data-card="${esc(l.id)}"${t === 'run_rate' ? ' data-ro' : ''}>
+    <span class="grow"><b>${esc(l.label)}</b><small>${ar}${late ? '<span class="cs-late">באיחור</span>' : ''}${est}${tags.map(x => `<span class="cs-at">${esc(x)}</span>`).join('')}</small></span>
+    <span class="cs-amt">${ils(l.dir === 'in' ? l.amount : -l.amount, true)}</span></button>`;
+}
+
+// שינוי מסגרת ביום (384): ירידה / חידוש מונח באותו סכום
+function stepNote(v, d, acct) {
+  const st = (v.credit_steps || []).filter(x => x.date === d && (!acct || !x.account || x.account === acct.code)); if (!st.length) return '';
+  return st.map(x => x.assumed_renewal ? `<p class="cs-step">מניחים שמסגרת האשראי מתחדשת היום באותו סכום, ${money(x.renewed_amount ?? x.limit)}. כדאי לוודא מול הבנק</p>`
+    : `<p class="cs-step">מסגרת האשראי ${Number(x.delta) < 0 ? 'יורדת' : 'עולה'} היום ב-${money(Math.abs(Number(x.delta)))}${x.limit != null ? ` ומגיעה ל-${money(x.limit)}` : ''}</p>`).join('');
+}
+// "תן לזה תאריך": חוב בלי תאריך נכנס לתחזית ביום שנבחר
+function debtDate(el, id, label, today) {
+  drawer(`<div class="cs-card"><div class="cs-np-h"><div class="grow"><h2>${esc(label)}</h2><small class="muted">מתי זה ישולם? מהיום זה ייכנס לגרף</small></div>
+      ${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+    <form class="cs-cf" id="csdd"><label>תאריך<input type="date" id="cfdd" min="${today}" required></label><div class="cs-ls-act"><button type="submit" class="btn primary">לשמור</button></div></form></div>`, (s, close) => {
+    s.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    s.querySelector('#csdd').addEventListener('submit', async e => { e.preventDefault();
+      const d = s.querySelector('#cfdd').value; if (!d) return toast('תאריך', 2000, 'error');
+      const args = { p_line_id: id, p_date: d }; s.querySelectorAll('button,input').forEach(x => x.disabled = true);
+      if (!navigator.onLine) { await enqueue({ kind: 'rpc', fn: 'cash_debt_date', qk: 'cash_debt:' + id, args }); close(); return toast('נשמר בטלפון. יישלח כשיש קליטה', 2400); }
+      const { error } = await sb.rpc('cash_debt_date', args);
+      if (error) { s.querySelectorAll('button,input').forEach(x => x.disabled = false); return toast(errText(error, 'לא נשמר'), 3500, 'error'); }
+      close(); haptic('success'); refresh(el, true); });
   });
 }
-function openLine(v, L, fixed, again) {
-  let w = L.week_idx;
-  const AC = accs(), canAcc = AC.length > 1 && !String(L.id).startsWith('b:');
+
+// סמן: SVG מצויר פעם אחת; הקו, הנקודה והבועה זזים ב-transform. touch-action: pan-y (גלילה אנכית נשארת)
+// גרירה: לחיצה ארוכה (אצבע) או לחיצה וגרירה על סימן (עכבר) מרימה את התשלום הגדול שאפשר להזיז באותו יום.
+// בזמן הגרירה מחשבים מחדש את הקו מהשורות (C.model) ומעדכנים רק את ה-d של הנתיבים. שחרור = "להזיז ל-D?" (cash_move_line ב"לשמור")
+// גרירת הקו האדום למעלה/למטה (עכבר, מגע, חצים). קפיצות של 5K, נשמר בטלפון
+function thrDrag(dc, g, lim, save) {
+  const h = dc.querySelector('.cs-thr'), fl = dc.querySelector('.cs-floor'), lbl = h?.querySelector('span'); if (!h) return;
+  const snap = y => Math.round((g.vY(y) - lim) / 5000) * 5000, yOf = val => g.Yv(val + lim);
+  let on = false, val = null, top = 0;
+  const set = v => { val = v; const y = Math.max(g.padT - 10, Math.min(g.bot, yOf(v)));
+    fl.setAttribute('d', `M${g.px} ${y.toFixed(1)}H${g.W - g.px}`); h.style.top = `${Math.min(g.bot - 14, y + 4).toFixed(1)}px`;
+    lbl.textContent = `קו אדום ${v < 0 ? '−' : ''}₪${C.K(v)}`; };
+  h.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); on = true; top = dc.getBoundingClientRect().top; h.setPointerCapture(e.pointerId); dc.classList.add('thr'); haptic('tap'); });
+  h.addEventListener('pointermove', e => { if (!on) return; e.stopPropagation(); const v = snap(e.clientY - top); if (v !== val) { set(v); haptic('tap'); } });
+  const end = e => { if (!on) return; e.stopPropagation(); on = false; dc.classList.remove('thr'); if (val != null) save(val); };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('touchmove', e => { if (on) e.preventDefault(); }, { passive: false });
+  h.addEventListener('keydown', e => { const k = { ArrowUp: 5000, ArrowDown: -5000 }[e.key]; if (k == null) { if (e.key === 'Enter') { e.stopPropagation(); if (val != null) save(val); } return; }
+    e.preventDefault(); e.stopPropagation(); set((val ?? snap(parseFloat(h.style.top) - 4)) + k); });
+}
+function scrub(dc, g, m, bal, sel, pick, dk) {
+  const cur = dc.querySelector('.cs-cur'), dot = dc.querySelector('.cs-cdot'), bub = dc.querySelector('.cs-bub'), live = document.getElementById('cslive');
+  const tag = dc.querySelector('.cs-drag'), lowM = dc.querySelector('.cs-low'), ann = dc.querySelector('.cs-ann');
+  let i0 = -1, rect = null, down = null, raf = 0, want = -1, lp = 0, drag = null;
+  const bubTxt = i => { const x = m.days[i]; return `<b>${C.dow(x.d)} ${D(x.d)}</b><span>${money(bal(x.liq))}</span>${x.in || x.out ? `<small>${[x.in ? `+${money(x.in)}` : '', x.out ? money(-x.out) : ''].filter(Boolean).join(' ')}</small>` : ''}`; };
+  const show = i => { if (i === i0) return; i0 = i; const x = g.X(i), y = g.Y(i);
+    cur.style.transform = `translateX(${x.toFixed(1)}px)`; dot.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+    bub.innerHTML = bubTxt(i); const bw = bub.offsetWidth || 120; bub.style.transform = `translateX(${Math.max(4, Math.min(g.W - bw - 4, x - bw / 2)).toFixed(1)}px)`;
+    dc.classList.add('on'); dc.setAttribute('aria-valuenow', i); dc.setAttribute('aria-valuetext', bub.textContent);
+    if (down?.touch && m.days[i].n) haptic('tap'); };
+  const at = cx => Math.max(g.a, Math.min(g.b, Math.round((cx - rect.left - g.X(0)) / (g.X(1) - g.X(0)))));
+  const queue = i => { want = i; if (!raf) raf = requestAnimationFrame(() => { raf = 0; show(want); }); };
+  const say = i => { if (live) live.textContent = bub.textContent; };
+  // היום הקרוב (בטווח של אצבע) שיש בו תשלום שאפשר להזיז. strict = עכבר: צריך להיות על הסימן עצמו
+  const near = (cx, cy, strict) => { const i = at(cx); let best = null, lock = null;
+    for (let j = Math.max(g.ti, g.a, i - 5); j <= Math.min(g.b, i + 5); j++) {
+      const dpx = Math.abs(g.X(j) - (cx - rect.left)); if (dpx > (strict ? 10 : 18)) continue;
+      if (strict && Math.abs(g.Y(j) - (cy - rect.top)) > 16) continue;
+      const ls = dk.linesOn(m.days[j].d); if (!ls.length) continue;
+      const mv = ls.filter(C.movable).sort((a, b) => b.amount - a.amount)[0];
+      if (mv && (!best || dpx < best.dpx)) best = { j, dpx, l: mv }; else if (!mv && (!lock || dpx < lock.dpx)) lock = { j, dpx, l: ls[0] };
+    }
+    return best || (lock ? { lock } : null); };
+  const tagAt = (j, html) => { tag.innerHTML = html; const w = tag.offsetWidth || 160; tag.style.transform = `translateX(${Math.max(4, Math.min(g.W - w - 4, g.X(j) - w / 2)).toFixed(1)}px)`; };
+  const low0 = bal(m.low.liquid);
+  const start = c => {
+    drag = { id: c.l.id, label: c.l.label, k: C.kindOf(c.l), from: c.j, j: -1, wi: m.days[c.j].wi };
+    dc.classList.add('drag'); dc.classList.remove('on'); haptic('medium'); to(c.j); };
+  const to = j => {
+    j = Math.max(Math.max(g.ti, g.a), Math.min(g.b, j)); if (j === drag.j) return; drag.j = j;
+    const mv = { ...dk.moves, [drag.id]: m.days[j].d }, m2 = j === drag.from ? m : C.model(dk.V, mv);
+    const yl = m2.days.map(x => g.Yv(x.liq)), nt = C.nets(m2); C.setPaths(dc, C.chartPaths(g, yl, g.yf, nt)); if (S.geo) { S.geo.yl = yl; S.geo.nt = nt; }
+    const li = Math.max(0, m2.days.findIndex(x => x.d === m2.low.date)), lv = bal(m2.low.liquid), up = lv - low0;
+    lowM.style.transform = `translate(${g.X(li).toFixed(1)}px,${yl[li].toFixed(1)}px)`;
+    ann.style.transform = `translate(${Math.min(g.W - 62, Math.max(62, g.X(li))).toFixed(1)}px,${yl[li].toFixed(1)}px)`;
+    ann.innerHTML = `<small>הכי נמוך</small> ${money(lv)}`; ann.classList.toggle('up', up > 0); ann.classList.toggle('bad', Number(m2.low.above_floor) < 0);
+    cur.style.transform = `translateX(${g.X(j).toFixed(1)}px)`;
+    tagAt(j, `<i class="cs-gl ${drag.k}"><svg width="12" height="12" viewBox="0 0 24 24"><path d="${C.GLYPH[drag.k]}"/></svg></i><b>${esc(drag.label)}</b> ${C.dow(m.days[j].d)} ${D(m.days[j].d)}${j !== drag.from && Math.abs(up) >= 500 ? ` <span class="cs-dl${up > 0 ? ' up' : ' dn'}">${up > 0 ? '+' : '−'}₪${C.K(up)}</span>` : ''}`);
+    if (m.days[j].wi !== drag.wi) { drag.wi = m.days[j].wi; haptic('tap'); } };
+  const stop = commit => { if (!drag) return; const d = drag; drag = null; dc.classList.remove('drag');
+    if (commit && d.j !== d.from) return dk.drop(d.id, m.days[d.j].d);
+    C.setPaths(dc, C.chartPaths(g, g.yl, g.yf)); if (S.geo) { S.geo.yl = g.yl; S.geo.nt = g.nt; }
+    lowM.style.transform = `translate(${g.X(g.li).toFixed(1)}px,${g.yl[g.li].toFixed(1)}px)`;
+    ann.style.transform = `translate(${Math.min(g.W - 62, Math.max(62, g.X(g.li))).toFixed(1)}px,${g.yl[g.li].toFixed(1)}px)`;
+    ann.innerHTML = `<small>הכי נמוך</small> ${money(low0)}`; ann.classList.remove('up'); show(sel); };
+  const locked = () => { haptic('warn'); toast('זה כבר בבנק או הערכה כללית. לא זז מהגרף', 2400, 'warn'); };
+  sel = Math.max(g.a, Math.min(g.b, sel)); show(sel); say(sel); dc.classList.remove('on');   // הבועה רק כשנוגעים, לא מכסה תגיות
+  dc.addEventListener('contextmenu', e => e.preventDefault());
+  dc.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });   // בזמן גרירה הדף לא נגלל
+  dc.addEventListener('pointerenter', () => { rect = dc.getBoundingClientRect(); });
+  // תגית של תשלום שזז = ידית גרירה בעצמה
+  const onTag = t => { const ev = t?.closest?.('.cs-ev'); if (!ev) return null; const j = +ev.dataset.di, l = dk.linesOn(m.days[j].d).find(x => x.id === ev.dataset.line);
+    return l && C.movable(l) && j >= g.ti ? { j, dpx: 0, l } : l ? { lock: { j, l } } : null; };
+  dc.addEventListener('pointerdown', e => { rect = dc.getBoundingClientRect(); down = { x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', tg: onTag(e.target) };
+    if (down.touch) { clearTimeout(lp); lp = setTimeout(() => { if (!down || down.moved) return; const c = down.tg || near(down.x, down.y, false); if (c?.l) { start(c); try { dc.setPointerCapture(e.pointerId); } catch { /* */ } } else if (c?.lock) { locked(c.lock); down.moved = true; } }, 420); }
+    else { const c = down.tg || near(e.clientX, e.clientY, true); if (c?.l) down.cand = c; queue(at(e.clientX)); } });
+  dc.addEventListener('pointermove', e => { if (!rect) rect = dc.getBoundingClientRect();
+    if (drag) { to(at(e.clientX)); return; }
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down.moved = true;
+    if (down?.cand && Math.abs(e.clientX - down.x) > 4) { const c = down.cand; down.cand = null; start(c); try { dc.setPointerCapture(e.pointerId); } catch { /* */ } to(at(e.clientX)); return; }
+    if (e.pointerType === 'mouse' && !down) { const c = onTag(e.target) || near(e.clientX, e.clientY, true); dc.classList.toggle('grab', !!c?.l); }
+    if (e.pointerType === 'mouse' || down) queue(at(e.clientX)); });
+  // נגיעה: על תגית = הכרטיס של התשלום; ליד נקודה = התשלום של היום (או רשימת היום); אחרת בוחרים יום
+  const tapAt = (cx, cy) => { const i = at(cx); let best = null;
+    for (let j = Math.max(g.a, i - 3); j <= Math.min(g.b, i + 3); j++) { if (!m.days[j].n) continue;
+      const d = Math.hypot(g.X(j) - (cx - rect.left), (g.Y(j) - (cy - rect.top)) * 0.5); if (d < 22 && (!best || d < best.d)) best = { j, d }; }
+    return best?.j ?? null; };
+  dc.addEventListener('pointerup', e => { clearTimeout(lp); if (drag) { down = null; return stop(true); } if (!down) return; const i = at(e.clientX), dn = down; down = null;
+    if (dn.moved) { show(i); say(i); return; }
+    // הגיליון נפתח ב-pointerup; ה-click שבא אחריו היה נוחת על הרקע שלו וסוגר אותו מיד
+    const eat = () => { const f = x => { x.stopPropagation(); x.preventDefault(); }; addEventListener('click', f, { capture: true, once: true }); setTimeout(() => removeEventListener('click', f, { capture: true }), 450); };
+    const ev = e.target.closest?.('.cs-ev'); if (ev) { haptic('tap'); eat(); return dk.open(ev.dataset.line); }
+    const j = tapAt(e.clientX, e.clientY); if (j != null) { show(j); haptic('tap'); eat(); return dk.openDay(j); }
+    show(i); say(i); pick(i); });
+  dc.addEventListener('pointercancel', () => { clearTimeout(lp); down = null; if (drag) return stop(false); show(sel); });   // גלילה אנכית לקחה את המגע
+  dc.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { dc.classList.remove('grab'); show(sel); } });
+  dc.addEventListener('keydown', e => {
+    if (drag && e.key === 'Escape') { e.preventDefault(); return stop(false); }
+    const k = { ArrowRight: 1, ArrowLeft: -1, PageDown: 7, PageUp: -7 }[e.key];
+    if (k != null) { e.preventDefault(); const i = Math.max(g.a, Math.min(g.b, (i0 < 0 ? sel : i0) + k)); show(i); say(i); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const i = e.key === 'Home' ? Math.max(g.a, g.ti) : g.b; show(i); say(i); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const i = i0 < 0 ? sel : i0; if (m.days[i].n) dk.openDay(i); else pick(i); }
+  });
+}
+
+// ---------- הכרטיס: כל תשלום / תקבול. גיליון בטלפון, מגירה במחשב. עריכה משותפת (cash_line_edit, 383) ----------
+const STATUS = { expected: 'צפוי', paid: 'שולם', late: 'באיחור', cancelled: 'בוטל' };
+const FIELD = { date: 'תאריך', amount: 'סכום', status: 'מצב', note: 'הערה', add: 'נוסף', account: 'חשבון' };
+function drawer(html, mount) {
+  if (innerWidth < 1024) return sheet(html, (s, close) => mount(s, close));
+  document.querySelector('.cs-drawer')?.remove();
+  const d = document.createElement('div'); d.className = 'cs-drawer'; d.innerHTML = `<div class="cs-drawer-s" data-x></div><aside class="cs-drawer-p" role="dialog" aria-modal="true">${html}</aside>`;
+  document.body.appendChild(d); const close = () => d.remove();
+  d.querySelector('[data-x]').onclick = close; d.onkeydown = e => { if (e.key === 'Escape') close(); };
+  mount(d, close); d.querySelector('input,button,textarea')?.focus(); return close;
+}
+// שורת בנק שכבר קרתה (או הערכת קצב רגיל): כרטיס קריאה בלבד. בלי קריאה לשרת, הכל כבר בתחזית
+function openBank(L, m, bal, AC) {
+  const rr = L.source?.type === 'run_rate', i = m.days.findIndex(x => x.d === L.date), a = AC.find(x => x.code === acctOf(L.id));
+  const ref = L.source?.ref || L.ref || '';
+  const row = (k, v) => v ? `<div class="cs-kv"><small>${k}</small><b>${v}</b></div>` : '';
+  drawer(`<div class="cs-card cs-bank"><div class="cs-np-h"><div class="grow"><h2>${esc(L.label)}</h2><small class="muted">${rr ? 'הערכה לפי הקצב הרגיל' : 'תנועה בבנק'}</small></div>
+      <span class="pill">${rr ? 'הערכה' : 'בבנק'}</span>${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+    <b class="cs-ls-a">${ils(L.dir === 'in' ? L.amount : -L.amount, true)}</b>
+    <div class="cs-kvs">${row('תאריך', `${C.dow(L.date)} ${D(L.date)}`)}${row('תיאור', esc(L.source_text || L.label))}${row('אסמכתא', ref && !rr ? `<bdi class="num">${esc(ref)}</bdi>` : '')}
+      ${row('חשבון', a ? esc(P.accName(a)) : '')}${row(rr ? 'יתרה צפויה בסוף היום' : 'יתרה בסוף היום', i >= 0 ? money(bal(m.days[i].liq)) : '')}</div>
+    <p class="muted cs-ro">${rr ? 'הערכה כללית. משתנה לבד כשנכנסות תנועות בנק' : 'כבר קרה בבנק. לא משנים מכאן'}</p></div>`,
+    (s, close) => s.querySelectorAll('[data-close]').forEach(x => x.onclick = close));
+}
+async function openCard(el, id, L, add = null, after = null) {
+  const AC = accs(), today = S.v?.today || C.todayIL();
+  let c = add ? { dir: add.dir, date: add.date, amount: '', label: '', account: S.acc || (AC.length === 1 ? AC[0].code : null), history: [], status: 'expected' }
+    : L ? { id, label: L.label, dir: L.dir, amount: L.amount, date: L.date, account: acctOf(id), status: 'expected', source_text: '', history: null, readonly: L.confidence === 'actual' } : null;
   const body = () => {
-    const d = C.shiftTo(v, L, w), mm = { ...S.moves }; if (w === L.week_idx) delete mm[L.id]; else mm[L.id] = d;
-    const before = (Object.keys(S.moves).length ? C.model(v, S.moves) : C.base(v)).low, after = C.model(v, mm).low, cur = acctOf(L.id);
-    return `<div class="cs-ls"><div class="cs-ls-h"><div class="grow"><h2>${esc(L.label)}</h2><small class="muted">${L.dir === 'in' ? 'כסף שנכנס' : 'כסף שיוצא'} · <span class="cs-conf ${esc(L.confidence)}">${C.CONF[L.confidence] || ''}</span> · ${C.SRC[L.source?.type] || ''}${L.source?.ref ? ` · <bdi>${esc(L.source.ref)}</bdi>` : ''}</small></div><b class="cs-ls-a">${ils(L.amount)}</b></div>
-      ${canAcc ? `<div class="seg cs-lacc" role="group" aria-label="חשבון">${AC.map(a => `<button type="button" data-setacc="${esc(a.code)}" aria-pressed="${cur === a.code}">${esc(P.accName(a))}</button>`).join('')}</div>` : ''}
-      ${fixed ? '' : `
-      <div class="cs-step"><button type="button" data-s="-1" aria-label="שבוע מוקדם יותר" ${w <= 0 ? 'disabled' : ''}>${icon('chev', 20)}</button>
-        <div class="grow"><b>${C.dow(d)} ${D(d)}</b><small class="muted">${w === L.week_idx ? 'התאריך הנוכחי' : `${w > L.week_idx ? 'מאוחר' : 'מוקדם'} ב-<bdi dir="ltr" class="num">${Math.abs(w - L.week_idx)}</bdi> ${Math.abs(w - L.week_idx) === 1 ? 'שבוע' : 'שבועות'}`}</small></div>
-        <button type="button" class="next" data-s="1" aria-label="שבוע מאוחר יותר" ${w >= 12 ? 'disabled' : ''}>${icon('chev', 20)}</button></div>
-      <p class="cs-delta">הכי נמוך: ${money(before.above_floor)} ← <b class="${after.above_floor < 0 ? 'bad' : ''}">${money(after.above_floor)}</b> · ${D(after.date)}</p>`}
-      ${L.payer_delay_days ? `<p class="muted small">הלקוח משלם בממוצע <bdi dir="ltr" class="num">${Number(L.payer_delay_days)}</bdi> ימים אחרי המועד. התאריך כבר כולל את זה.</p>` : ''}
-      <div class="cs-ls-act"><button type="button" class="btn ghost" data-close>סגירה</button>${fixed ? '' : `<button type="button" class="btn" data-go ${w === L.week_idx && S.moves[L.id] == null ? 'disabled' : ''}>לנסות את התאריך</button>`}</div></div>`;
+    const ro = c.readonly, vals = c.history == null ? '<div class="sk-list"><span class="sk-row"></span></div>' : '';
+    return `<div class="cs-card"><div class="cs-np-h"><div class="grow"><h2>${add ? (add.dir === 'in' ? 'תקבול חדש' : 'תשלום חדש') : esc(c.label)}</h2>
+        ${add ? '' : `<small class="muted">${esc(c.source_text || '')}</small>`}</div>${add ? '' : `<span class="pill ${c.status === 'late' ? 'warn' : ''}">${STATUS[c.status] || ''}</span>`}
+        ${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+      ${!add ? `<b class="cs-ls-a">${ils(c.dir === 'in' ? c.amount : -c.amount, true)}</b>` : ''}
+      <form class="cs-cf" id="cscf">
+        ${add ? `<label>שם<input id="cfl" maxlength="120" required autocomplete="off" placeholder="${add.dir === 'in' ? 'ממי' : 'למי'}"></label>` : ''}
+        <div class="cs-cf2"><label>תאריך<input type="date" id="cfd" value="${esc(c.date)}" min="${today}" ${ro ? 'disabled' : ''}></label>
+          <label>סכום<input id="cfa" inputmode="decimal" value="${c.amount === '' ? '' : Math.round(c.amount)}" ${ro ? 'disabled' : ''} required></label></div>
+        ${AC.length > 1 && !String(id || '').startsWith('b:') ? `<div class="seg cs-lacc" role="group" aria-label="חשבון">${AC.map(a => `<button type="button" data-cacc="${esc(a.code)}" aria-pressed="${c.account === a.code}" ${ro ? 'disabled' : ''}>${esc(P.accName(a))}</button>`).join('')}</div>` : ''}
+        <label>הערה<textarea id="cfn" rows="2" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(c.note || '')}</textarea></label>
+        ${c.series && !ro ? `<div class="seg" role="group" aria-label="על מה"><button type="button" data-ser="0" aria-pressed="true">רק הפעם</button><button type="button" data-ser="1" aria-pressed="false">מעכשיו והלאה</button></div>` : ''}
+        ${ro ? '' : `<div class="cs-ls-act">${add ? '' : c.status === 'paid' || c.status === 'cancelled' ? '<button type="button" class="btn ghost" data-st="open">להחזיר לתזרים</button>'
+          : '<button type="button" class="btn ghost" data-st="paid">זה כבר שולם</button><button type="button" class="btn ghost" data-st="cancelled">בוטל</button>'}<button type="submit" class="btn primary">לשמור</button></div>`}
+      </form>
+      ${add || !after ? '' : `<a class="btn ghost block" href="#/cash/all/l:${encodeURIComponent(id)}" data-allof>כל התנועות של ${esc(c.label)}</a>`}
+      ${add ? '' : `<div class="cs-hist">${vals}${(c.history || []).map(h => `<div class="cs-env"><div class="grow"><b>${esc(FIELD[h.field] || h.field)}${histVal(h)}</b><small>${esc(h.by_name || '')} · ${when(h.at)}</small></div></div>`).join('')}</div>`}</div>`;
   };
-  sheet(body(), (s, close) => {
+  let ser = false;
+  drawer(body(), (s, close) => {
     const bind = () => {
-      s.querySelectorAll('[data-s]').forEach(x => x.onclick = () => { w = Math.max(0, Math.min(12, w + +x.dataset.s)); s.querySelector('.cs-ls').outerHTML = body(); bind(); });
-      s.querySelector('[data-close]')?.addEventListener('click', close);
-      s.querySelector('[data-go]')?.addEventListener('click', () => { if (w === L.week_idx) delete S.moves[L.id]; else { S.moves[L.id] = C.shiftTo(v, L, w); S.sel = w; } close(); again(); });
-      s.querySelectorAll('[data-setacc]').forEach(x => x.onclick = async () => {
-        const code = x.dataset.setacc; if (acctOf(L.id) === code) return;
-        const prev = S.over[L.id]; S.over[L.id] = code; haptic('tap');
-        s.querySelector('.cs-ls').outerHTML = body(); bind(); again();
-        const args = { p_line_id: L.id, p_account: code };
-        if (!navigator.onLine) { await enqueue({ kind: 'rpc', fn: 'cash_line_account_set', qk: 'cash_acc:' + L.id, args }); return toast('נשמר בטלפון. יישלח כשיש קליטה', 2400); }
-        const { error } = await sb.rpc('cash_line_account_set', args);
-        if (error) { if (prev) S.over[L.id] = prev; else delete S.over[L.id]; again(); return toast(errText(error, 'החשבון לא נשמר'), 3000, 'error'); }
-      });
+      s.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+      s.querySelector('[data-allof]')?.addEventListener('click', close);
+      s.querySelectorAll('[data-ser]').forEach(x => x.onclick = () => { ser = x.dataset.ser === '1'; s.querySelectorAll('[data-ser]').forEach(y => y.setAttribute('aria-pressed', y === x)); });
+      s.querySelectorAll('[data-cacc]').forEach(x => x.onclick = () => { c.account = x.dataset.cacc; s.querySelectorAll('[data-cacc]').forEach(y => y.setAttribute('aria-pressed', y === x)); });
+      s.querySelectorAll('[data-st]').forEach(x => x.onclick = () => submit(x.dataset.st));
+      s.querySelector('#cscf')?.addEventListener('submit', e => { e.preventDefault(); submit(null); });
+    };
+    const submit = async st => {
+      const d = s.querySelector('#cfd')?.value, a = Number(String(s.querySelector('#cfa')?.value || '').replace(/[^\d.]/g, '')), note = s.querySelector('#cfn')?.value ?? '';
+      if (!st && (!d || !(a >= 1))) return toast('תאריך וסכום', 2000, 'error');
+      const calls = [];
+      if (add) {
+        const lbl = s.querySelector('#cfl').value.trim(); if (!lbl) return toast('שם', 2000, 'error');
+        calls.push(['cash_line_add', { p: { dir: add.dir, date: d, amount: a, label: lbl, ...(c.account ? { account: c.account } : {}), ...(note.trim() ? { note } : {}) } }]);
+      } else {
+        const p = {}; if (st) p.status = st; else { if (d !== c.date) p.date = d; if (Math.round(a) !== Math.round(c.amount)) p.amount = a; if (ser && c.series && (p.date || p.amount)) p.series = true; }
+        if (note !== (c.note || '')) p.note = note;
+        if (Object.keys(p).length) calls.push(['cash_line_edit', { p_line_id: id, p }]);
+        if (c.account && c.account !== acctOf(id) && !st) calls.push(['cash_line_account_set', { p_line_id: id, p_account: c.account }]);
+      }
+      if (!calls.length) return close();
+      s.querySelectorAll('button,input,textarea').forEach(x => x.disabled = true);
+      if (!navigator.onLine) {
+        for (const [fn, args] of calls) await enqueue({ kind: 'rpc', fn, qk: fn + ':' + (id || Date.now()), args });
+        close(); return toast('נשמר בטלפון. יישלח כשיש קליטה', 2400);
+      }
+      for (const [fn, args] of calls) { const { error } = await sb.rpc(fn, args);
+        if (error) { s.querySelectorAll('button,input,textarea').forEach(x => x.disabled = false); return toast(errText(error, 'לא נשמר'), 3500, 'error'); } }
+      if (c.account && id) S.over[id] = c.account;
+      close(); haptic('success'); if (after) after(); else refresh(el, true);
     };
     bind();
+    if (!add && id) sb.rpc('cash_line_card', { p_line_id: id }).then(({ data, error }) => {
+      if (!s.isConnected) return;
+      if (error) { c.history = []; if (missing(error)) c.readonly = c.readonly || false; else toast(errText(error, 'הפרטים לא נטענו'), 3000, 'error'); }
+      else c = { ...c, ...data, history: data.history || [] };
+      const box = s.querySelector('.cs-card'); if (box) { box.outerHTML = body(); bind(); }
+    });
   });
 }
+// 389: הכרטיס נפתח גם מ"הכל" (שם S לא נטען): אחרי שמירה המסך הקורא מתרענן
+export function openLineCard(el, id, L, after) { S.A ||= rd('acc'); return openCard(el, id, L, null, after); }
+const when = t => { const d = new Date(t); return isNaN(d) ? '' : `<bdi dir="ltr" class="num">${d.toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi>`; };
+const histVal = h => { const a = h.after || {};
+  return a.date ? `: ${D(a.date)}` : a.amount != null ? `: ${ils(a.amount)}` : a.status ? `: ${STATUS[a.status] || 'חזר לתזרים'}` : a.account ? `: ${esc(P.accName((S.A?.accounts || []).find(x => x.code === a.account)) || a.account)}`
+    : a.note !== undefined ? `: ${esc(a.note || 'נמחקה')}` : a.label ? `: ${esc(a.label)}` : ''; };
+// אחרי שינוי: נטען מחדש בלי רענון דף, ומודיעים לאן זז הכי נמוך
+async function refresh(el, mine) {
+  const before = S.v?.low_point; forget(); if (mine) S.mine = Date.now();
+  await renderFlow(el);
+  const lo = S.v?.low_point; if (!lo || !before) return;
+  if (lo.date !== before.date || Number(lo.liquid) !== Number(before.liquid)) toast(`הכי נמוך עכשיו: \u2066${Number(lo.liquid) - (Number(S.v.credit_limit) || 0) < 0 ? '−' : ''}₪${C.K(Number(lo.liquid) - (Number(S.v.credit_limit) || 0))}\u2069 ב-\u2066${dm(lo.date)}\u2069`, 3200, 'success');
+  else toast('נשמר', 1400, 'success');
+}
+export function forget() { S.key = ''; try { Object.keys(localStorage).filter(k => k.startsWith(CK('v:'))).forEach(k => localStorage.removeItem(k)); } catch { /* */ } }
+
 // לשמור: כל הזזה = cash_move_line (משותף, override; לא נוגע במקור). בלי קליטה: לתור, לפי סדר
 async function save(el, v, btn) {
   btn.disabled = true;
@@ -249,43 +614,8 @@ async function save(el, v, btn) {
       if (bad.length) { btn.disabled = false; return toast(bad[0][1].message === 'not_movable' ? 'אחת השורות לא ניתנת להזזה' : errText(bad[0][1], 'לא נשמר'), 3500, 'error'); }
       toast('נשמר כתאריך צפוי חדש. התחזית של כולם מתעדכנת', 2600, 'success');
     }
-    S.moves = {}; try { Object.keys(localStorage).filter(k => k.startsWith(CK('v:'))).forEach(k => localStorage.removeItem(k)); } catch { /* */ }
-    S.key = ''; renderFlow(el);
+    S.moves = {}; refresh(el, true);
   } catch (e) { btn.disabled = false; toast(errText(e, 'לא נשמר'), 3500, 'error'); }
-}
-
-// =====================================================================================================
-// רצפה ומעטפות (תצוגה בלבד)
-// =====================================================================================================
-async function renderFloor(el) {
-  const b = shell(el, 'floor', () => ({ screen: 'floor' }));
-  const c = rd('floor'); if (c) paintFloor(b, c); else b.innerHTML = skeleton('home');
-  const { data, error } = await sb.rpc('cash_floor').then(r => r, e => ({ error: e }));
-  if (!el.isConnected) return;
-  if (error || !data) { if (gone(error)) return replaceHash('#/', true); if (error) noteErr(error, 'cash_floor');
-    if (c) return paintFloor(b, c, true); b.innerHTML = oops(missing(error) ? 'הרצפה עוד לא פעילה בשרת' : 'הרצפה לא נטענה', !missing(error)); b.querySelector('[data-retry]')?.addEventListener('click', () => renderFloor(el)); return; }
-  wr('floor', { ...data, _at: Date.now() }); paintFloor(b, data);
-}
-function paintFloor(b, f, stale = false) {
-  const v = rd('v:expected:0'), cush = v?.now?.cushion, own = v?.now?.own_cash;
-  const parts = (f.parts || []).filter(p => Number(p.amount) > 0), floor = Number(f.floor) || 0, liq = Number(f.liquid) || 0, free = liq - floor, bad = free < 0;
-  const tank = `<div class="cs-tank" role="img" aria-label="מתוך ${C.K(liq)} שאפשר להשתמש בהם, ${C.K(floor)} שמורים לרצפה">${parts.map(p => `<i class="r" style="flex:${Number(p.amount)}"></i>`).join('')}<i class="f${bad ? ' bad' : ''}" style="flex:${Math.max(1, Math.abs(free))}"></i></div>
-    <div class="cs-tank-l"><span style="flex:${Math.max(1, floor)}">שמור לרצפה ${money(floor)}</span><span class="on" style="flex:${Math.max(1, Math.abs(free))}">פנוי ${money(free)}</span></div>`;
-  const cushRow = cush && Number(cush.amount) > 0 ? (() => { const pct = Math.max(0, Math.min(100, free / Number(cush.amount) * 100));
-    return `<div class="cs-env"><div class="grow"><b>יעד כרית: <bdi dir="ltr" class="num">${Number(cush.weeks)}</bdi> שבועות של קבועות</b><small>${money(cush.amount)}${cush.next_step ? ` · עולה בשבוע ב-${D(cush.next_step)}` : ''} · מתמלא מהפנוי</small></div><div class="cs-prog" role="img" aria-label="${Math.round(pct)}%"><i style="width:${pct.toFixed(0)}%"></i></div></div>`; })() : '';
-  const E = f.envelopes || {}, cap = E.cap || [];
-  const envs = `<div class="card"><div class="cs-row"><h2 class="sh grow">מעטפות</h2><span class="pill">תצוגה בלבד</span></div>
-    <p class="muted small">מכל 100 ₪ שנכנסים</p><div class="cs-split">${cap.filter(e => Number(e.pct) > 0).map((e, i) => `<i style="flex:${Number(e.pct)};opacity:${[.35, .5, .65, .8, 1][i] ?? 1}"></i>`).join('')}</div>
-    ${cap.map(e => `<div class="cs-env"><span class="cs-pct num">${Number(e.pct)}</span><div class="grow"><b>${esc(e.label)}</b></div><span class="cs-v">${money(e.amount)}</span></div>`).join('')}
-    <p class="cs-note">נכנס מ-${D(E.period_from)}: ${money(E.received)}. <b>מותר להוציא מהתפעול עד התקבול הבא: ${money(E.ops_left)}</b></p></div>`;
-  const credit = (f.credit || []).map(x => `<div class="cs-env"><div class="grow"><b>מסגרת ב${esc(x.label)}</b><small>בשימוש ${money(x.used)} מתוך ${money(x.limit)}</small></div><div class="cs-prog"><i style="width:${Math.min(100, Number(x.used) / Math.max(1, Number(x.limit)) * 100).toFixed(0)}%"></i></div></div>`).join('');
-  const excl = (f.excluded || []).length ? `<div class="cs-env"><div class="grow"><b>לא נספר</b><small>${f.excluded.map(x => `${esc(x.label)} ${money(x.amount)}`).join(' · ')}</small></div></div>` : '';
-  b.innerHTML = `${stale ? staleNote(f._at || f.as_of) : ''}<div class="cs-grid2"><div class="cs-stack">
-    <div class="card cs-hero"><div class="cs-lbl">מזומן זמין היום</div><div class="cs-big${bad ? ' bad' : ''}">${money(free)}<small>${C.vs(free)}</small></div>
-      <p class="cs-why">מתוך ${money(liq)} שאפשר להשתמש בהם (כולל המסגרת, בלי כסף מוקפא), ${money(floor)} כבר שמורים.${own != null ? ` כסף שלנו, בלי המסגרת: ${money(own)}.` : ''}</p>${tank}</div>
-    <div class="card cs-levs">${parts.map(p => `<div class="cs-env"><div class="grow"><b>${esc(p.label)}</b><small>${p.due ? C.dow(p.due) + ' ' + D(p.due) : 'שמור תמיד'}</small></div><span class="cs-v">${money(p.amount)}</span></div>`).join('')}
-      <div class="cs-env"><div class="grow"><b>הרצפה</b><small>מה שחייב להישאר כדי לשלם את 30 הימים הבאים</small></div><span class="cs-v strong">${money(floor)}</span></div>${cushRow}</div>
-    ${credit || excl ? `<div class="card cs-levs">${credit}${excl}</div>` : ''}</div><div class="cs-stack">${envs}</div></div>`;
 }
 
 // =====================================================================================================

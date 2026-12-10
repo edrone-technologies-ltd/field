@@ -5,7 +5,7 @@ import { sb, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, enqueue, 
 import { SUPABASE_URL, SUPABASE_ANON } from '../config.js';
 import { errText } from '../lib/audit.js';
 import * as C from '../lib/cash.js';
-import { shell } from './cash.js';
+import { shell, forget } from './cash.js';
 
 const { D, agorot } = C;
 export const CAT = { collections: 'גבייה מלקוחות', refunds: 'החזרים', other_in: 'הכנסה אחרת', payroll_net: 'שכר נטו', payroll_tax: 'מס ניכויים וביטוח לאומי', vat: 'מע״מ',
@@ -42,7 +42,8 @@ function paintBank(el, b, s) {
   const rev = toReview ? `<a class="card cs-revc" href="#/cash/bank/review"><div class="grow"><b>לסקור <bdi dir="ltr" class="num">${toReview}</bdi> שורות</b><small class="muted">${li?.auto ? `<bdi dir="ltr" class="num">${Number(li.auto)}</bdi> זוהו לבד · ` : ''}שורה אחת בכל פעם</small></div><span class="btn primary sm">לסקור</span></a>` : '';
   const an = (s.anomalies || []).length ? `<h2 class="sh cs-h">חריגים</h2><div class="card cs-levs">${s.anomalies.slice(0, 8).map(a => `<div class="cs-env"><div class="grow"><b>${esc(a.label)}</b>
       <small>${a.kind === 'price_up' ? `עלה מ-${C.money(Number(a.prev_agorot) / 100)}` : 'מוטב חדש'} · ${D(a.date)}</small></div><span class="cs-v">${C.money(Number(a.amount_agorot) / 100)}</span></div>`).join('')}</div>` : '';
-  b.innerHTML = `<div class="cs-grid2"><div class="cs-stack">${brk}${rev}${up}</div><div class="cs-stack">${accounts ? `<div class="card cs-levs">${accounts}</div>` : ''}${an}</div></div>`;
+  b.innerHTML = `<div class="cs-grid2"><div class="cs-stack">${brk}${rev}${up}</div><div class="cs-stack">${accounts ? `<div class="card cs-levs">${accounts}</div>` : ''}${an}</div></div>
+    <a class="btn ghost cs-books" href="#/cash/books">${icon('file', 18)} חבילה לרו״ח</a>`;
   $('#csbf', b).onchange = e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) preview(el, f); };
 }
 
@@ -76,6 +77,8 @@ async function preview(el, file) {
     let c; try { c = await call(file, true); } catch (er) { e.currentTarget.disabled = false; return toast(errText(er, 'לא נשמר'), 3500, 'error'); }
     if (c.code >= 400 || c.j.status === 'rejected') { e.currentTarget.disabled = false; return toast(REASON[c.j.reason] || 'לא נשמר. לנסות שוב', 3500, 'error'); }
     close(); haptic('success');
+    // התחזית נבנית פעם ביום (390): אחרי קובץ בנק בונים מיד, והתזרים נטען מחדש בכניסה הבאה
+    forget(); sb.rpc('fin_forecast_build').then(() => forget(), () => {});
     const n = Number(c.j.to_review ?? c.j.classified?.to_review) || 0;
     toast(`נשמרו ${Number(c.j.new) || 0} שורות${n ? `. ${n} לסקירה` : ''}`, 2600, 'success');
     if (n) replaceHash('#/cash/bank/review'); else renderBank(el);
@@ -113,7 +116,7 @@ function next(el, b) {
     const args = { p_line_id: it.line_id, p_action: action, p_category: category, p_make_alias: !!$('#csalias', b)?.checked && action !== 'later' };
     b.querySelectorAll('[data-a]').forEach(x => x.disabled = true);
     if (!navigator.onLine) { await enqueue({ kind: 'rpc', fn: 'bank_review_decide', qk: 'bank_review:' + it.line_id, args }); }
-    else { const { data, error } = await sb.rpc('bank_review_decide', args);
+    else { const { data, error } = await sb.rpc('bank_review_decide', args); forget();
       if (error) { b.querySelectorAll('[data-a]').forEach(x => x.disabled = false); return toast(errText(error, 'לא נשמר'), 3000, 'error'); }
       if (data?.left != null) R.total = R.done + 1 + Number(data.left); }
     haptic('tap'); if (action !== 'later') R.done++; else { R.items.push(it); R.total = Math.max(R.total, R.done + R.items.length); }

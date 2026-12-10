@@ -1,0 +1,676 @@
+// כסף · הכל (#/cash/all): כל הכסף במקום אחד. שורות בנק שעברו + שורות תחזית קדימה (מה שהגיע לבנק יורד מהצפוי: בלי ספירה כפולה),
+// שורת סינון אחת עם שבבים, חיפוש במשפט ("כמה שילמנו לX השנה" → שבבים), תצוגות שמורות כלשוניות, קיבוץ וסיכומים, כרטיס לכל שורה,
+// כרטסת לכל ישות (#/cash/all/ledger, #/cash/all/l:<line_id> מכרטיס תשלום): תשובה במילים + ציר זמן עבר וקדימה + גרף קטן לחודש.
+// ייצוא של מה שרואים: Excel / CSV / PDF, במכשיר בלבד. המצב בכתובת (#/cash/all/s:…) כדי לשלוח קישור לשותף.
+// שותפים בלבד (השער ב-cash.js / app.js, והשרת חוסם ב-can_see_money()). מקור: db/389 (cash_explore, cash_explore_line, cash_ledger).
+// ליים אחד במסך: "כל התנועות של X" כשהסינון הגיע לישות אחת. אדום רק ל"באיחור". מספרים ותאריכים ב-bdi.
+import { sb, state, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, dm, backBtn } from '../lib/core.js';
+import { errText } from '../lib/audit.js';
+import * as C from '../lib/cash.js';
+import { shell } from './cash.js';
+
+const { ils } = C;
+const MINUS = '−';
+// ---------- מילים ----------
+const ST = { paid: 'שולם', expected: 'צפוי', late: 'באיחור', at_risk: 'בסיכון', cancelled: 'בוטל' };
+const SRC = { bank: 'בנק', morning: 'מורנינג', app: 'אפליקציה', manual: 'ידני', forecast: 'תחזית' };
+const PK = { client: 'לקוחות', supplier: 'ספקים', bank: 'בנק והלוואות', staff: 'עובדים', tax: 'מסים', owner: 'בעלים', internal: 'העברות פנימיות', other: 'אחר' };
+const GROUPS = [['month', 'חודש'], ['week', 'שבוע'], ['category', 'קטגוריה'], ['party', 'ספק / לקוח'], ['account', 'חשבון'], ['project', 'פרויקט']];
+const RANGES = [['month', 'החודש'], ['lastq', 'רבעון שעבר'], ['ytd', 'מתחילת השנה'], ['13w', '13 שבועות קדימה'], ['all', 'הכל']];
+const BY = { parties: 'party', accounts: 'account', cats: 'category', projects: 'project', loans: 'loan' };
+const BYHE = { party: 'ספק / לקוח', account: 'חשבון', category: 'קטגוריה', project: 'פרויקט', loan: 'הלוואה' };
+const svg = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = { search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'), sliders: svg('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  down: svg('<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>'), book: icon('book', 18), save: svg('<path d="M6 4h9l3 3v13H6z"/><path d="M9 4v5h6"/>') };
+
+// ---------- מצב (בכתובת + נשמר לכל משתמש בטלפון) ----------
+const CK = k => `edrone-cash:${state.user?.id || ''}:x:${k}`;
+const rd = k => { try { return JSON.parse(localStorage.getItem(CK(k)) || 'null'); } catch { return null; } };
+const wr = (k, v) => { try { localStorage.setItem(CK(k), JSON.stringify(v)); } catch { /* מקום */ } };
+const X = { f: null, group: 'month', sort: 'date', order: 'desc', fac: null, res: null, rows: [], next: null, busy: false, seq: 0, led: null, pname: {} };
+const gone = e => e?.code === '42501';
+const missing = e => e?.code === 'PGRST202' || /Could not find the function/i.test(e?.message || '');
+
+// ---------- תאריכים ----------
+const T = () => C.todayIL();
+const ymd = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+function range(k) {
+  const t = T(), y = +t.slice(0, 4), m = +t.slice(5, 7) - 1;
+  if (k === 'month') return { from: ymd(y, m, 1), to: ymd(y, m + 1, 0) };
+  if (k === 'lastq') { const q = Math.floor(m / 3) - 1; return { from: ymd(y, q * 3, 1), to: ymd(y, q * 3 + 3, 0) }; }
+  if (k === 'ytd') return { from: ymd(y, 0, 1), to: t };
+  if (k === '13w') return { from: t, to: C.addDays(t, 90) };
+  return { from: null, to: null };
+}
+const dfull = s => s ? `<bdi dir="ltr" class="num">${+s.slice(8, 10)}.${+s.slice(5, 7)}.${s.slice(2, 4)}</bdi>` : '';
+const monthHe = k => `${+k.slice(5, 7)}.${k.slice(2, 4)}`;   // 3.26: בגרף (svg משמאל לימין) בלי בעיית כיווניות
+const monthLong = k => new Date(k.slice(0, 7) + '-01T12:00:00Z').toLocaleDateString('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const periodTxt = f => f.from && f.to ? `${dfull(f.from)} – ${dfull(f.to)}` : f.from ? `מ-${dfull(f.from)}` : f.to ? `עד ${dfull(f.to)}` : 'כל הזמן';
+const plain = h => String(h).replace(/<[^>]+>/g, '');
+const amt = (r, full = true) => { const v = Number(r.amount) || 0; return (full ? ils : C.money)(r.dir === 'in' ? v : -v, true); };
+const nb = n => `<bdi dir="ltr" class="num">${Number(n || 0).toLocaleString('en-US')}</bdi>`;
+const name = s => `<bdi>${esc(s || '')}</bdi>`;
+
+// ---------- סינון ----------
+const blank = () => ({ range: 'ytd', ...range('ytd') });
+function params(f, extra = {}) {
+  const p = {};
+  for (const k of ['from', 'to', 'dir', 'kind', 'q', 'min', 'max']) if (f[k] != null && f[k] !== '') p[k] = f[k];
+  for (const k of ['accounts', 'cats', 'parties', 'party_kinds', 'projects', 'loans', 'status', 'source']) if (f[k]?.length) p[k] = f[k];
+  if (f.neutral) p.neutral = true;
+  return { ...p, ...extra };
+}
+const fkey = f => JSON.stringify(params(f));
+const facName = (list, key, k) => { const x = (list || []).find(y => String(y[key]) === String(k)); return x?.name || x?.label; };
+// שבבים של מסננים פעילים (כל אחד נמחק בלחיצה)
+function activeChips(f) {
+  const fac = X.fac || {}, out = [];
+  if (f.dir) out.push(['dir', null, f.dir === 'in' ? 'רק נכנס' : 'רק יצא']);
+  if (f.kind) out.push(['kind', null, f.kind === 'actual' ? 'רק מה שעבר בבנק' : 'רק צפוי']);
+  for (const k of f.parties || []) out.push(['parties', k, facName(fac.parties, 'key', k) || X.pname[k] || k.replace(/^[a-z]+:/, '')]);
+  for (const k of f.party_kinds || []) out.push(['party_kinds', k, PK[k] || k]);
+  for (const k of f.cats || []) out.push(['cats', k, facName(fac.cats, 'code', k) || k]);
+  for (const k of f.accounts || []) out.push(['accounts', k, facName(fac.accounts, 'code', k) || k]);
+  for (const k of f.projects || []) out.push(['projects', k, k === 'none' ? 'בלי פרויקט' : facName(fac.projects, 'id', k) || 'פרויקט']);
+  for (const k of f.loans || []) out.push(['loans', k, facName(fac.loans, 'id', k) || 'הלוואה']);
+  for (const k of f.status || []) out.push(['status', k, ST[k] || k]);
+  for (const k of f.source || []) out.push(['source', k, SRC[k] || k]);
+  if (f.min) out.push(['min', null, `מעל ₪${Number(f.min).toLocaleString('en-US')}`]);
+  if (f.max) out.push(['max', null, `עד ₪${Number(f.max).toLocaleString('en-US')}`]);
+  if (f.neutral) out.push(['neutral', null, 'כולל העברות בין החשבונות']);
+  return out;
+}
+const rangeTxt = f => RANGES.find(r => r[0] === f.range)?.[1] || plain(periodTxt(f));
+const filtersTxt = f => [rangeTxt(f), ...activeChips(f).map(c => c[2]), f.q ? `"${f.q}"` : ''].filter(Boolean).join(' · ');
+// ישות אחת → אפשר כרטסת
+function single(f) {
+  const dims = Object.keys(BY).filter(k => f[k]?.length);
+  if (dims.length !== 1 || f[dims[0]].length !== 1) return null;
+  return { by: BY[dims[0]], key: String(f[dims[0]][0]), label: activeChips(f).find(c => c[0] === dims[0])?.[2] || '' };
+}
+
+// ---------- חיפוש במשפט: מנתח כללים (בלי בינה מלאכותית). מה שלא זוהה נשאר חיפוש חופשי ----------
+const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+const STOP = new Set(['כמה', 'מה', 'את', 'של', 'על', 'עם', 'כל', 'לנו', 'אנחנו', 'היה', 'היו', 'סך', 'הכל', 'סהכ', 'סה"כ', 'זה', 'מי', 'כסף', 'שקל', 'שקלים', '₪', 'ש"ח', 'בסך', 'גם', 'או', 'עד', 'מ', 'ב', 'ל']);
+const CATW = [[/שכר|משכורת/, 'payroll_net'], [/מע"?מ|מעמ/, 'vat'], [/עמל|ריבית/, 'bank_fees'], [/הלווא/, 'debt'], [/דלק|רכב/, 'vehicle_fuel'], [/ביטוח/, 'insurance'], [/תוכנ|מנוי/, 'software'], [/ציוד|תחזוק/, 'equipment_maint'], [/ב"?ל|ביטוח לאומי|מס הכנסה|ניכוי/, 'payroll_tax']];
+const strip = w => w.replace(/^[והבלמש](?=[א-ת]{2,})/, '').replace(/^ה(?=[א-ת]{2,})/, '');
+export function parseQuery(text, fac = {}) {
+  let s = ` ${String(text || '').replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,.]/g, ' ').replace(/\s+/g, ' ').trim()} `;
+  const f = {}, cut = re => { const m = s.match(re); if (m) { s = s.replace(m[0], ' '); while (re.test(s)) s = s.replace(s.match(re)[0], ' '); } return m; };
+  const t = T(), y = +t.slice(0, 4);
+  if (cut(/ (שילמנו|שולם|שילמתי|הוצאנו|הוצאות|יצא|יצאו|תשלומים|העברנו|הוצאה) /)) f.dir = 'out';
+  else if (cut(/ (קיבלנו|נכנס|נכנסו|גבינו|הכנסות|תקבולים|שילמו לנו|שילם|שילמו|הכנסה) /)) f.dir = 'in';
+  let m;
+  if (cut(/ (באיחור|ש?מאחרים|ש?מאחר|לא שילמו) /)) { f.status = ['late']; f.dir ||= 'in'; f.range = 'all'; }
+  else if (cut(/ (ש?חייבים|ש?חייב|חוב|חובות) /)) Object.assign(f, { dir: 'in', kind: 'expected', source: ['morning'], range: 'all', from: null, to: null });
+  if (cut(/ בסיכון /)) f.status = ['at_risk'];
+  const num = (v, k) => { let n = Number(String(v).replace(/,/g, '')); if (k) n *= 1000; return n > 0 ? n : null; };
+  if ((m = cut(/ (?:מעל|יותר מ-?|לפחות|מינימום) ?₪?([\d,]+) ?(אלף|K|k)? /))) f.min = num(m[1], m[2]);
+  if ((m = cut(/ (?:מתחת ל-?|פחות מ-?|עד) ?₪?([\d,]+) ?(אלף|K|k)? /))) f.max = num(m[1], m[2]);
+  if ((m = cut(/ (?:ב|ב-)?(ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)(?: (20[12]\d))? /))) {
+    const mi = MONTHS.indexOf(m[1]), yy = m[2] ? +m[2] : y; Object.assign(f, { range: 'custom', from: ymd(yy, mi, 1), to: ymd(yy, mi + 1, 0) });
+  } else if ((m = cut(/ (?:ב|ב-|בשנת |שנת )?(20[12]\d) /))) Object.assign(f, { range: 'custom', from: `${m[1]}-01-01`, to: `${m[1]}-12-31` });
+  else if (cut(/ (השנה|מתחילת השנה) /)) Object.assign(f, { range: 'ytd', ...range('ytd') });
+  else if (cut(/ (שנה שעברה|בשנה שעברה|אשתקד) /)) Object.assign(f, { range: 'custom', from: `${y - 1}-01-01`, to: `${y - 1}-12-31` });
+  else if (cut(/ (החודש|בחודש הזה) /)) Object.assign(f, { range: 'month', ...range('month') });
+  else if (cut(/ (רבעון שעבר|ברבעון שעבר) /)) Object.assign(f, { range: 'lastq', ...range('lastq') });
+  else if (cut(/ (קדימה|צפוי|צפויים|הבא|הבאים|יגיע) /)) Object.assign(f, { range: '13w', ...range('13w'), kind: 'expected' });
+  else if (cut(/ (תמיד|מאז ומעולם|מההתחלה) /)) Object.assign(f, { range: 'all', from: null, to: null });
+  if (cut(/ (?:ל|מ|ה)?ספקים /)) f.party_kinds = ['supplier'];
+  else if (cut(/ (?:ל|מ|ה)?לקוחות /)) { f.party_kinds = ['client']; }
+  // ישות: השם המלא שמופיע במשפט, או הכי הרבה מילים (בלי ל/מ/ב בהתחלה) שמתחילות חלק מהשם. בתיקו: הגדול בכסף (הרשימה ממוינת)
+  const words = s.split(' ').filter(w => w.length >= 2 && !STOP.has(w));
+  const low = s.toLowerCase();
+  const pick = (list, lbl) => {
+    let best = null, sc = 0, used = [];
+    for (const x of list || []) {
+      const n = String(x[lbl] || '').toLowerCase(); if (!n) continue;
+      if (n.length >= 3 && low.includes(` ${n} `)) { if (1000 + n.length > sc) { best = x; sc = 1000 + n.length; used = [n]; } continue; }
+      const parts = n.split(/[\s\-–,()"׳']+/).filter(Boolean); let k = 0; const u = [];
+      for (const w of words) { const c = [w, strip(w)].find(c => c.length >= 3 && parts.some(p => p.startsWith(c.toLowerCase()))); if (c) { k += c.length; u.push(w); } }
+      if (k > sc) { best = x; sc = k; used = u; }
+    }
+    return best ? [best, used, sc >= 1000] : null;
+  };
+  const cut2 = used => { for (const w of used) s = s.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' '); };
+  // צד מול פרויקט: מי שתפס יותר מהמשפט. מילת קטגוריה לבד ("ביטוח") = קטגוריה, לא ספק ששמו מתחיל בה
+  const pr = pick(fac.parties, 'name'), pj = pick(fac.projects, 'name');
+  const cat = CATW.find(([re, code]) => re.test(s) && (fac.cats || []).some(c => c.code === code));
+  const len = x => x ? x[1].join('').length + (x[2] ? 1000 : 0) : 0;
+  const catOnly = x => cat && x && !x[2] && x[1].every(w => cat[0].test(w));
+  if (pr && !catOnly(pr) && len(pr) >= len(pj)) { f.parties = [pr[0].key]; X.pname[pr[0].key] = pr[0].name; cut2(pr[1]); }
+  else if (pj && !catOnly(pj)) { f.projects = [pj[0].id]; cut2(pj[1]); }
+  if (!f.parties && cat) { f.cats = [cat[1]]; s = s.replace(cat[0], ' '); }
+  // חשבון: השם בלי "עו"ש" ("בנק ב׳", "בינלאומי"), הארוך קודם
+  for (const a of [...(fac.accounts || [])].filter(a => a.n).sort((p, q) => q.label.length - p.label.length)) {
+    const nm = a.label.replace(/עו["״׳']?ש/g, '').trim(); if (nm.length < 4) continue;
+    const re = new RegExp(`(^| )[בלמה]?${nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?= |$)`); if (re.test(s)) { f.accounts = [a.code]; s = s.replace(re, ' '); break; }
+  }
+  const rest = s.split(' ').filter(w => w && !STOP.has(w) && !/^[לבמה]$/.test(w)).join(' ').trim();
+  if (rest) f.q = rest;
+  return f;
+}
+
+// ---------- תצוגות שמורות (לשוניות): סינון + קיבוץ + מיון ----------
+function presets() {
+  const y = T().slice(0, 4);
+  return [
+    { id: 'all', name: 'הכל', f: blank(), group: 'month' },
+    { id: 'owe', name: 'מי חייב לנו', f: { range: 'all', from: null, to: null, dir: 'in', kind: 'expected', source: ['morning'] }, group: 'party', sort: 'date', order: 'asc' },
+    { id: 'late', name: 'לקוחות שמאחרים', f: { range: 'all', from: null, to: null, dir: 'in', status: ['late'] }, group: 'party' },
+    { id: 'sup', name: `ספקים ${y}`, f: { range: 'custom', from: `${y}-01-01`, to: `${y}-12-31`, dir: 'out', party_kinds: ['supplier'] }, group: 'party' },
+    { id: 'ahead', name: '13 שבועות קדימה', f: { range: '13w', ...range('13w') }, group: 'week', sort: 'date', order: 'asc' },
+    { id: 'proj', name: 'עלויות לפי פרויקט', f: { range: 'ytd', ...range('ytd'), dir: 'out' }, group: 'project' },
+  ];
+}
+const myViews = () => rd('views') || [];
+const viewSig = (f, g) => JSON.stringify([params(f), g]);
+const curView = () => [...presets(), ...myViews()].find(v => viewSig(v.f.range && v.f.range !== 'custom' ? { ...v.f, ...range(v.f.range) } : v.f, v.group) === viewSig(X.f, X.group));
+// המצב בכתובת: אותו קישור אצל שותף אחר פותח אותו מסך
+// בכתובת (והיסטוריה) בלי טקסט חופשי ובלי שמות מהבנק (n:…, יכול להיות שם עובד): רק מזהים. המלא נשמר בטלפון לכל משתמש
+const hashF = x => { const f = { ...x }; delete f.q; if (f.parties) { f.parties = f.parties.filter(k => /^(p|ln|k):/.test(k)); if (!f.parties.length) delete f.parties; } return f; };
+const toHash = () => '#/cash/all/s:' + encodeURIComponent(JSON.stringify({ f: hashF(X.f), g: X.group, s: X.sort, o: X.order }));
+// אותו מסך אצלי: מחזירים גם את החיפוש והשמות שלא נכנסו לכתובת
+function fromHash(a) { try { const o = JSON.parse(decodeURIComponent(a)); if (o && typeof o.f === 'object') { const loc = rd('f'); X.f = loc && JSON.stringify(hashF(loc)) === JSON.stringify(o.f) ? loc : o.f; X.group = o.g || 'month'; X.sort = o.s || 'date'; X.order = o.o || 'desc'; return true; } } catch { /* קישור שבור */ } return false; }
+
+// =====================================================================================================
+export async function renderExplore(el, arg = '') {
+  if (arg === 'ledger') return renderLedger(el);
+  if (arg.startsWith('l:')) { X.led = { line: decodeURIComponent(arg.slice(2)) }; replaceHash('#/cash/all/ledger', false); return renderLedger(el); }
+  if (!(arg.startsWith('s:') && fromHash(arg.slice(2)))) { X.f ||= rd('f') || blank(); X.group = rd('g') || X.group; }
+  if (X.f.range && X.f.range !== 'custom') Object.assign(X.f, range(X.f.range));
+  X.fac ||= rd('fac');
+  const b = shell(el, 'all', () => ({ screen: 'cash_all', filters: filtersTxt(X.f) }));
+  b.classList.add('xp');
+  paintFrame(el, b);
+  load(el, b, true);
+}
+
+function paintFrame(el, b) {
+  const f = X.f, views = [...presets(), ...myViews()], cv = curView(), act = activeChips(f);
+  b.innerHTML = `<div class="xp-vt" role="tablist" aria-label="תצוגות">${views.map(v => `<button type="button" role="tab" class="xp-vtab" data-view="${esc(v.id)}" aria-selected="${cv?.id === v.id}">${esc(v.name)}</button>`).join('')}</div>
+    <form class="xp-top" id="xpqf" role="search">
+      <label class="xp-q">${IC.search}<span class="sr">חיפוש</span><input id="xpq" type="search" enterkeyhint="search" placeholder="למשל: שילמנו לדלק השנה" value="${esc(f.q || '')}" autocomplete="off"></label>
+      <button type="button" class="btn ghost xp-fb" id="xpf" aria-label="סינון">${IC.sliders}<span>סינון</span></button>
+    </form>
+    <div class="chips xp-bar" role="group" aria-label="מה מוצג">
+      <button type="button" class="chip sm xp-rg" data-pick="range">${esc(rangeTxt(f))} ${icon('chev', 12)}</button>
+      ${act.map(([k, v, t], i) => `<span class="chip sm xp-x"><button type="button" class="xp-xt" data-edit="${k}"><bdi>${esc(t)}</bdi></button><button type="button" class="xp-xx" data-rm="${i}" aria-label="להסיר ${esc(t)}">${icon('x', 14)}</button></span>`).join('')}
+      ${f.q ? `<span class="chip sm xp-x"><span class="xp-xt">"<bdi>${esc(f.q)}</bdi>"</span><button type="button" class="xp-xx" data-rmq aria-label="לנקות חיפוש">${icon('x', 14)}</button></span>` : ''}
+      ${act.length || f.q ? `<button type="button" class="chip sm xp-clear" data-clear>לנקות</button>` : ''}</div>
+    <div id="xpsum"></div><div id="xplist"></div>`;
+  const go = () => { save(); paintFrame(el, b); load(el, b, false); };
+  $('#xpq', b).oninput = e => { clearTimeout(X.qt); const v = e.target.value.trim(); X.qt = setTimeout(() => { X.f.q = v || undefined; save(); load(el, b, false); }, 350); };
+  // Enter: המשפט הופך לשבבים
+  $('#xpqf', b).onsubmit = e => { e.preventDefault(); clearTimeout(X.qt); const txt = $('#xpq', b).value.trim(); if (!txt) return;
+    const p = parseQuery(txt, X.fac || {}); const keep = { ...X.f }; delete keep.q;
+    X.f = { ...keep, ...p }; if (!p.range && !p.from) Object.assign(X.f, { range: keep.range, from: keep.from, to: keep.to });
+    haptic('tap'); $('#xpq', b).blur(); go(); };
+  $('#xpf', b).onclick = () => openFilters(el, b);
+  $('[data-pick="range"]', b).onclick = () => pickRange(el, b);
+  b.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => openFilters(el, b, x.dataset.edit));
+  b.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const [k, v] = act[+x.dataset.rm];
+    if (v == null) delete X.f[k]; else { X.f[k] = X.f[k].filter(y => String(y) !== String(v)); if (!X.f[k].length) delete X.f[k]; } go(); });
+  $('[data-rmq]', b)?.addEventListener('click', () => { delete X.f.q; go(); });
+  $('[data-clear]', b)?.addEventListener('click', () => { X.f = { range: X.f.range, from: X.f.from, to: X.f.to }; go(); });
+  b.querySelectorAll('[data-view]').forEach(x => x.onclick = () => { const v = views.find(y => y.id === x.dataset.view); if (!v) return;
+    haptic('tap'); X.f = JSON.parse(JSON.stringify(v.f)); if (X.f.range && X.f.range !== 'custom') Object.assign(X.f, range(X.f.range));
+    X.group = v.group || 'month'; X.sort = v.sort || 'date'; X.order = v.order || 'desc'; go(); });
+  b.querySelector('.xp-vtab[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  if (X.res && X.key === key()) paintSummary(el, b, X.res);
+}
+const key = () => fkey(X.f) + X.group + X.sort + X.order;
+const save = () => { wr('f', X.f); wr('g', X.group); replaceHash(toHash(), false); };
+function pickRange(el, b) {
+  sheet(`<div class="xp-fs"><h2>תקופה</h2><div class="xp-exl">${RANGES.map(([k, t]) => `<button type="button" class="btn ghost block" data-r="${k}" aria-pressed="${X.f.range === k}">${t}</button>`).join('')}</div>
+    <div class="cs-cf2"><label>מ-<input type="date" id="prf" value="${esc(X.f.from || '')}"></label><label>עד<input type="date" id="prt" value="${esc(X.f.to || '')}"></label></div>
+    <div class="cs-ls-act"><button type="button" class="btn ghost" data-close>ביטול</button><button type="button" class="btn primary" id="prok">להציג</button></div></div>`, (s, close) => {
+    s.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { X.f = { ...X.f, range: x.dataset.r, ...range(x.dataset.r) }; close(); save(); paintFrame(el, b); load(el, b, false); });
+    $('#prok', s).onclick = () => { const fr = $('#prf', s).value || null, to = $('#prt', s).value || null; X.f = { ...X.f, range: fr || to ? 'custom' : 'all', from: fr, to }; close(); save(); paintFrame(el, b); load(el, b, false); };
+  });
+}
+
+// ---------- טעינה ----------
+async function load(el, b, first) {
+  const seq = ++X.seq, f = X.f, k = key();
+  if (first && (!X.res || X.key !== k)) { const c = rd('last'); if (c && c.key === k) { X.key = k; X.res = c.res; X.rows = c.res.rows || []; X.next = null; paintSummary(el, b, c.res, true); } }
+  if (!X.res || X.key !== k) { $('#xpsum', b).innerHTML = `<div class="cs-sk"><i class="skb"></i></div>`; $('#xplist', b).innerHTML = `<div class="sk-list">${'<span class="sk-row"></span>'.repeat(6)}</div>`; }
+  const { data, error } = await sb.rpc('cash_explore', { p: params(f, { group: X.group, sort: X.sort, order: X.order, limit: 200, facets: !X.fac || first }) }).then(r => r, e => ({ error: e }));
+  if (seq !== X.seq || !el.isConnected) return;
+  if (error) {
+    if (gone(error)) return replaceHash('#/', true);
+    noteErr(error, 'cash_explore');
+    if (X.res && X.key === k) { $('#xpsum', b).insertAdjacentHTML('afterbegin', `<p class="cs-stale">${navigator.onLine ? 'לא התעדכן' : 'אין קליטה'} · מהפעם הקודמת</p>`); return; }
+    $('#xpsum', b).innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${missing(error) ? 'המסך הזה עוד לא פעיל בשרת' : navigator.onLine ? 'הנתונים לא נטענו' : 'אין קליטה כרגע'}</b>${missing(error) ? '' : `<button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button>`}</div>`;
+    $('#xplist', b).innerHTML = '';
+    $('[data-retry]', b)?.addEventListener('click', () => load(el, b, false));
+    return;
+  }
+  if (data.facets) { const had = !!X.fac; X.fac = data.facets; wr('fac', data.facets); if (!had) { X.key = k; X.res = data; X.rows = data.rows || []; X.next = data.next || null; paintFrame(el, b); } }
+  X.key = k; X.res = data; X.rows = data.rows || []; X.next = data.next || null;
+  wr('last', { key: k, res: { ...data, facets: undefined, rows: X.rows.slice(0, 200) } });
+  paintSummary(el, b, data);
+}
+async function more() {
+  if (!X.next || X.busy) return false;
+  X.busy = true; const seq = X.seq;
+  const { data, error } = await sb.rpc('cash_explore', { p: params(X.f, { sort: X.sort, order: X.order, limit: 200, after: X.next }) }).then(r => r, e => ({ error: e }));
+  X.busy = false;
+  if (seq !== X.seq) return false;
+  if (error) { toast(errText(error, 'לא נטען'), 2500, 'error'); return false; }
+  X.rows = X.rows.concat(data.rows || []); X.next = data.next || null; return true;
+}
+async function all() { let n = 0; while (X.next && n++ < 200) if (!await more()) break; return X.rows; }
+
+// ---------- סיכום + גרף + פעולות ----------
+function paintSummary(el, b, d, stale = false) {
+  const t = d.total || {}, one = single(X.f), wide = innerWidth >= 1024;
+  const exp = Number(t.in_expected) || Number(t.out_expected);
+  $('#xpsum', b).innerHTML = `${stale ? `<p class="cs-stale">מהפעם הקודמת · מתעדכן</p>` : ''}
+    ${one ? `<a class="btn primary block xp-led" href="#/cash/all/ledger" data-led>${IC.book} כל התנועות של ${name(one.label)}</a>` : ''}
+    <div class="card xp-sum">
+      <div class="xp-tot"><div><small>נכנס</small><b class="${+t.in ? 'in' : 'zero'}">${ils(t.in)}</b></div><div><small>יצא</small><b>${ils(t.out)}</b></div><div><small>נטו</small><b>${ils(t.net, true)}</b></div></div>
+      <p class="xp-meta">${nb(t.n)} שורות${exp ? ` · מזה צפוי: נכנס ${ils(t.in_expected)}, יצא ${ils(t.out_expected)}` : ''}</p>
+      <div class="xp-acts"><button type="button" class="btn ghost" data-export>${IC.down} ייצוא</button><button type="button" class="btn ghost" data-savev>${IC.save} לשמור כלשונית</button></div>
+    </div>
+    <div class="card xp-g">
+      <div class="seg xp-gs" role="group" aria-label="לקבץ לפי">${GROUPS.map(([k, tt]) => `<button type="button" data-g="${k}" aria-pressed="${X.group === k}">${tt}</button>`).join('')}</div>
+      ${chart(d)}
+    </div>`;
+  // כרטסת = כל הזמן: התשובה משווה לשנה שעברה ומראה קדימה
+  $('[data-led]', b)?.addEventListener('click', e => { e.preventDefault(); X.led = { ...one, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; });
+  $('[data-export]', b).onclick = () => exportMenu(el, b);
+  $('[data-savev]', b).onclick = () => saveView(el, b);
+  b.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { haptic('tap'); X.group = x.dataset.g; save(); paintFrame(el, b); load(el, b, false); });
+  b.querySelectorAll('[data-gk]').forEach(x => { x.onclick = () => drill(el, b, x.dataset.gk, x.dataset.gl); x.onkeydown = e => { if (e.key === 'Enter') x.onclick(); }; });
+  paintList(el, b, wide);
+}
+// לחיצה על קבוצה = מסננים אליה
+function drill(el, b, k, lbl) {
+  const g = X.group, f = X.f;
+  if (g === 'month') { const [y, m] = k.split('-').map(Number); Object.assign(f, { range: 'custom', from: ymd(y, m - 1, 1), to: ymd(y, m, 0) }); X.group = 'week'; }
+  else if (g === 'week') { Object.assign(f, { range: 'custom', from: k, to: C.addDays(k, 6) }); X.group = 'party'; }
+  else if (g === 'category') f.cats = [k];
+  else if (g === 'party') { if (k === 'none') return; f.parties = [k]; X.pname[k] = lbl; X.group = 'month'; }
+  else if (g === 'account') { if (k === 'none') return; f.accounts = [k]; }
+  else if (g === 'project') f.projects = [k];
+  haptic('tap'); save(); paintFrame(el, b); load(el, b, false);
+}
+function chart(d) {
+  const G = d.groups || [];
+  if (!G.length) return `<p class="muted xp-none">אין תנועות כאן</p>`;
+  const time = X.group === 'month' || X.group === 'week';
+  if (!time) {
+    const top = G.slice(0, 8), mx = Math.max(...top.map(g => Math.max(+g.in, +g.out)), 1);
+    return `<div class="xp-bars">${top.map(g => { const lbl = g.label || (X.group === 'project' ? 'בלי פרויקט' : X.group === 'account' ? 'בלי חשבון' : '—');
+      return `<button type="button" class="xp-hb" data-gk="${esc(g.key)}" data-gl="${esc(lbl)}"><span class="xp-bl"><bdi>${esc(lbl)}</bdi><small>${g.next && X.f.kind === 'expected' ? `הבא ${dfull(g.next)}` : nb(g.n)}</small></span>
+        <span class="xp-bt">${+g.in ? `<i class="in" style="inline-size:${(g.in / mx * 100).toFixed(1)}%"></i>` : ''}${+g.out ? `<i class="out" style="inline-size:${(g.out / mx * 100).toFixed(1)}%"></i>` : ''}</span>
+        <span class="xp-bv">${+g.in ? `<span class="in">${C.money(g.in)}</span>` : ''}${+g.out ? `<span>${C.money(-g.out)}</span>` : ''}</span></button>`; }).join('')}
+      ${G.length > 8 || d.groups_more ? `<p class="muted small">ועוד ${nb(G.length - 8 + (d.groups_more || 0))}. הכל ברשימה ובייצוא</p>` : ''}</div>`;
+  }
+  // עמודות נכנס / יצא לכל חודש / שבוע. הזמן משמאל לימין גם ב-RTL (כמו גרף התזרים)
+  const S = G.slice(-24), W = 340, H = 150, pad = 18, mx = Math.max(...S.map(g => Math.max(+g.in, +g.out)), 1), bw = (W - 8) / S.length, cw = Math.max(2, Math.min(14, bw / 2 - 2));
+  const y = v => H - pad - (v / mx) * (H - pad - 10), today = T(), lab = g => X.group === 'month' ? monthHe(g.key) : dm(g.key), every = Math.ceil(S.length / 6);
+  const fut = g => (X.group === 'month' ? g.key + '-31' : C.addDays(g.key, 6)) > today && (X.group === 'month' ? g.key + '-01' : g.key) > today;
+  return `<svg class="xp-ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="נכנס ויצא לפי ${X.group === 'month' ? 'חודש' : 'שבוע'}">
+    <line x1="0" x2="${W}" y1="${H - pad}" y2="${H - pad}" class="ax"/>
+    ${S.map((g, i) => { const x = 4 + i * bw + bw / 2;
+      return `<g class="xp-col${fut(g) ? ' fut' : ''}" data-gk="${esc(g.key)}" tabindex="0" role="button" aria-label="${esc(lab(g))}: נכנס ${Math.round(g.in)}, יצא ${Math.round(g.out)}">
+        <rect x="${x - cw - 1}" y="${y(+g.in)}" width="${cw}" height="${Math.max(0, H - pad - y(+g.in))}" class="in" rx="2"/>
+        <rect x="${x + 1}" y="${y(+g.out)}" width="${cw}" height="${Math.max(0, H - pad - y(+g.out))}" class="out" rx="2"/>
+        <rect x="${x - bw / 2}" y="0" width="${bw}" height="${H}" fill="transparent"/>
+        ${i % every === 0 ? `<text x="${x}" y="${H - 4}" text-anchor="middle">${esc(lab(g))}</text>` : ''}</g>`; }).join('')}
+  </svg><p class="xp-leg"><i class="in"></i>נכנס <i class="out"></i>יצא${S.some(fut) ? ' <i class="fut"></i>צפוי' : ''}</p>`;
+}
+
+// ---------- הרשימה: שורות בטלפון, טבלה צפופה עם גלילה וירטואלית במחשב ----------
+const COLS = [['תאריך', 'date'], ['למי / ממי', 'party'], ['קטגוריה'], ['חשבון'], ['פרויקט'], ['מסמך'], ['מצב'], ['סכום', 'amount']];
+const pill = r => r.status === 'paid' ? '' : `<span class="pill${r.status === 'late' ? ' bad' : r.status === 'at_risk' ? ' warn' : ''}">${ST[r.status] || ''}</span>`;
+function paintList(el, b, wide) {
+  const box = $('#xplist', b); if (!box) return;
+  if (!X.rows.length) { box.innerHTML = X.res?.total?.n === 0 ? `<div class="card cs-empty"><h2>אין כאן תנועות</h2><p class="muted">אפשר להרחיב את התקופה או להסיר סינון</p></div>` : ''; return; }
+  if (!wide) {
+    const row = r => `<button type="button" class="xp-row" data-id="${esc(r.id)}"><span class="grow"><b>${name(r.party || r.descr)}</b>
+        <small>${dfull(r.d)} · ${esc(r.cat_name || '')}${r.project ? ' · ' + name(r.project) : ''}</small></span>
+        <span class="xp-ra"><span class="${r.dir === 'in' ? 'in' : ''}">${amt(r)}</span>${pill(r)}</span></button>`;
+    box.innerHTML = `<div class="card xp-list">${X.rows.map(row).join('')}</div><div class="xp-sent" aria-hidden="true"></div>`;
+    const io = new IntersectionObserver(async es => { if (!es[0].isIntersecting || !X.next) return; const n0 = X.rows.length;
+      if (await more()) box.querySelector('.xp-list')?.insertAdjacentHTML('beforeend', X.rows.slice(n0).map(row).join('')); if (!X.next) io.disconnect(); }, { rootMargin: '600px' });
+    io.observe(box.querySelector('.xp-sent'));
+    box.querySelector('.xp-list').onclick = e => { const x = e.target.closest('[data-id]'); if (x) openRow(el, b, X.rows.find(r => r.id === x.dataset.id)); };
+    return;
+  }
+  // מחשב: טבלה, כותרת דביקה, רק השורות שבחלון (גובה קבוע 40px)
+  const RH = 40, cell = r => `<div class="xp-tr" role="row" data-id="${esc(r.id)}" tabindex="0">
+      <span role="cell">${dfull(r.d)}</span><span role="cell" class="xp-p"><bdi>${esc(r.party || r.descr || '')}</bdi></span><span role="cell">${esc(r.cat_name || '')}</span>
+      <span role="cell">${esc(r.acc_label || '')}</span><span role="cell"><bdi>${esc(r.project || '')}</bdi></span><span role="cell"><bdi>${esc(r.doc || '')}</bdi></span>
+      <span role="cell">${pill(r)}</span><span role="cell" class="xp-am${r.dir === 'in' ? ' in' : ''}">${amt(r)}</span></div>`;
+  box.innerHTML = `<div class="card xp-tbl" role="table" aria-rowcount="${X.res?.total?.n || X.rows.length}">
+    <div class="xp-th" role="row">${COLS.map(([t, s]) => s ? `<button type="button" role="columnheader" data-sort="${s}" aria-sort="${X.sort === s ? (X.order === 'asc' ? 'ascending' : 'descending') : 'none'}">${t}${X.sort === s ? (X.order === 'asc' ? ' ↑' : ' ↓') : ''}</button>` : `<span role="columnheader">${t}</span>`).join('')}</div>
+    <div class="xp-vs"><div class="xp-sp"></div><div class="xp-win" role="rowgroup"></div></div></div>`;
+  const vs = $('.xp-vs', box), sp = $('.xp-sp', box), win = $('.xp-win', box);
+  const draw = () => {
+    sp.style.height = X.rows.length * RH + 'px';
+    const top = vs.scrollTop, a = Math.max(0, Math.floor(top / RH) - 15), z = Math.min(X.rows.length, Math.ceil((top + vs.clientHeight) / RH) + 15);
+    win.style.transform = `translateY(${a * RH}px)`; win.innerHTML = X.rows.slice(a, z).map(cell).join('');
+    if (z > X.rows.length - 40 && X.next && !X.busy) more().then(ok => ok && draw());
+  };
+  let raf = 0; vs.onscroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }; draw();
+  win.onclick = e => { const x = e.target.closest('[data-id]'); if (x) openRow(el, b, X.rows.find(r => r.id === x.dataset.id)); };
+  win.onkeydown = e => { if (e.key === 'Enter') { const x = e.target.closest('[data-id]'); if (x) openRow(el, b, X.rows.find(r => r.id === x.dataset.id)); } };
+  box.querySelectorAll('[data-sort]').forEach(x => x.onclick = () => { const s = x.dataset.sort;
+    X.order = X.sort === s ? (X.order === 'asc' ? 'desc' : 'asc') : s === 'party' ? 'asc' : 'desc'; X.sort = s; save(); load(el, b, false); });
+}
+
+// ---------- כרטיס שורה ----------
+function drawer(html, mount) {
+  if (innerWidth < 1024) return sheet(html, (s, close) => mount(s, close));
+  document.querySelector('.cs-drawer')?.remove();
+  const d = document.createElement('div'); d.className = 'cs-drawer'; d.innerHTML = `<div class="cs-drawer-s" data-x></div><aside class="cs-drawer-p" role="dialog" aria-modal="true">${html}</aside>`;
+  document.body.appendChild(d); const close = () => d.remove();
+  d.querySelector('[data-x]').onclick = close; d.onkeydown = e => { if (e.key === 'Escape') close(); };
+  mount(d, close); d.querySelector('button,a')?.focus(); return close;
+}
+const toLedger = (by, key, label) => { X.led = { by, key, label, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
+async function openRow(el, b, r) {
+  if (!r) return;
+  if (!r.id.startsWith('b:')) {   // שורת תחזית: הכרטיס הקיים (עריכה משותפת), ואחרי שמירה טוענים מחדש
+    const { openLineCard } = await import('./cash.js');
+    return openLineCard(el, r.id, { label: r.party || r.descr, dir: r.dir, amount: r.amount, date: r.d, confidence: 'expected' }, () => { X.key = ''; if (location.hash.includes('/ledger')) renderLedger(el); else load(el, b, false); });
+  }
+  const row = (k, v) => v ? `<div class="xp-kv"><small>${k}</small><span>${v}</span></div>` : '';
+  const body = c => `<div class="cs-card xp-card"><div class="cs-np-h"><div class="grow"><h2>${name(c.party || c.descr)}</h2><small class="muted">שורה בבנק · ${esc(c.acc_label || '')}</small></div>
+      <span class="pill">${ST.paid}</span>${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+    <b class="cs-ls-a${c.dir === 'in' ? ' in' : ''}">${ils(c.dir === 'in' ? c.amount : -c.amount, true)}</b>
+    <div class="xp-kvs">${row('תאריך', dfull(c.d))}${c.value_date && c.value_date !== c.d ? row('תאריך ערך', dfull(c.value_date)) : ''}
+      ${row('בבנק כתוב', `<bdi>${esc(c.descr || '')}</bdi>${c.extended ? `<br><small class="muted"><bdi>${esc(c.extended)}</bdi></small>` : ''}`)}
+      ${row('אסמכתא', c.ref ? `<bdi dir="ltr" class="num">${esc(c.ref)}</bdi>` : '')}${row('נשאר בחשבון אחרי', c.balance != null ? ils(c.balance, true) : '')}
+      ${row('קטגוריה', esc(c.cat_name || ''))}${row('פרויקט', c.project ? name(c.project) : '')}${row('הלוואה', c.loan ? name(c.loan) : '')}${row('הערה', esc(c.note || ''))}
+      ${(c.docs || []).map(x => row('מסמך במורנינג', `<bdi>${esc(x.doc)}</bdi> · ${dfull(x.date)} · ${ils(x.total)}${x.vat ? ` (מע"מ ${ils(x.vat)})` : ''}${x.payer ? `<br><small class="muted">${name(x.payer)}${x.project ? ' · ' + name(x.project) : ''}</small>` : ''}`)).join('')}
+      ${row('סווג', c.classified_at ? `${esc(c.classified_by || 'אוטומטית')} · ${dfull(String(c.classified_at).slice(0, 10))}` : c.match_state === 'review' ? 'עוד לא סווג' : '')}
+      ${row('מאיפה', c.file ? (c.file.source === 'monday' ? 'ספר הבנק הישן' : `<bdi dir="ltr">${esc(c.file.name || 'קובץ בנק')}</bdi> · ${dfull(String(c.file.at).slice(0, 10))}`) : '')}</div>
+    ${c.party_key ? `<a class="btn ghost block" href="#/cash/all/ledger" data-pl>${IC.book} כל התנועות של ${name(c.party)}</a>` : ''}</div>`;
+  let c = { ...r };
+  drawer(body(c), (s, close) => {
+    const bind = () => { s.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+      s.querySelector('[data-pl]')?.addEventListener('click', e => { e.preventDefault(); close(); c.loan_id ? toLedger('loan', String(c.loan_id), c.loan) : toLedger('party', c.party_key, c.party); }); };
+    bind();
+    sb.rpc('cash_explore_line', { p_line_id: r.id }).then(({ data, error }) => {
+      if (!s.isConnected) return;
+      if (error) return toast(errText(error, 'הפרטים לא נטענו'), 3000, 'error');
+      c = { ...c, ...data }; const box = s.querySelector('.xp-card'); if (box) { box.outerHTML = body(c); bind(); }
+    });
+  });
+}
+
+// ---------- חלון הסינון: כל החתכים ----------
+function openFilters(el, b, focus = '') {
+  const f = JSON.parse(JSON.stringify(X.f)), fac = X.fac || {};
+  const chk = (k, v, t, n) => `<label class="xp-ck"><input type="checkbox" data-k="${k}" value="${esc(v)}" ${(f[k] || []).map(String).includes(String(v)) ? 'checked' : ''}><span class="grow"><bdi>${esc(t)}</bdi></span>${n != null ? `<small>${nb(n)}</small>` : ''}</label>`;
+  const seg = (k, opts) => `<div class="seg xp-seg" role="group">${opts.map(([v, t]) => `<button type="button" data-seg="${k}" data-v="${v}" aria-pressed="${(f[k] || '') === v}">${t}</button>`).join('')}</div>`;
+  const sec = (id, t, h) => `<section data-sec="${id}"><h3 class="sh">${t}</h3>${h}</section>`;
+  const html = `<div class="xp-fs"><h2>סינון</h2>
+    ${sec('parties', 'ספק / לקוח', `<div class="xp-pk">${Object.entries(PK).filter(([k]) => k !== 'internal').map(([k, t]) => chk('party_kinds', k, t)).join('')}</div>
+      <input type="search" id="fxp" class="xp-ps" placeholder="לחפש שם" autocomplete="off"><div class="xp-ckl" id="fxpl">${(fac.parties || []).map(p => chk('parties', p.key, p.name, p.n)).join('')}</div>`)}
+    ${sec('dir', 'כיוון', seg('dir', [['', 'הכל'], ['in', 'נכנס'], ['out', 'יצא']]))}
+    ${sec('kind', 'מתי', seg('kind', [['', 'הכל'], ['actual', 'עבר בבנק'], ['expected', 'צפוי']]))}
+    ${sec('cats', 'קטגוריה', `<div class="xp-ckl">${(fac.cats || []).map(c => chk('cats', c.code, c.name, c.n)).join('')}</div>`)}
+    ${sec('accounts', 'חשבון', `<div class="xp-ckl">${(fac.accounts || []).filter(a => a.n).map(a => chk('accounts', a.code, a.label, a.n)).join('')}</div>`)}
+    ${(fac.projects || []).length ? sec('projects', 'פרויקט', `<div class="xp-ckl">${chk('projects', 'none', 'בלי פרויקט')}${fac.projects.map(p => chk('projects', p.id, p.name, p.n)).join('')}</div>`) : ''}
+    ${(fac.loans || []).length ? sec('loans', 'הלוואה', `<div class="xp-ckl">${fac.loans.map(p => chk('loans', p.id, p.name)).join('')}</div>`) : ''}
+    ${sec('status', 'מצב', `<div class="xp-pk">${Object.entries(ST).map(([k, t]) => chk('status', k, t)).join('')}</div>`)}
+    ${sec('source', 'מאיפה', `<div class="xp-pk">${Object.entries(SRC).map(([k, t]) => chk('source', k, t)).join('')}</div>`)}
+    ${sec('min', 'סכום', `<div class="cs-cf2"><label>מעל<input id="fxmin" inputmode="decimal" value="${esc(f.min || '')}"></label><label>עד<input id="fxmax" inputmode="decimal" value="${esc(f.max || '')}"></label></div>`)}
+    ${sec('neutral', 'עוד', `<label class="xp-ck"><input type="checkbox" id="fxn" ${f.neutral ? 'checked' : ''}><span class="grow">כולל העברות בין החשבונות שלנו</span></label>`)}
+    <div class="cs-ls-act xp-fa"><button type="button" class="btn ghost" data-close>ביטול</button><button type="button" class="btn primary" id="fxok">להציג</button></div></div>`;
+  sheet(html, (s, close) => {
+    const fs = { party_kinds: 'parties', max: 'min' }[focus] || focus; if (fs) s.querySelector(`[data-sec="${fs}"]`)?.scrollIntoView({ block: 'start' });
+    s.querySelectorAll('[data-seg]').forEach(x => x.onclick = () => { f[x.dataset.seg] = x.dataset.v || null; s.querySelectorAll(`[data-seg="${x.dataset.seg}"]`).forEach(y => y.setAttribute('aria-pressed', y === x)); });
+    $('#fxp', s).oninput = e => { const q = e.target.value.trim().toLowerCase(); s.querySelectorAll('#fxpl .xp-ck').forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); }); };
+    $('#fxok', s).onclick = () => {
+      const pick = k => [...s.querySelectorAll(`input[data-k="${k}"]:checked`)].map(i => i.value);
+      for (const k of ['party_kinds', 'parties', 'cats', 'accounts', 'projects', 'loans', 'status', 'source']) { const v = pick(k); if (v.length) f[k] = v; else delete f[k]; }
+      const n = v => { const x = Number(String(v || '').replace(/[^\d.]/g, '')); return x > 0 ? x : null; };
+      f.min = n($('#fxmin', s).value); f.max = n($('#fxmax', s).value); f.neutral = $('#fxn', s).checked || undefined;
+      for (const k of ['dir', 'kind', 'min', 'max', 'neutral']) if (f[k] == null) delete f[k];
+      X.f = f; save(); close(); paintFrame(el, b); load(el, b, false);
+    };
+  });
+}
+
+// ---------- לשמור כלשונית ----------
+function saveView(el, b) {
+  sheet(`<div class="xp-fs"><h2>לשמור כלשונית</h2><p class="muted small">${esc(filtersTxt(X.f))} · לפי ${esc(GROUPS.find(g => g[0] === X.group)?.[1] || '')}</p><label>שם<input id="svn" maxlength="40" autocomplete="off"></label>
+    ${myViews().length ? `<h3 class="sh">שלי</h3>${myViews().map(v => `<div class="xp-sv"><span class="grow">${esc(v.name)}</span><button type="button" class="chip sm" data-del="${esc(v.id)}">להסיר</button></div>`).join('')}` : ''}
+    <div class="cs-ls-act"><button type="button" class="btn ghost" data-close>ביטול</button><button type="button" class="btn primary" id="svok">לשמור</button></div></div>`, (s, close) => {
+    $('#svok', s).onclick = () => { const n = $('#svn', s).value.trim(); if (!n) return toast('שם ללשונית', 1800, 'error');
+      const v = myViews().filter(x => x.name !== n); v.push({ id: 'u' + Date.now(), name: n, f: JSON.parse(JSON.stringify(X.f)), group: X.group, sort: X.sort, order: X.order }); wr('views', v.slice(-20));
+      close(); toast('נשמר בטלפון הזה', 1800, 'success'); paintFrame(el, b); };
+    s.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { wr('views', myViews().filter(v => v.id !== x.dataset.del)); close(); paintFrame(el, b); });
+  });
+}
+
+// ---------- ייצוא של מה שרואים: במכשיר בלבד ----------
+function exportMenu(el, b) {
+  const g = X.group, ledAll = ['party', 'category', 'account', 'project'].includes(g);
+  sheet(`<div class="xp-fs"><h2>ייצוא</h2><p class="muted small">${esc(filtersTxt(X.f))} · ${nb(X.res?.total?.n)} שורות. הקובץ נוצר כאן במכשיר ולא נשלח לשום מקום.</p>
+    <div class="xp-exl"><button type="button" class="btn ghost block" data-x="xlsx">Excel</button>
+      <button type="button" class="btn ghost block" data-x="pdf">PDF</button>
+      <button type="button" class="btn ghost block" data-x="csv">CSV</button>
+      ${ledAll ? `<button type="button" class="btn ghost block" data-x="ledgers">Excel: גיליון לכל ${esc(GROUPS.find(x => x[0] === g)[1])}, עם תשובה במילים</button>` : ''}</div></div>`, (s, close) => {
+    s.querySelectorAll('[data-x]').forEach(x => x.onclick = async () => {
+      s.querySelectorAll('button').forEach(y => y.disabled = true); x.textContent = 'מכין…';
+      try {
+        if (x.dataset.x === 'ledgers') { const d = await ledgerCall({ by: g, all: true, f: X.f }); close(); return await xlsxLedgers(d, X.f); }
+        await all(); close();
+        if (x.dataset.x === 'xlsx') await xlsxRows(); else if (x.dataset.x === 'csv') csvRows(); else printRows();
+      } catch (e) { noteErr(e, 'cash_export'); toast(errText(e, 'הייצוא נכשל'), 3000, 'error'); close(); }
+    });
+  });
+}
+const stamp = () => new Date().toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const slug = s => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+const fileName = (base, ext) => `${slug(base)}-${T()}.${ext}`;
+function download(blob, fn) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+// אותן עמודות כמו בטבלה, הסכום מפוצל לנכנס / יצא
+const HDR = ['תאריך', 'למי / ממי', 'קטגוריה', 'חשבון', 'פרויקט', 'מסמך', 'מצב', 'נכנס', 'יצא', 'מע"מ', 'מאיפה', 'פירוט', 'הערה'];
+const rowArr = r => [r.d, r.party || '', r.cat_name || '', r.acc_label || '', r.project || '', r.doc || '', ST[r.status] || '',
+  r.dir === 'in' ? Number(r.amount) : null, r.dir === 'out' ? Number(r.amount) : null, r.vat != null ? Number(r.vat) : null, SRC[r.src] || '', r.descr || '', r.note || ''];
+// CSV עם BOM. תא טקסט שמתחיל ב- = + - @ מקבל ' (נוסחה לא רצה באקסל)
+function csvRows() {
+  const q = v => { if (v == null) return ''; let s = String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = [HDR, ...X.rows.map(rowArr)].map(a => a.map(q).join(','));
+  download(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), fileName('כסף-' + rangeTxt(X.f), 'csv'));
+}
+// Excel: SheetJS 0.20.3 (כבר מוטמע לייבוא הבנק, נטען רק בלחיצה). מימין לשמאל, פורמט מספר, תאריך אמיתי, סינון אוטומטי.
+// שורת כותרת קפואה: SheetJS הקהילתי לא כותב pane, לכן מוסיפים אותו ל-XML של הגיליון אחרי הכתיבה (CFB של אותה ספרייה)
+let XL = null;
+const xlsx = async () => XL ||= await import('../lib/vendor/xlsx-0.20.3.mjs');
+const NUM = '#,##0.00;-#,##0.00';
+const safeSheet = (s, used) => { const n = String(s || 'גיליון').replace(/[\[\]:*?/\\]/g, ' ').slice(0, 28).trim() || 'גיליון'; let k = n, i = 2; while (used.has(k)) k = `${n.slice(0, 25)} ${i++}`; used.add(k); return k; };
+function fmt(XLS, ws, numCols, dateCol, from) {
+  const r = XLS.utils.decode_range(ws['!ref']);
+  for (let R = from; R <= r.e.r; R++) {
+    for (const c of numCols) { const a = ws[XLS.utils.encode_cell({ r: R, c })]; if (a && a.t === 'n') a.z = NUM; }
+    const d = dateCol >= 0 && ws[XLS.utils.encode_cell({ r: R, c: dateCol })]; if (d && typeof d.v === 'string' && /^\d{4}-\d\d-\d\d$/.test(d.v)) { d.t = 'd'; d.v = new Date(d.v + 'T00:00:00Z'); d.z = 'dd/mm/yyyy'; }
+  }
+}
+const wbNew = XLS => { const wb = XLS.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; return wb; };
+async function writeBook(XLS, wb, freeze, fn) {
+  const out = XLS.write(wb, { type: 'array', bookType: 'xlsx', compression: true, cellDates: true });
+  let data = out;
+  try {
+    const z = XLS.CFB.read(new Uint8Array(out), { type: 'array' });
+    wb.SheetNames.forEach((n, i) => { const rows = freeze[n]; if (!rows) return;
+      const at = z.FullPaths.findIndex(p => p.endsWith(`/xl/worksheets/sheet${i + 1}.xml`)), e = z.FileIndex[at]; if (at < 0 || !e) return;
+      const s = new TextDecoder().decode(new Uint8Array(e.content)).replace(/<sheetView ([^>]*?)\/>/, `<sheetView $1><pane ySplit="${rows}" topLeftCell="A${rows + 1}" activePane="bottomLeft" state="frozen"/></sheetView>`);
+      e.content = new TextEncoder().encode(s); e.size = e.content.length; });
+    data = XLS.CFB.write(z, { fileType: 'zip', type: 'array', compression: true });
+  } catch (e) { noteErr(e, 'xlsx_freeze'); }   // בלי הקפאה עדיף על בלי קובץ
+  download(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fn);
+}
+async function xlsxRows() {
+  const XLS = await xlsx(), wb = wbNew(XLS), t = X.res.total, G = X.res.groups || [], gname = GROUPS.find(x => x[0] === X.group)?.[1] || '';
+  const sum = [['E-Drone · כסף · סודי – שותפים בלבד'], ['מה מוצג', filtersTxt(X.f)], ['תקופה', plain(periodTxt(X.f))], ['הופק', stamp()], [],
+    ['', 'נכנס', 'יצא', 'נטו', 'שורות'], ['סה"כ', +t.in, +t.out, +t.net, +t.n], ['מזה עבר בבנק', +t.in_actual, +t.out_actual, t.in_actual - t.out_actual, null],
+    ['מזה צפוי', +t.in_expected, +t.out_expected, t.in_expected - t.out_expected, null], [], [`לפי ${gname}`, 'נכנס', 'יצא', 'נטו', 'שורות'],
+    ...G.map(g => [X.group === 'month' ? monthLong(g.key) : X.group === 'week' ? `שבוע מ-${dm(g.key)}` : g.label || '—', +g.in, +g.out, +g.net, +g.n])];
+  const s1 = XLS.utils.aoa_to_sheet(sum); fmt(XLS, s1, [1, 2, 3], -1, 5); s1['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 8 }];
+  const s2 = XLS.utils.aoa_to_sheet([HDR, ...X.rows.map(rowArr)]); fmt(XLS, s2, [7, 8, 9], 0, 1);
+  s2['!cols'] = [12, 28, 18, 14, 20, 18, 9, 13, 13, 11, 10, 34, 24].map(w => ({ wch: w })); s2['!autofilter'] = { ref: s2['!ref'] };
+  XLS.utils.book_append_sheet(wb, s1, 'סיכום'); XLS.utils.book_append_sheet(wb, s2, 'שורות');
+  await writeBook(XLS, wb, { 'שורות': 1 }, fileName('כסף-' + rangeTxt(X.f), 'xlsx'));
+}
+// PDF: דף הדפסה + window.print. "סודי – שותפים בלבד" בכותרת
+function printDoc(html) {
+  document.getElementById('xpprint')?.remove();
+  const d = document.createElement('div'); d.id = 'xpprint'; d.dir = 'rtl'; d.innerHTML = html; document.body.appendChild(d);
+  document.body.classList.add('xp-printing');
+  const done = () => { document.body.classList.remove('xp-printing'); d.remove(); removeEventListener('afterprint', done); };
+  addEventListener('afterprint', done); setTimeout(() => window.print(), 60);
+}
+const pn = v => v == null || v === '' ? '' : `<bdi dir="ltr">${Number(v) < 0 ? MINUS : ''}₪${Math.abs(Math.round(Number(v))).toLocaleString('en-US')}</bdi>`;
+const pd = s => s ? `<bdi dir="ltr">${+s.slice(8, 10)}.${+s.slice(5, 7)}.${s.slice(2, 4)}</bdi>` : '';
+const phead = (title, sub) => `<header class="px-h"><div><b>E-Drone</b> · <bdi>${esc(title)}</bdi></div><div class="px-c">סודי – שותפים בלבד</div></header><p class="px-sub">${sub}</p>`;
+function printRows() {
+  const t = X.res.total, G = X.res.groups || [];
+  printDoc(`<section class="px-pg">${phead('כסף', `${esc(filtersTxt(X.f))} · הופק ${esc(stamp())}`)}
+    <div class="px-ans"><p>נכנס ${pn(t.in)} · יצא ${pn(t.out)} · נטו ${pn(t.net)} · ${t.n} שורות</p>${Number(t.in_expected) || Number(t.out_expected) ? `<p>מזה צפוי: נכנס ${pn(t.in_expected)}, יצא ${pn(t.out_expected)}</p>` : ''}</div>
+    ${G.length ? `<table class="px-t"><thead><tr><th>לפי ${esc(GROUPS.find(x => x[0] === X.group)?.[1] || '')}</th><th>נכנס</th><th>יצא</th><th>נטו</th></tr></thead><tbody>
+      ${G.map(g => `<tr><td><bdi>${esc(X.group === 'month' ? monthLong(g.key) : X.group === 'week' ? dm(g.key) : g.label || '—')}</bdi></td><td>${pn(g.in)}</td><td>${pn(g.out)}</td><td>${pn(g.net)}</td></tr>`).join('')}</tbody></table>` : ''}
+    <table class="px-t px-rows"><thead><tr><th>תאריך</th><th>למי / ממי</th><th>קטגוריה</th><th>מסמך</th><th>מצב</th><th>נכנס</th><th>יצא</th></tr></thead><tbody>
+      ${X.rows.map(r => `<tr><td>${pd(r.d)}</td><td><bdi>${esc(r.party || r.descr || '')}</bdi></td><td>${esc(r.cat_name || '')}</td><td><bdi>${esc(r.doc || '')}</bdi></td><td>${ST[r.status] || ''}</td>
+        <td>${r.dir === 'in' ? pn(r.amount) : ''}</td><td>${r.dir === 'out' ? pn(r.amount) : ''}</td></tr>`).join('')}</tbody></table></section>`);
+}
+
+// =====================================================================================================
+// כרטסת לאדם שמנהל את הכסף: תשובה במילים, ואחריה ציר זמן אחד (קדימה למעלה, היום, ואחורה)
+// =====================================================================================================
+async function ledgerCall({ by, key, all: everything, line, f }) {
+  const p = line ? { line } : { by, ...(everything ? { all: true } : { keys: [key] }) };
+  if (f) { const q = params(f); delete q.from; delete q.to; const dim = Object.keys(BY).find(k => BY[k] === by); if (dim) delete q[dim]; if (!line) Object.assign(p, q); }
+  if (f?.from) p.from = f.from; if (f?.to) p.to = f.to;
+  const { data, error } = await sb.rpc('cash_ledger', { p });
+  if (error) throw error;
+  return data;
+}
+const days = n => n === 1 ? 'יום אחד' : `${n} ימים`;
+const terms = t => !t ? '' : t.base === 'eom' ? `שוטף+${t.days}` : t.base === 'invoice' ? `${t.days} ימים מהחשבונית` : `${t.days} ימים`;
+// המשפטים: [טקסט HTML, חשוב?]. מהנתונים בלבד; מה שאין לו נתון לא נכתב
+function answer(by, g) {
+  const F = g.facts || {}, out = [], y = (F.today || T()).slice(0, 4), m = Math.max(1, F.months || 1), nx = F.next;
+  const nextTxt = nx ? `${nx.dir === 'in' ? 'הבא צפוי' : 'התשלום הבא'}: ${ils(nx.amount)} ב-${dfull(nx.d)}${nx.status === 'late' ? ' (באיחור)' : ''}` : '';
+  const cmp = (now, ly) => ly > 0 ? ` (אשתקד באותו זמן ${ils(ly)}, ${now >= ly ? 'יותר' : 'פחות'} ב-${Math.round(Math.abs(now - ly) / ly * 100)}%)` : '';
+  if (by === 'loan' && F.loan) {
+    const L = F.loan;
+    if (L.left != null) out.push([`נשארו ${ils(L.left)} להחזיר${L.until ? `, עד ${dfull(L.until)}` : ''}`, true]);
+    if (L.monthly) out.push([`${ils(L.monthly)} בחודש${L.payments_left ? `, עוד ${nb(L.payments_left)} תשלומים` : ''}`]);
+    if (+L.interest_paid) out.push([`שולמה ריבית של ${ils(L.interest_paid)} עד היום`]);
+    if (nextTxt) out.push([nextTxt]);
+    return out;
+  }
+  if (by === 'account') {
+    if (F.balance_now != null) out.push([`יש עכשיו ${ils(F.balance_now, true)}${F.bank_as_of ? ` (לפי הבנק עד ${dfull(F.bank_as_of)})` : ''}`, true]);
+    out.push([`מתחילת ${y}: נכנס ${ils(F.ytd_in)}, יצא ${ils(F.ytd_out)}`]);
+    if (nextTxt) out.push([nextTxt]);
+    return out;
+  }
+  const client = F.owes != null && (F.kind === 'client' || +F.ytd_in >= +F.ytd_out);
+  if (client) {
+    const jobs = +F.jobs_ytd ? ` על ${nb(F.jobs_ytd)} עבודות` : +F.invoices_ytd ? ` על ${nb(F.invoices_ytd)} חשבוניות` : '';
+    out.push([+F.owes ? `חייב עכשיו ${ils(F.owes)}${+F.owes_n > 1 ? ` (${nb(F.owes_n)} חשבוניות)` : ''}${F.owes_oldest ? `, הכי ישנה מ-${dfull(F.owes_oldest)}` : ''}${+F.late ? `. באיחור: <b class="bad">${ils(F.late)}</b>` : ''}` : 'לא חייב לנו כלום עכשיו', true]);
+    const usual = F.pays_after?.days != null ? `בדרך כלל משלם אחרי ${days(F.pays_after.days)}${F.terms ? `, סוכם ${terms(F.terms)}` : ''}` : F.terms ? `סוכם ${terms(F.terms)}` : '';
+    if (nextTxt) out.push([`${nextTxt}${usual ? ` <small class="muted">(${usual})</small>` : ''}`, true]); else if (usual) out.push([usual]);
+    if (+F.to_bill) out.push([`עוד ${ils(F.to_bill)} על עבודה שבוצעה ועוד לא יצאה עליה חשבונית`]);
+    out.push([+F.ytd_in ? `מתחילת ${y} שילם ${ils(F.ytd_in)}${jobs}` : `מתחילת ${y} עוד לא שילם`]);
+    return out;
+  }
+  // ספק / קטגוריה / פרויקט / אחר: כמה השנה, מול אשתקד, ממוצע לחודש, הבא
+  const isOut = +F.ytd_out >= +F.ytd_in, now = isOut ? +F.ytd_out : +F.ytd_in, ly = isOut ? +F.ly_out : +F.ly_in;
+  out.push([`מתחילת ${y} ${isOut ? 'יצא' : 'נכנס'} ${ils(now)}${cmp(now, ly)}`, true]);
+  if (now) out.push([`בממוצע ${ils(now / m)} בחודש`]);
+  if (nextTxt) out.push([nextTxt, true]);
+  if (+F.ahead_out || +F.ahead_in) out.push([`צפוי קדימה: ${+F.ahead_out ? `יוצא ${ils(F.ahead_out)}` : ''}${+F.ahead_out && +F.ahead_in ? ', ' : ''}${+F.ahead_in ? `נכנס ${ils(F.ahead_in)}` : ''}`]);
+  return out;
+}
+const toDate = F => { const a = +F?.to_date_in, b = +F?.to_date_out;
+  return `סה״כ עד היום: ${[a ? `נכנס ${ils(a)}` : '', b ? `יצא ${ils(b)}` : ''].filter(Boolean).join(', ') || ils(0)}${F?.first ? ` · מאז ${dfull(F.first)}` : ''}`; };
+const answerTxt = (by, g) => answer(by, g).map(a => plain(a[0]));
+// גרף קטן: נכנס / יצא לכל חודש, 12 אחורה ו-3 קדימה. החודש הנוכחי מסומן
+function spark(series) {
+  const S = series || []; if (!S.length) return '';
+  const W = 300, H = 56, mx = Math.max(...S.map(s => Math.max(+s.in, +s.out)), 1), bw = W / S.length, cur = T().slice(0, 7);
+  return `<svg class="xp-spark" viewBox="0 0 ${W} ${H + 12}" role="img" aria-label="נכנס ויצא לכל חודש, שנה אחורה ו-3 חודשים קדימה">
+    ${S.map((s, i) => { const x = i * bw, hi = +s.in / mx * H, ho = +s.out / mx * H, f = s.m > cur;
+      return `<g class="${f ? 'fut' : ''}${s.m === cur ? ' now' : ''}"><rect x="${x + 1}" y="${H - hi}" width="${bw / 2 - 1.5}" height="${hi}" class="in" rx="1"/><rect x="${x + bw / 2 + .5}" y="${H - ho}" width="${bw / 2 - 1.5}" height="${ho}" class="out" rx="1"/>
+        ${i % 3 === 0 ? `<text x="${x + bw / 2}" y="${H + 10}" text-anchor="middle">${esc(monthHe(s.m))}</text>` : ''}</g>`; }).join('')}</svg>`;
+}
+async function renderLedger(el) {
+  const L = X.led;
+  if (!L) { replaceHash('#/cash/all', true); return; }
+  L.f ||= { range: 'all', from: null, to: null };
+  el.innerHTML = `<div class="cs xp xp-lp"><header class="phead">${backBtn('#/cash/all')}<h1 class="grow">${L.label ? name(L.label) : 'כל התנועות'}</h1></header><div id="xpl"><div class="cs-sk"><i class="skb"></i><i class="skb tall"></i></div></div></div>`;
+  const box = $('#xpl', el);
+  let d;
+  try { d = await ledgerCall({ ...L }); }
+  catch (e) {
+    if (!el.isConnected) return;
+    if (gone(e)) return replaceHash('#/', true); noteErr(e, 'cash_ledger');
+    box.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('alert', 28)}</span><b>${missing(e) ? 'המסך הזה עוד לא פעיל בשרת' : navigator.onLine ? 'לא נטען' : 'אין קליטה כרגע'}</b><button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`;
+    $('[data-retry]', box)?.addEventListener('click', () => renderLedger(el)); return;
+  }
+  if (!el.isConnected) return;
+  const g = d.ledgers?.[0];
+  if (L.line) { Object.assign(L, { by: d.by, key: g?.key, label: g?.label, line: null }); $('h1', el).innerHTML = name(g?.label || 'כל התנועות'); }
+  if (!g) { box.innerHTML = `<div class="card cs-empty"><h2>אין תנועות</h2><p class="muted">${periodTxt(L.f)}</p></div>`; return; }
+  const ans = answer(L.by, g), today = T();
+  const rows = [...g.rows].sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);   // קדימה למעלה, ואחורה
+  const cut = rows.findIndex(r => r.d <= today && r.kind === 'actual');
+  const sub = r => [r.ref && r.ref !== r.descr && r.descr !== g.label ? r.descr : '', L.by !== 'party' && r.party !== g.label ? r.party : '', L.by !== 'category' && !String(g.label || '').includes(r.cat_name || '\u0000') ? r.cat_name : ''].filter(Boolean)[0] || '';
+  const item = r => `<button type="button" class="xp-tl${r.kind === 'expected' ? ' fut' : ''}" data-id="${esc(r.id)}"><span class="xp-tld">${dfull(r.d)}</span>
+      <span class="grow"><b><bdi>${esc(r.ref || r.descr || '')}</bdi></b>${sub(r) ? `<small><bdi>${esc(sub(r))}</bdi></small>` : ''}</span>
+      <span class="xp-ra"><span class="${+r.in ? 'in' : ''}">${ils(+r.in ? +r.in : -r.out, true)}</span>${r.kind === 'expected' ? pill({ status: r.status === 'paid' ? 'expected' : r.status }) : ''}</span></button>`;
+  const kindW = L.by === 'party' ? ({ client: 'לקוח', supplier: 'ספק', bank: 'בנק', staff: 'עובדים', tax: 'מסים' }[g.facts?.kind] || 'ספק / לקוח') : BYHE[L.by] || '';
+  box.innerHTML = `<div class="card xp-ans"><small class="muted">${esc(kindW)}</small>
+      ${ans.map(([t, big]) => `<p class="${big ? 'big' : ''}">${t}</p>`).join('')}
+      ${spark(g.facts?.months_series)}
+      <p class="xp-meta">${toDate(g.facts)}</p>
+      <div class="xp-acts"><button type="button" class="btn ghost" data-lx="xlsx">${IC.down} Excel</button><button type="button" class="btn ghost" data-lx="pdf">${IC.down} PDF</button></div></div>
+    <div class="card xp-tls">${rows.map((r, i) => (i === cut && cut > 0 ? `<div class="xp-today" role="separator"><span>היום</span></div>` : '') + item(r)).join('')}${d.truncated ? '<p class="muted small">מוצגות 5,000 התנועות האחרונות</p>' : ''}</div>`;
+  box.querySelector('[data-lx="xlsx"]').onclick = () => xlsxLedgers(d, L.f).catch(e => toast(errText(e, 'הייצוא נכשל'), 3000, 'error'));
+  box.querySelector('[data-lx="pdf"]').onclick = () => printLedgers(d, L.f);
+  box.querySelector('.xp-tls').onclick = e => { const x = e.target.closest('[data-id]'); if (!x) return; const r = g.rows.find(y => y.id === x.dataset.id); if (!r) return;
+    openRow(el, box, { id: r.id, d: r.d, dir: +r.in ? 'in' : 'out', amount: +r.in || +r.out, party: r.party, descr: r.descr, acc_label: r.acc_label, cat_name: r.cat_name }); };
+}
+// Excel של כרטסת: כל גיליון נפתח בתשובה במילים, ואז התנועות (תאריך, מה, נכנס, יצא, מצב)
+async function xlsxLedgers(d, f) {
+  const XLS = await xlsx(), wb = wbNew(XLS), used = new Set(), freeze = {};
+  if (!(d.ledgers || []).length) return toast('אין תנועות', 2000);
+  if (d.ledgers.length > 1) {
+    const idx = XLS.utils.aoa_to_sheet([['E-Drone · סודי – שותפים בלבד'], ['מה מוצג', `כל ${BYHE[d.by] || ''} · ${plain(periodTxt(f))}`], ['הופק', stamp()], [],
+      ['שם', 'נכנס', 'יצא', 'נטו', 'תנועות', 'בקצרה'], ...d.ledgers.map(g => [g.label, +g.in, +g.out, g.in - g.out, +g.n, answerTxt(d.by, g)[0] || ''])]);
+    fmt(XLS, idx, [1, 2, 3], -1, 5); idx['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 8 }, { wch: 60 }];
+    const nm = safeSheet('כולם', used); XLS.utils.book_append_sheet(wb, idx, nm); freeze[nm] = 5;
+  }
+  for (const g of d.ledgers) {
+    const ans = answerTxt(d.by, g), rows = [...g.rows].sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+    const aoa = [[g.label], ...ans.map(a => [a]), [plain(toDate(g.facts))],
+      [`הופק ${stamp()} · סודי – שותפים בלבד`], [], ['תאריך', 'מה', 'פירוט', 'נכנס', 'יצא', 'מצב'],
+      ...rows.map(r => [r.d, r.ref || r.descr || '', r.ref && r.descr !== r.ref ? r.descr || '' : '', +r.in || null, +r.out || null, r.kind === 'expected' ? ST[r.status] || 'צפוי' : 'עבר'])];
+    const head = aoa.length - rows.length;
+    const ws = XLS.utils.aoa_to_sheet(aoa); fmt(XLS, ws, [3, 4], 0, head); ws['!cols'] = [12, 30, 34, 14, 14, 10].map(w => ({ wch: w }));
+    ws['!autofilter'] = { ref: XLS.utils.encode_range({ s: { r: head - 1, c: 0 }, e: { r: aoa.length - 1, c: 5 } }) };
+    const nm = safeSheet(g.label, used); XLS.utils.book_append_sheet(wb, ws, nm); freeze[nm] = head;
+  }
+  await writeBook(XLS, wb, freeze, fileName(d.ledgers.length > 1 ? `כל-${BYHE[d.by] || ''}` : `תנועות-${d.ledgers[0].label}`, 'xlsx'));
+}
+function printLedgers(d, f) {
+  printDoc(d.ledgers.map(g => { const rows = [...g.rows].sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+    return `<section class="px-pg">${phead(g.label, `${periodTxt(f)} · הופק ${esc(stamp())}`)}
+    <div class="px-ans">${answer(d.by, g).map(([t, big]) => `<p class="${big ? 'big' : ''}">${t}</p>`).join('')}<p>${plain(toDate(g.facts))}</p></div>
+    <table class="px-t px-rows"><thead><tr><th>תאריך</th><th>מה</th><th>נכנס</th><th>יצא</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="${r.kind === 'expected' ? 'fut' : ''}"><td>${pd(r.d)}</td><td><bdi>${esc(r.ref || r.descr || '')}</bdi></td><td>${+r.in ? pn(r.in) : ''}</td><td>${+r.out ? pn(r.out) : ''}</td><td>${r.kind === 'expected' ? ST[r.status] || 'צפוי' : ''}</td></tr>`).join('')}</tbody></table></section>`; }).join(''));
+}

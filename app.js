@@ -129,7 +129,7 @@ function renderMenu() {
     for (const g of groups) if (g[0] !== 'שלי') g[1] = g[1].filter(x => !inBr.has(x[0]));
     const sys = groups.find(g => g[0] === 'ניהול'); if (sys) { more = sys[1]; sys[1] = []; moreT = 'מערכת'; }
     const sh = groups.find(g => g[0] === 'שטח'); if (sh) sh[0] = 'משותף';
-    groups.splice(1, 0, ['כסף', [['#/cash', 'cash', 'תזרים', '13 שבועות, בנק, רצפה, רו״ח']]]);   // כ-cash: שותפים בלבד (גם כרטיס הכסף במסך ההנהלה)
+    groups.splice(1, 0, ['כסף', [['#/cash', 'cash', 'תזרים', '13 שבועות קדימה, בנק']]]);   // כ-cash: שותפים בלבד (גם כרטיס הכסף במסך ההנהלה)
   } else {
     more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
     if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
