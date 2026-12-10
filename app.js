@@ -63,6 +63,11 @@ function quickAdd() {
 }
 // דיווח על בעיה: החלון של + נסגר לפני הצילום, כדי שהצילום יראה את המסך עצמו
 function report() { setTimeout(() => import('./lib/report.js').then(m => m.openReport()).catch(e => { noteErr(e); toast('לא נפתח — נסו שוב'); }), 200); }
+// כפתור דיווח צף (v188, אביחי: "בכל מסך, בכל מצב, תמיד"): גם בטעינה, בשגיאה, בתוך חלון, בלי קליטה ובמסך הכניסה.
+// לא מעל פעולות: מעל הבר התחתון / שורת הפעולה, בחלון פתוח — למעלה מעל הרקע; מוסתר כשהמקלדת פתוחה ובמסך שנמסר ללקוח (client-mode). styles.css #rpfab
+{ const f = document.createElement('button'); f.type = 'button'; f.id = 'rpfab'; f.className = 'rpfab'; f.setAttribute('aria-label', 'דיווח על בעיה'); f.innerHTML = icon('bug', 18);
+  f.onclick = () => { haptic('tap'); import('./lib/report.js').then(m => m.openReport()).catch(e => { noteErr(e); toast('לא נפתח — נסו שוב'); }); };
+  document.body.appendChild(f); setTimeout(() => import('./lib/report.js').catch(() => {}), 5000); }   // מראש: עובד גם בלי קליטה
 addEventListener('edrone:wait', () => unread());   // הבית של המנהל חישב מחדש את "מחכה לך"
 async function unread() {
   try {

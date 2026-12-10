@@ -130,8 +130,8 @@ export async function renderDay(el, id) {
   // ---------- רשימת העמסה (rc183): ברירת מחדל "יש", מסמנים רק חוסר. פריטים קריטיים (app_settings.equip_photo_required) עם תמונה ----------
   // התמונה נשמרת כ-general עם כיתוב "העמסה · <פריט>" (בלי שינוי באילוץ של photos). לא עולה למאנדי / לקוח (שם רק לפני / אחרי)
   const isLoadPh = p => String(p?.caption || '').startsWith(LOAD_CAP);
-  const photoReq = () => { const w = D.S.equip_photo_required || ['ערכת עזרה ראשונה', 'סוללות', 'מחבר לברז', 'מתאם הידרנט'];
-    return reqEquip().filter(x => w.includes(x) || w.some(y => x.startsWith(y + ' ·'))); };
+  // אין שום פריט בהעמסה שדורש צילום: הכל סימון רגיל (אביחי v188). גובר על app_settings.equip_photo_required
+  const photoReq = () => [];
   const hasLoadPh = x => D.photos.some(p => p.caption === LOAD_CAP + x);
   // ריק = לא נרשם (יום תיאום / יציאה מטלפון אחר), לא "הכל חסר" (כורדני 14/10: 12 מתוך 12 "חסרים" ביום רחפן)
   const loadedNow = () => D.local.loaded ||= (D.day.equip_loaded?.length ? [...D.day.equip_loaded] : [...reqEquip()]);
@@ -334,6 +334,8 @@ export async function renderDay(el, id) {
   const secItems = k => D.S[SEC[k].key] || [];
   const roles = () => pulseRoles(D.day);
   const fname = u => (D.team.find(x => x.id === u)?.full_name || roles().name(u) || '').split(' ')[0];
+  // ראש הצוות של היום מחליט על חריג בבדיקת רחפן (כשיר / השבתה), לא על חריג שפתח בעצמו (db/398 אוכף בשרת)
+  const leadDec = i => !isManager() && iLead() && i.prestart === 'drone' && D.day.status !== 'done';   // אביחי v188: ראש הצוות מחליט על רחפן (גם על מה שדיווח). בטיחות = מנהל התפעול
   const grd = i => i.decision === 'grounded' && (!i.equipment_id || i.equipment_id === D.day.drone_id);
   function secState(k) {
     const items = secItems(k), rows = items.map(t => D.checks.find(c => c.item === t && (!c.section || c.section === k)));
@@ -355,7 +357,7 @@ export async function renderDay(el, id) {
     const open = (D.local.popen || []).includes(k) || (can && S.n > 0 && !S.signed);
     return `<div class="card stack prest ${S.halt ? 'bad' : S.signed ? 'ok' : ''}" id="pulse-${k}">
       <div class="row"><span class="pic">${icon(SEC[k].ic, 20)}</span><span class="grow"><b>${SEC[k].t}</b><small>${SEC[k].who}: ${esc(R.name(resp) || '—')}${resp === state.user.id ? ' (את/ה)' : ''}</small></span>${pill}</div>
-      ${S.iss.map(i => `<div class="alert ${i.decision === 'cleared' ? '' : 'bad'}"><span class="dot ${i.decision === 'cleared' ? 'ok' : ''}"></span><span class="grow"><b>${esc(String(i.body || '').replace(/^[^·]*·\s*/, ''))}</b><small>${!i.decision ? 'ממתין להחלטת מנהל התפעול' : esc(i.resolution || '')}</small></span>${!isManager() || i.decision === 'cleared' ? '' : grd(i) ? `<button class="btn sm primary" type="button" data-dadm>רחפן חלופי</button>` : `<button class="btn sm primary" type="button" data-dec="${i.id}">${i.decision ? 'שינוי' : 'החלטה'}</button>`}</div>`).join('')}
+      ${S.iss.map(i => `<div class="alert ${i.decision === 'cleared' ? '' : 'bad'}"><span class="dot ${i.decision === 'cleared' ? 'ok' : ''}"></span><span class="grow"><b>${esc(String(i.body || '').replace(/^[^·]*·\s*/, ''))}</b><small>${!i.decision ? (leadDec(i) ? 'ממתין להחלטה שלך או של מנהל התפעול' : 'ממתין להחלטת מנהל התפעול') : esc(i.resolution || '')}</small></span>${!(isManager() || (leadDec(i) && !i.decision)) || i.decision === 'cleared' ? '' : grd(i) && isManager() ? `<button class="btn sm primary" type="button" data-dadm>רחפן חלופי</button>` : `<button class="btn sm primary" type="button" data-dec="${i.id}">${i.decision ? 'שינוי' : 'החלטה'}</button>`}</div>`).join('')}
       ${S.last && S.signed ? `<small class="muted">אישר ${esc(fname(S.last.checked_by))}${S.last.on_behalf ? ` במקום ${esc(R.name(resp))}` : ''}${S.last.approved_name ? ` · אישור: ${esc(S.last.approved_name)}` : ''} · ${S.last.checked_at ? hm(S.last.checked_at) : ''}</small>` : ''}
       ${!S.signed && can ? `<button class="btn ${byLead ? 'ghost' : 'primary'} block pall" type="button" data-pall="${k}"${byLead ? ' data-named="1"' : ''}>${byLead ? `אישור בשם ${esc(R.name(resp) || SEC[k].who)}` : S.n ? 'השאר תקין ✓' : 'הכל תקין ✓'}${mine ? '' : byLead ? '<small>מי אישר? השם נרשם</small>' : `<small>את/ה מאשר/ת · במקום ${esc(R.name(resp) || SEC[k].who)}</small>`}</button>`
         : !S.signed ? `<small class="muted">ממתין ל${esc(R.name(resp) || SEC[k].who)}</small>` : ''}

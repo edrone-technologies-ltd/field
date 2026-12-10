@@ -4666,3 +4666,22 @@ button.cs-lev{width:100%;border:0;border-bottom:1px solid var(--hair);background
 .c2ref{align-items:flex-start;gap:10px} .c2kv{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.8rem;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
 .c2flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px} .c2flags .pill{font-size:.72rem} .c2note{display:block;margin-top:4px;color:var(--ink)}
 .c2recal .lrow{align-items:flex-start;gap:10px}
+
+/* ===== כפתור דיווח צף (v188, app.js #rpfab): בכל מסך ובכל מצב. פינה קבועה, מעל הבר התחתון ושורת הפעולה, לא מעליהם.
+   חלון פתוח: למעלה, מעל הרקע הכהה (החלון עד 88dvh). מקלדת פתוחה / החלון של הדיווח / מסך שנמסר ללקוח: מוסתר ===== */
+.rpfab{position:fixed;z-index:31;inset-inline-start:max(10px,var(--safe-r,0px));bottom:calc(16px + var(--safe-b));width:44px;height:44px;border-radius:50%;
+  display:grid;place-items:center;padding:0;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 88%,transparent);color:var(--muted);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 14px rgba(0,0,0,.14);cursor:pointer;-webkit-tap-highlight-color:transparent;opacity:.92}
+.rpfab:active{transform:scale(.94)}
+.rpfab:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
+body.has-nav .rpfab{bottom:calc(76px + var(--safe-b))}
+body:has(.bar) .rpfab,body:has(.composer) .rpfab{bottom:calc(92px + var(--safe-b))}
+body:has(#sheet:not([hidden])) .rpfab{top:calc(10px + var(--safe-t));bottom:auto}
+body.ws .rpfab{inset-inline-start:auto;inset-inline-end:20px;bottom:20px}
+body.client-mode .rpfab,body:has(#rpsheet:not([hidden])) .rpfab,
+body:has(:is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=button]),textarea,[contenteditable=true]):focus) .rpfab{display:none}
+.rpsheet{z-index:40}
+@media print{.rpfab{display:none!important}}
+#rpsheet .modal{background:rgba(10,14,12,.42);animation:fadeIn .18s ease-out}
+#rpsheet.closing .modal{animation:fadeOut .17s ease-in forwards}
+#rpsheet.closing .modal-in{animation:sheetDown .17s ease-in forwards}
