@@ -6,6 +6,7 @@
 // או "שלח בוואטסאפ" (203) שפותח wa.me עם הנוסח הממולא, והשליחה עצמה בלחיצה של המשתמש בוואטסאפ. בחזרה: "נשלח?" כן = כמו "סמנתי שנשלח".
 // פונקציה שעוד לא קיימת בשרת → "לא זמין עדיין" (לא קריסה). בלי קליטה: opp_act נכנס לתור השליחה; שינוי שלב דורש קליטה (בדיקות השער).
 import { oppMoney } from '../lib/oppmoney.js';
+import { oppEvents } from '../lib/oppev.js';   // 402: ציר הזמן דרך opp_events_read (בלי כסף לנציג בקרדיט)
 import { hideMoneyText, sb, state, isPartner, isRep, hasSales, isAssigner, $, $$, esc, icon, toast, ask, confirmBox, sheet, dm, isoDay, backBtn, haptic, replaceHash, enqueue, cache, uid, timeAgo, pendingItems, signedUrls } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
@@ -80,8 +81,10 @@ const qPill = x => { const [l, t] = QS7[x.qstate] || [QST[x.status] || x.status,
 const subOf = o => (o?.type || 'lead') === 'lead' ? SUBL[norm(o)] || '' : '';
 const stTag = o => { const s = norm(o), sub = subOf(o); return tag(stName(o) + (sub ? ' · ' + sub : ''), ['won', 'handed'].includes(s) ? 'ok' : s === 'hold' ? 'warn' : s === 'lost' ? '' : s === 'new' ? 'blue' : /^pilot_/.test(s) ? 'vio' : ''); };
 // קודי המקור = חוזה 191 (rep_new_lead p_lead_source, check על opportunities.lead_source)
-const LSRC = [['referral', 'הפניה'], ['existing_client', 'לקוח קיים'], ['cold', 'יוזמה/קר'], ['website', 'אתר'], ['linkedin', 'לינקדאין'], ['exhibition', 'תערוכה'], ['tender', 'מכרז'], ['other', 'אחר']];
-const LSRC_LBL = Object.fromEntries(LSRC);
+// 403: + טלפון. "לא ידוע · להשלמה" = רק השרת (ליד שהגיע ממאנדי / סריקה בלי מקור), לא בחירה
+const LSRC = [['referral', 'הפניה'], ['existing_client', 'לקוח קיים'], ['cold', 'יוזמה/קר'], ['website', 'אתר'], ['phone', 'טלפון'], ['linkedin', 'לינקדאין'], ['exhibition', 'תערוכה'], ['tender', 'מכרז'], ['other', 'אחר']];
+const LSRC_LBL = { ...Object.fromEntries(LSRC), unknown: 'לא ידוע · להשלמה' };
+const srcMissing = o => !o.lead_source || o.lead_source === 'unknown';
 const ORIGIN = [['self_sourced', 'הבאתי בעצמי'], ['pool', 'מהמאגר'], ['inbound', 'פנייה נכנסת']];
 const ORIGIN_LBL = { self_sourced: 'הביא בעצמו', pool: 'מהמאגר', assigned_from_pool: 'מהמאגר', inbound: 'פנייה נכנסת' };
 // טלפון ישראלי: +972 / 972 → 0, בלי רווחים ומקפים. מספר זר נשאר כמו שהוא
@@ -388,7 +391,7 @@ const F0 = () => ({ owner: 'all', type: 'all', grp: null, sel: null, pstage: nul
 // צוות (אביחי 10/12): שותפים בלבד — לא לנציג
 const tabsOf = A => isRep() && A.base === '#/sales' ? A.tabs.filter(t => t[0] === 'today') : A.tabs.filter(t => t[0] !== 'team' || isPartner());
 // דפים בלי לשונית (שותפים בלבד, 196 / 206): חזרה = "היום"
-const SUB = { bank: 'בנק לידים', health: 'בריאות המכירות' };
+const SUB = { bank: 'בנק לידים', health: 'בריאות המכירות', sources: 'מאיפה הגיעו' };
 const FS = { sales: F0(), bids: F0() };
 let F = FS.sales;
 let KEYS = null;
@@ -420,6 +423,7 @@ async function renderArea(el, area, tab, sub0 = null) {
     if (tab === 'team') return who ? await repView(box, who, again) : await teamView(box);
     if (tab === 'health') return await (await import('./sales-health.js')).healthView(box);   // 206
     if (tab === 'bank') return await bankView(box, again);
+    if (tab === 'sources') return await sourcesView(box);   // 403
     if (tab === 'today') return await todayView(box, area, again);
     if (tab === 'funnel') return await funnelView(box, 'lead', again);
     if (tab === 'tenders') return await funnelView(box, 'tender', again);
@@ -430,6 +434,35 @@ async function renderArea(el, area, tab, sub0 = null) {
     if (box.isConnected) box.innerHTML = `<div class="empty-card"><span class="ei">${icon('alert', 24)}</span><span class="grow"><b>לא נטען</b><small>${esc(errText(e, 'בדקו קליטה ונסו שוב'))}</small></span><button class="btn ghost sm" id="sretry">שוב</button></div>`;
     $('#sretry') && ($('#sretry').onclick = again);
   }
+}
+
+// ---------- 403: לידים בלי מקור (ישנים / ממאנדי). השלמה רכה, לחיצה אחת לליד. לא חוסם כלום ----------
+async function sourcesRow(box) {
+  if (!box) return 0;
+  const { data } = await sb.rpc('lead_source_queue').then(r => r, () => ({ data: [] }));
+  const n = (data || []).filter(r => r.open).length;
+  if (!n || !box.isConnected) return 0;
+  box.innerHTML = `<a class="lrow mg-d" href="#/sales/sources"><span class="grow"><b>${n === 1 ? 'ליד פתוח אחד בלי מקור' : `${n} לידים פתוחים בלי מקור`}</b><small>מאיפה הגיעו? לחיצה אחת לכל ליד</small></span><span class="chev">${icon('chev', 16)}</span></a>`;
+  box.hidden = false; return n;
+}
+export const srcRowHtml = r => `<div class="sx-srow" data-id="${r.id}"><div class="sx-srh"><b class="grow">${esc(r.title)}</b><small class="muted">${esc([stName({ type: 'lead', stage: r.stage }), r.owner, r.created_via === 'monday' ? 'ממאנדי' : ''].filter(Boolean).join(' · '))}</small></div>
+    <div class="sx-pick">${LSRC.map(([k, l]) => `<button type="button" class="chip sm" data-v="${k}">${l}</button>`).join('')}</div></div>`;
+async function sourcesView(box) {
+  const { data, error } = await sb.rpc('lead_source_queue'); if (error) throw error; if (!box.isConnected) return;
+  const L = data || [], open = L.filter(r => r.open), old = L.filter(r => !r.open);
+  box.innerHTML = !L.length ? `<div class="empty-card"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>לכל הלידים יש מקור</b></span></div>`
+    : `${open.length ? `<div class="sx-day">פתוחים · ${open.length}</div>${open.map(srcRowHtml).join('')}` : ''}
+       ${old.length ? `<details class="fold"><summary><span class="sh">נסגרו · ${old.length}</span></summary>${old.map(srcRowHtml).join('')}</details>` : ''}`;
+  $$('.sx-srow [data-v]', box).forEach(b => b.onclick = async () => {
+    const r = b.closest('.sx-srow'), v = b.dataset.v; if (r.dataset.busy) return;
+    const note = v === 'other' ? await ask('מאיפה הגיע?', { placeholder: 'למשל: כנס מהנדסים', ok: 'שמירה' }) : null;
+    if (v === 'other' && !note?.trim()) return;
+    r.dataset.busy = '1';
+    const { data: res, error: e } = await sb.rpc('opp_source_fill', { p_opp: r.dataset.id, p_source: v, ...(note ? { p_note: note.trim() } : {}) });
+    r.removeAttribute('data-busy');
+    if (e || !res?.ok) return toast(res?.missing?.[0]?.label || errText(e, 'לא נשמר'), 2600, 'error');
+    haptic('success'); r.classList.add('sx-sdone'); $('.sx-pick', r).outerHTML = `<span class="pill ok">${esc(LSRC_LBL[v])}</span>`;
+  });
 }
 
 // ---------- מה מקדמים היום ----------
@@ -645,7 +678,7 @@ async function dayView(box, again) {
   G.get('quotes').sort((a, b) => qw(b) - qw(a));
   const split = wide();
   box.innerHTML = `${FALLBACK ? `<div class="sx-fb">${icon('alert', 16)}<span>${NA}. מוצג חישוב זמני מהנתונים; הפעולות יפעלו כשהשרת יעודכן.</span></div>` : ''}
-    <div class="${split ? 'sx-split' : ''}"><div class="sx-lcol"><div id="sxvd" hidden></div><div class="sx-day sx-dech" id="sxdech" hidden>החלטות שלך</div><div class="sx-dcs" id="sxdc"><div id="sxmq" hidden></div><div id="sxsr" hidden></div><div id="sxbk" hidden></div></div>
+    <div class="${split ? 'sx-split' : ''}"><div class="sx-lcol"><div id="sxvd" hidden></div><div class="sx-day sx-dech" id="sxdech" hidden>החלטות שלך</div><div class="sx-dcs" id="sxdc"><div id="sxmq" hidden></div><div id="sxsr" hidden></div><div id="sxls" hidden></div><div id="sxbk" hidden></div></div>
       <div class="sx-list" id="sxlist"></div><div id="sxtr"></div><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
   let lime = true;
   const rowHtml = (r, g) => {
@@ -740,6 +773,7 @@ async function dayView(box, again) {
   if (isPartner()) {
     import('./sales-health.js').then(m => { m.verdictLine($('#sxvd', box)).catch(() => {}); return m.morningChip($('#sxmq', box)); }).then(decVis).catch(() => {});
     import('./survey-req.js').then(m => m.queueRow($('#sxsr', box))).then(n => n && decVis()).catch(() => {});   // 393
+    if (isPartner()) sourcesRow($('#sxls', box)).then(n => n && decVis()).catch(() => {});   // 403
     rpc('lead_bank_list', {}).then(b => { const n = Array.isArray(b.data) ? b.data.length : 0, el = $('#sxbk', box); if (!n || !el) return;
       el.innerHTML = `<a class="sx-dc" href="#/sales/bank"><span class="grow">${n === 1 ? 'ליד אחד בבנק' : `${num(n)} לידים בבנק`} · למשוך לנציג</span><span class="chev">${icon('chev', 16)}</span></a>`; el.hidden = false; decVis(); }).catch(() => {});
   }
@@ -1148,13 +1182,15 @@ function snoozeSheet(c, done) {
 // rc182 (261): השלמת מקור חסר בעסקה ישנה (opp_source_fill: רק כשריק; שינוי מקור קיים — שותף). רשימה סגורה, בחירה אחת = שמירה
 function srcSheet(c, after) {
   sheet(`${head('מאיפה הגיע הליד?', c)}${pick('src', LSRC)}`, (sh, close) => pickBind(sh, 'src', async v => {
-    const r0 = await rpc('opp_source_fill', { p_opp: c.id, p_source: v }), res = r0.offline || r0.error ? r0 : r0.data || {};
+    const note = v === 'other' ? await ask('מאיפה הגיע?', { placeholder: 'למשל: כנס מהנדסים', ok: 'שמירה' }) : null;   // 403: "אחר" במילים
+    if (v === 'other' && !note?.trim()) return;
+    const r0 = await rpc('opp_source_fill', { p_opp: c.id, p_source: v, ...(note ? { p_note: note.trim() } : {}) }), res = r0.offline || r0.error ? r0 : r0.data || {};
     if (!res.ok) { if (res.missing) return toast(res.missing[0]?.label || 'לא נשמר', 2800, 'error'); return explain(res, c); }
     close(); haptic('success'); toast('מקור: ' + (LSRC_LBL[v] || v), 1600, 'success'); after?.();
   }));
 }
 // סגירה: ליד = נסגר ללא עסקה; מכרז לפני הגשה = לא מגישים (השרת מחליט לפי השלב); מענק = לא מגישים
-function lostSheet(c, done) {
+export function lostSheet(c, done) {   // 403: מיוצא גם לצילומי המסך (mock)
   let reason = '', back = plusM(3), dnc = false;
   const lead = c.type === 'lead', amtTxt = c.est_value != null && lead ? ` (${nis(c.est_value)})` : '';
   const title = lead ? 'סגירה ללא עסקה' : 'לא מגישים', R = lead ? LOST_R : ['לא עומדים בתנאי סף', 'לא בתחום', 'עומס', 'לוח זמנים', 'לא משתלם'];
@@ -1705,7 +1741,7 @@ const qHtml = x => [x.amount_net != null ? amt(x.amount_net) : '', esc(x.doc_no 
 // "הלקוח מאשר" (opp_client_ok, db/201): opp_events kind=note, data.client_ok. opp_id → האירוע האחרון (45 יום)
 async function clientOks() {
   const since = new Date(Date.now() - 45 * 864e5).toISOString();
-  const { data, error } = await sb.from('opp_events').select('opp_id,body,at,by,data,who:by(full_name)').eq('kind', 'note').eq('data->>client_ok', 'true').gte('at', since).order('at', { ascending: false }).limit(300);
+  const { data, error } = await oppEvents({ kind: 'note', clientOk: true, since, limit: 300 });
   const m = new Map(); if (error) return m;
   for (const e of data || []) if (e.data?.client_ok && !m.has(e.opp_id)) m.set(e.opp_id, e);
   return m;
@@ -1760,7 +1796,8 @@ export async function newLead(prefill = {}) {
 // שגיאות {ok:false, missing:[{code,label}]} מוצגות ליד השדה
 const SRC1 = [['referral', 'הפניה', 'self_sourced'], ['existing_client', 'לקוח קיים', 'pool'], ['cold', 'יוזמה שלי', 'self_sourced'], ['linkedin', 'לינקדאין', 'self_sourced'],
   ['exhibition', 'תערוכה', 'self_sourced'], ['tender', 'מכרז', 'self_sourced'], ['pool', 'מהמאגר', 'pool', 'cold'], ['website', 'פנייה מהאתר', 'inbound'],
-  ['inbound', 'פנייה נכנסת אחרת', 'inbound', 'other'], ['other', 'אחר', 'pool']];
+  ['phone', 'התקשרו אלינו', 'inbound'], ['inbound', 'פנייה נכנסת אחרת', 'inbound', 'other'], ['other', 'אחר', 'pool']];   // 403: טלפון. "אחר" = במילים (lfsn0)
+const SRC_NOTE = { inbound: 'פנייה נכנסת' };   // "פנייה נכנסת אחרת" = lead_source other; המילים קבועות
 const RL_AT = { client: 'lfo', title: 'lfti', contact: 'lfc', contact_name: 'lfc', phone: 'lfp', email: 'lfe', service: 'lfs', est_value: 'lfv', lead_source: 'lfsrc', origin: 'lfsrc', site: 'lfw', owner: 'lfa', credit_to: 'lfa' };
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function leadForm(prefill = {}) {
@@ -1776,7 +1813,8 @@ async function leadForm(prefill = {}) {
     <section class="lf-g"><div class="lf-k">מי</div>
       <label class="field">${rep ? 'ארגון' : 'מזמין'}<input id="lfo" ${rep ? 'list="lfol" ' : ''}autocomplete="organization" placeholder="${rep ? 'שם החברה / הגוף' : 'חברה, קבוצה או אתר'}" enterkeyhint="next">${rep ? `<datalist id="lfol">${(cl || []).map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>` : ''}</label>
       <small class="lf-org muted" id="lfoi" hidden></small>
-      <div class="lf-lead"><div class="field" id="lfsrc">מאיפה הליד<div class="sx-pick">${SR.map(([k, l]) => `<button type="button" class="chip" data-v="${k}">${l}</button>`).join('')}</div></div></div></section>
+      <div class="lf-lead"><div class="field" id="lfsrc">מאיפה הליד<div class="sx-pick">${SR.map(([k, l]) => `<button type="button" class="chip" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <label class="field" id="lfsnw" hidden>מאיפה בדיוק?<input id="lfsn0" autocomplete="off" placeholder="למשל: כנס מהנדסים" enterkeyhint="next"></label></div></section>
     <section class="lf-g"><div class="lf-k">איפה</div>
       <label class="field">אתר או כתובת<input id="lfw" autocomplete="off" placeholder="למשל: מגדל המשרדים, רח׳ הברזל 3 תל אביב" enterkeyhint="next"></label></section>
     <section class="lf-g"><div class="lf-k">עם מי${pickC ? '<button type="button" class="chip sm lf-pick" id="lfpc">מאנשי הקשר</button>' : ''}</div>
@@ -1802,7 +1840,7 @@ async function leadForm(prefill = {}) {
       $$(sel, sh).forEach(x => x.setAttribute('aria-pressed', x === b && on)); set(on ? b.dataset[attr] : ''); });
     const leadOnly = () => { $('.lf-lead', sh).hidden = typ !== 'lead'; };
     one('#lft [data-t]', 't', x => { typ = x || 'lead'; leadOnly(); }, true); leadOnly();
-    one('#lfsrc [data-v]', 'v', x => { src1 = x; clr('lead_source'); clr('origin'); }, true);
+    one('#lfsrc [data-v]', 'v', x => { src1 = x; clr('lead_source'); clr('origin'); const w = $('#lfsnw', sh); w.hidden = x !== 'other'; if (x === 'other') $('#lfsn0', sh).focus(); }, true);
     one('#lfs [data-s]', 's', x => svc = x); one('#lfa [data-a]', 'a', x => own = x || null);
     setTimeout(() => $('#lfo', sh).focus(), 60);
     // 202b (שותף): מזמין / אתר מתוך הארגונים. אתר שנבחר מביא את החברה שלו; כספים — ברירת מחדל מהמזמין, אחרת מהקבוצה
@@ -1853,6 +1891,7 @@ async function leadForm(prefill = {}) {
       const lead = typ === 'lead', miss = [], S1 = SRC1.find(x => x[0] === src1);
       if (!v('lfo') && !v('lfti')) miss.push({ code: 'client', label: rep ? 'חסר ארגון' : 'חסר מזמין' });
       if (lead && !S1) miss.push({ code: 'lead_source', label: 'מאיפה הליד?' });
+      if (lead && S1?.[0] === 'other' && v('lfsn0').length < 2) miss.push({ code: 'lead_source', label: 'אחר: מאיפה הגיע, במילים' });
       if (miss.length) return errs(miss);
       if (!navigator.onLine) return toast('פתיחה דורשת קליטה', 2400, 'error');
       const phone = telNorm(v('lfp')), siteTxt = v('lfw'), ev = v('lfv').replace(/[^\d.]/g, '');
@@ -1861,7 +1900,7 @@ async function leadForm(prefill = {}) {
         if (lead) {
           const contact = v('lfc') || phone || v('lfe') ? { name: v('lfc') || null, role: v('lfr') || null, phone: phone || null, email: v('lfe') || null } : null;
           const { data, error } = await sb.rpc('rep_new_lead', { p_title: v('lfti') || null, p_client: org?.name || v('lfo') || null, p_contact: contact, p_service: svc || null, p_note: v('lfn') || null,
-            p_est_value: ev ? Number(ev) : null, p_ck: ck, p_lead_source: S1[3] || S1[0], p_origin: S1[2], p_site: siteTxt && !site?.id ? { name: siteTxt } : null, ...(rep ? {} : { p_owner: own || me() }) });
+            p_est_value: ev ? Number(ev) : null, p_ck: ck, p_lead_source: S1[3] || S1[0], p_lead_source_note: S1[0] === 'other' ? v('lfsn0') : SRC_NOTE[S1[0]] || null, p_origin: S1[2], p_site: siteTxt && !site?.id ? { name: siteTxt } : null, ...(rep ? {} : { p_owner: own || me() }) });
           if (error) throw error;
           if (data?.ok === false) { e.target.disabled = false; return errs(data.missing); }
           if (!rep) { if (v('lfu')) await sb.from('opportunities').update({ url: v('lfu') }).eq('id', data.id); await roles(data.id).catch(() => toast('הליד נפתח · חלק מאנשי הקשר לא נשמרו', 2600, 'error')); }
@@ -1954,6 +1993,32 @@ async function oppMorning(box, id, re) {
     if (e || r?.ok === false) { b.disabled = false; return toast(e ? errText(e, 'לא קושר') : (r.missing || []).map(x => x.label || x.l || x).join(' · ') || 'לא קושר', 2600, 'error'); }
     haptic?.(); toast(r?.stage === 'quote_sent' ? 'קושר · הליד ב"הצעה נשלחה"' : r?.stage === 'blocked' ? 'קושר · השלב לא זז: חסר אפיון' : 'קושר', 2200);
     re();
+  });
+}
+// 402 (בדק בית Y2): הצעה בליד בלי מסמך, ומורנינג לא הציע התאמה — בחירה ידנית מכל המסמכים שלא מקושרים לליד. אותו ח"פ / שם לקוח קודם.
+// הקישור = morning_quote_link הקיים (ממלא הצעה קיימת באותו סכום, או מוסיף הצעה דרך השער)
+function morningPick(id, re) {
+  sheet(`<h3>קשר מסמך מורנינג</h3>
+    <input type="search" class="search" id="mqq" placeholder="חיפוש לקוח, מספר מסמך או תיאור" autocomplete="off">
+    <div class="list" id="mql"><div class="skel"></div></div>
+    <div class="row-btns"><button class="btn ghost" type="button" data-close>סגירה</button></div>`, (sh, close) => {
+    const L = $('#mql', sh); let tm = 0, seq = 0;
+    const load = async () => { const my = ++seq;
+      const { data, error } = await sb.rpc('morning_quotes_pick', { p_opp: id, p_q: $('#mqq', sh).value.trim() || null });
+      if (my !== seq || !L.isConnected) return;
+      if (error) { L.innerHTML = `<div class="empty-line">${esc(errText(error, 'הרשימה לא נטענה'))}</div>`; return; }
+      L.innerHTML = (data || []).map(m => `<button type="button" class="lrow sx-lnb" data-doc="${esc(m.doc)}"><span class="grow"><b>${esc(m.client || 'בלי שם לקוח')}</b>
+        <small>${esc(['הצעה ' + (m.no || ''), m.date ? dm(m.date) : '', m.desc || ''].filter(Boolean).join(' · '))}</small></span><span class="sx-dv">${m.amt != null ? nis(m.amt) : ''}</span>${m.rank >= 2 ? '<span class="pill ok">מתאים</span>' : ''}</button>`).join('')
+        || '<div class="empty-line">אין מסמכים פנויים במורנינג</div>'; };
+    $('#mqq', sh).oninput = () => { clearTimeout(tm); tm = setTimeout(load, 250); };
+    L.addEventListener('click', async ev => { const b = ev.target.closest('[data-doc]'); if (!b || b.disabled) return;
+      if (!navigator.onLine) return toast('קישור דורש קליטה', 2400, 'error');
+      b.disabled = true;
+      const { data: r, error: e } = await sb.rpc('morning_quote_link', { p_doc: b.dataset.doc, p_opp: id });
+      b.disabled = false;
+      if (e || r?.ok === false) return toast(e ? errText(e, 'לא קושר') : (r.missing || []).map(x => x.label || x.l || x).join(' · ') || 'לא קושר', 2600, 'error');
+      close(); haptic?.(); toast(r?.stage === 'quote_sent' ? 'קושר · הליד ב"הצעה נשלחה"' : r?.stage === 'blocked' ? 'קושר · השלב לא זז: חסר אפיון' : 'קושר', 2200); re(); });
+    load();
   });
 }
 async function oppDecks(box, id) {
@@ -2073,8 +2138,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   let back = '#/sales';
   el.innerHTML = `${embedded ? '' : `<header class="phead">${backBtn(back)}<h1>הזדמנות</h1></header>`}<div class="skel tall"></div><div class="skel"></div>`;
   const [{ data: o, error }, { data: ev }, { data: qs }, A] = await Promise.all([
-    sb.from('opportunities').select(OPP_COLS + ',clients!opportunities_client_id_fkey(id,name,parent_id,notes),contact:contact_id(id,name,role,layer,phone,email,note,active,client_id,site_id,do_not_contact),owner:owner_id(full_name),sites(id,slug,name,visit_date),projects!opportunities_project_id_fkey(id,name,status_label,closed_summary,work_days(day,status))').eq('id', id).maybeSingle(),
-    sb.from('opp_events').select('*,who:by(full_name)').eq('opp_id', id).order('at', { ascending: false }).limit(200),
+    sb.from('opportunities').select(OPP_COLS + ',clients!opportunities_client_id_fkey(id,name,parent_id),contact:contact_id(id,name,role,layer,phone,email,note,active,client_id,site_id,do_not_contact),owner:owner_id(full_name),sites(id,slug,name,visit_date),projects!opportunities_project_id_fkey(id,name,status_label,closed_summary,work_days(day,status))').eq('id', id).maybeSingle(),
+    oppEvents({ opp: id, limit: 200 }),
     sb.from('opp_quotes').select('*').eq('opp_id', id).order('created_at', { ascending: false }),
     admins()]);
   if (!el.isConnected) return;
@@ -2217,9 +2282,9 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     // סבב 1: אין צעד הבא → "מה הלאה?" (צ'יפים, שתי נגיעות). יש צעד הבא → "בוצע" פותח את "מה הלאה?" (אין "בוצע" בלי הבא)
     const nxEd = `<div class="sx-why"><i class="sx-dot warn"></i><b class="grow">אין צעד הבא</b><button type="button" class="sx-opt go" id="onxgo">מה הלאה?</button></div>`;
     // rc182 (261): עסקה פתוחה בלי מקור (נתון ישן) — שורה עדינה, השלמה בלחיצה. לא אדום, לא חוסם
-    const srcMiss = lead && canNext && !o.lead_source ? `<button type="button" class="sx-next sx-who sx-srcm" id="osrc">חסר מקור · מאיפה הגיע?${icon(PEN, 14)}</button>` : '';
+    const srcMiss = lead && canNext && srcMissing(o) ? `<button type="button" class="sx-next sx-who sx-srcm" id="osrc">חסר מקור · מאיפה הגיע?${icon(PEN, 14)}</button>` : '';
     const doneB = canNext && due && !handoffNow && !okEv ? '<button type="button" class="chip sm sx-dnb" id="odone">בוצע</button>' : '';
-    const hero = `<div class="sx-hero"><div class="sx-lbl">${lostLn || shut ? 'מצב' : 'הצעד הבא'}</div>${inOps ? `<a class="sx-why sx-hand" href="#/p/${inOps.id}"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b><span class="chev">${icon('chev', 16)}</span></a>` : askNext ? nxEd : `<div class="sx-why"><i class="sx-dot ${tone}"></i><b class="grow">${esc(nextTxt)}</b>${due ? `<span class="sx-when ${relTone(due)}">${num(dm(day10(due)))} · ${esc(rel(due))}</span>` : ''}${doneB}</div>`}
+    const hero = `<div class="sx-hero"><div class="sx-lbl">${lostLn || shut ? 'מצב' : 'הצעד הבא'}</div>${inOps ? (isRep() ? `<div class="sx-why"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b></div>` : `<a class="sx-why sx-hand" href="#/p/${inOps.id}"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b><span class="chev">${icon('chev', 16)}</span></a>`) : askNext ? nxEd : `<div class="sx-why"><i class="sx-dot ${tone}"></i><b class="grow">${esc(nextTxt)}</b>${due ? `<span class="sx-when ${relTone(due)}">${num(dm(day10(due)))} · ${esc(rel(due))}</span>` : ''}${doneB}</div>`}
       ${okEv ? `<div class="sx-next">${esc(okWhy(okEv))} · ${num(dm(day10(okEv.at)))}</div>` : ''}
       ${handoffNow ? '' : ct?.name && !ct.fromSrc ? `<button type="button" class="sx-next sx-who" id="owho"${ro ? ' disabled' : ''}>מול <b>${esc(ct.name)}${ct.role ? ', ' + esc(ct.role) : ''}</b>${ro ? '' : icon(PEN, 14)}</button>`
         : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}
@@ -2264,12 +2329,14 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       <div class="sx-ln">${av(o.clients?.name || pend)}<span class="grow">${o.clients ? `<a href="#/client/${o.clients.id}/deals"><b>${esc(o.clients.name)}</b></a><small>${parentOrg ? `מזמין · חלק מ<a href="#/client/${parentOrg.id}">${esc(parentOrg.name)}</a>` : 'מזמין'}</small>` : pend ? `<b>${esc(pend)}</b><small>ממתין לקישור ע״י שותף</small>` : '<span class="muted">בלי ארגון</span>'}</span>${ro ? '' : `<button class="chip sm" id="oorg">${o.clients ? 'החלפה' : 'שיוך'}</button>`}</div>
       ${(S || []).map(st => { const [t2, tn] = specSt(st), n = (st.buildings || []).length;
         const en = endOf(st);
-        return `<a class="sx-ln" href="#/site/${esc(st.slug)}"><span class="grow"><b>${esc(st.name)}</b><small>${[st.address, n ? `${n} מבנים` : '', st.visit_date ? `סיור ${dm(st.visit_date)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>${tag(t2, tn)}<span class="chev">${icon('chev', 16)}</span></a>`
+        const inner = `<span class="grow"><b>${esc(st.name)}</b><small>${[st.address, n ? `${n} מבנים` : '', st.visit_date ? `סיור ${dm(st.visit_date)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>${tag(t2, tn)}`;
+        return (isRep() ? `<div class="sx-ln">${inner}</div>` : `<a class="sx-ln" href="#/site/${esc(st.slug)}">${inner}<span class="chev">${icon('chev', 16)}</span></a>`)   // 402: נציג לא נכנס לאתר (האפיון שלו בכרטיס, 393) — שורה, לא קישור שמחזיר למכירות
           + (en ? `<a class="sx-ln" href="#/client/${en.id}/deals"><span class="grow"><b>${esc(en.name)}</b><small>מקבל השירות באתר</small></span><span class="chev">${icon('chev', 16)}</span></a>` : ''); }).join('')}
       ${!S?.length && site ? `<div class="sx-ln"><span class="grow"><b>${esc(site)}</b><small>אתר</small></span></div>` : ''}
-      ${o.projects ? `<a class="sx-ln" href="#/p/${o.projects.id}"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : ''}
+      ${o.projects ? (isRep() ? `<div class="sx-ln"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span></div>` : `<a class="sx-ln" href="#/p/${o.projects.id}"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>`) : ''}
       <div id="odecks" class="sx-dk"></div></details>`;
     const quotesB = `<div class="sx-blk" id="oquotes"><h5 class="sx-h5r"><span class="grow">הצעות מחיר</span>${ro ? '' : '<button class="chip sm" id="oest">פוטנציאל</button><button class="chip sm" id="oq">+ הצעה</button>'}</h5>
+      ${lead && isPartner() && s !== 'lost' && s !== 'handed' ? `<button type="button" class="addrow sx-add" id="omqp">${icon('plus', 18)} קשר מסמך מורנינג</button>` : ''}
       ${(qs || []).length ? qs.map(x => `<button class="sx-ln sx-lnb" data-q="${x.id}"><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span>${qPill(x)}</button>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>`;
     // 397: נציג מקבל הערכת מחיר בלבד (calc_v2 מחזיר לו רק מחיר מטרה; האתר חייב להיות של ליד שלו)
     const z5 = isRep() ? (lead && o.site_id ? `<details class="fold sx-z" id="ocalcf"><summary><span class="sh">הערכת מחיר</span></summary><div id="ocalc"></div></details>` : '') : `<details class="fold sx-z"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
@@ -2394,6 +2461,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     CT.contactSheet({ name: x.name || '', role: x.role || '', phone: x.phone || '', email: x.email || '', source_url: x.source_url || '' },
       { opp: id, slot: CT.guessLayer(x.role) === 'decision' ? '' : 'main', places, onSaved: re, title: 'שמירת איש קשר מהפרסום' }); });
   $('#ocalcf', el) && ($('#ocalcf', el).ontoggle = async e => { if (e.target.open && !$('#ocalc .row', el)) (await import('./calc2.js')).calcCard($('#ocalc', el), { id: o.site_id }, null); });
+  $('#omqp', el) && ($('#omqp', el).onclick = () => morningPick(id, re));   // 402: קישור ידני למסמך מורנינג (שותפים)
   $('#oest', el) && ($('#oest', el).onclick = async () => { const v = await ask('פוטנציאל משוער (₪, לפני מע״מ)', { value: o.est_value ?? '', optional: true }); if (v === null) return; const n = Number(String(v).replace(/[^\d.]/g, '')); upd({ est_value: v.trim() ? n : null }); });
   $('#oq', el) && ($('#oq', el).onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : quoteSheet(o, null, re)));
   $$('[data-q]', el).forEach(b => b.onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : quoteSheet(o, qs.find(x => x.id === b.dataset.q), re)));

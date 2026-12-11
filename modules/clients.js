@@ -6,7 +6,7 @@
 //   כללי · אנשים · אתרים · עבודות: מנהל (שותף, admin, ops_manager) ונציג (הלקוחות שלו, rep_client_ok; עבודות דרך client_jobs, בלי כסף).
 //   עסקאות: מי שיש לו מכירות (שותף / נציג; נציג רואה רק את שלו, בלי סכומים). admin שאינו שותף ותפעול: בלי (אביחי: גיא לא רואה מכירות).
 //   כסף (פרטי חיוב, client_billing): can_see_money() בלבד. ההגנה עצמה ב-RLS; כאן רק לא מציגים.
-import { sb, isManager, isPartner, isRep, hasSales, seesMoney, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, navUrls, isoDay, sheet, toast, replaceHash } from '../lib/core.js';
+import { sb, isManager, isPartner, isRep, hasSales, seesMoney, icon, $, $$, esc, backBtn, dm, stLabel, isOpenProject, navButtons, navUrls, isoDay, sheet, toast, replaceHash, loadFail } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
 // כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים (הרקע: lib/bgnote.js)
@@ -36,6 +36,8 @@ export function tree(all) {
 
 // מי נכנס לתיק הלקוח (הרשימה והכרטיס): מנהל או מי שיש לו מכירות. נציג רואה רק את הלקוחות שלו (RLS clients_rep_read)
 export const canClients = () => isManager() || hasSales();
+// 402: נציג (לא מנהל / שותף) לא נכנס למסך האתר (#/site מחזיר אותו למכירות) — בלי קישור לשם. האפיון שלו בכרטיס הליד (393)
+const siteOk = () => isManager() || isPartner();
 export const SECTIONS = [['general', 'כללי'], ['people', 'אנשים'], ['sites', 'אתרים'], ['deals', 'עסקאות'], ['jobs', 'עבודות'], ['money', 'כסף']];
 const secOk = k => k === 'deals' ? hasSales() : k === 'money' ? seesMoney() : SECTIONS.some(x => x[0] === k);
 // קישור לכרטיס מענף: ישר לחלק שלו (לא קיים / אין הרשאה → כללי)
@@ -44,7 +46,8 @@ export const clientHref = (id, sec = '') => `#/client/${id}${sec ? '/' + sec : '
 export async function renderClients(el) {
   if (!canClients()) { el.innerHTML = '<div class="empty-line">אין לך גישה למסך הזה</div>'; return; }
   el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1>לקוחות</h1></header><div class="skel tall"></div>`;
-  const { data } = await sb.from('clients').select('id,name,grp,kind,parent_id,monday_group,archived_at,projects(id,monday_group,status_label,closed_summary,planned_from,actual_from),sites(id),opportunities!opportunities_client_id_fkey(id)').neq('monday_group', 'group_mm56d34v').is('archived_at', null).order('name');
+  const { data, error: e0 } = await sb.from('clients').select('id,name,grp,kind,parent_id,monday_group,archived_at,projects(id,monday_group,status_label,closed_summary,planned_from,actual_from),sites(id),opportunities!opportunities_client_id_fkey(id)').neq('monday_group', 'group_mm56d34v').is('archived_at', null).order('name');
+  if (e0 || !el.isConnected) { if (e0) el.innerHTML = loadFail('#/menu', 'לקוחות'); return; }   // שגיאה ≠ "אין לקוחות"
   const A = data || [], T = tree(A);
   const used = c => (c.projects || []).length || (c.sites || []).length || (c.opportunities || []).length || T.kids.has(c.id) || c.kind === 'group';
   const C = A.filter(c => used(c) || T.up(c.id).length);   // קבוצה: כל החברות שתחתיה, גם בלי עבודות
@@ -133,7 +136,7 @@ async function siteSheet(s, names, onChange) {
     <div id="sorg"></div>
     ${s.lat ? navButtons(s.lat, s.lng, s.address || s.name) : ''}
     <div id="sagr"></div><div id="sct"></div>
-    <div class="row-btns">${s.slug ? `<a class="btn ghost" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}<button class="btn ghost" data-close>סגירה</button></div>`, (sh, close) => {
+    <div class="row-btns">${s.slug && siteOk() ? `<a class="btn ghost" href="#/site/${esc(s.slug)}">לאתר</a>` : ''}<button class="btn ghost" data-close>סגירה</button></div>`, (sh, close) => {
     // 209: ארגונים באתר ותפקידם (site_orgs). כשנטען — מחליף את שורות הבעלים ומקבל השירות
     CT.renderSiteOrgs?.($('#sorg', sh), { siteId: s.id, names, onChange }).then(ok => { if (ok) [$('.cl-own', sh), $('.cl-end', sh), $('#sef', sh)].forEach(x => x && x.remove()); });
     import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr', sh), s.id)).catch(() => {});   // 210: הסכם שירות
@@ -148,7 +151,7 @@ async function siteSheet(s, names, onChange) {
 }
 
 // ---------- כרטיס לקוח: חלקים לפי הרשאה ----------
-const CLIENT_COLS = 'id,name,hp,grp,notes,kind,parent_id,website,sector,monday_item_id,archived_at,archived_reason,merged_site_id';   // 254: בלי clients.contacts (עותק מאנדי)
+const CLIENT_COLS = 'id,name,hp,grp,kind,parent_id,website,sector,monday_item_id,archived_at,archived_reason,merged_site_id';   // 254: בלי clients.contacts (עותק מאנדי). 402: בלי notes — clientNotes (bgnote.js)
 const PROJ_COLS = 'id,name,site_id,client_id,status_label,monday_group,closed_summary,planned_from,planned_to,actual_from,actual_to,field_days_actual,work_days(day,status)';
 const BILL = [['acct_contact', 'איש קשר בהנהלת חשבונות'], ['invoice_email', 'מייל לחשבוניות', 'email'], ['pay_terms', 'תנאי תשלום'], ['submit_method', 'אופן הגשת חשבונית'],
   ['vendor_portal', 'פורטל ספקים'], ['vendor_no', 'מספר ספק'], ['address', 'כתובת לחשבונית'], ['setup_status', 'סטטוס הקמה']];
@@ -160,11 +163,12 @@ export async function renderClient(el, id, sec0 = '') {
   el.innerHTML = `<header class="phead">${backBtn(back0)}<h1>תיק לקוח</h1></header><div class="skel tall"></div>`;
   const [{ data: c }, { data: all }] = await Promise.all([sb.from('clients').select(CLIENT_COLS).eq('id', id).maybeSingle(), sb.from('clients').select('id,name,parent_id,grp,kind').is('archived_at', null).order('name').limit(3000)]);
   if (!c) { el.innerHTML = `<header class="phead">${backBtn(back0)}<h1>תיק לקוח</h1></header><div class="empty-line">הלקוח לא נמצא</div>`; return; }
+  c.notes = await (await import('../lib/bgnote.js')).clientNotes(id).catch(() => '');   // 402: שותף — המלא (לעריכה); אחרים — בלי משפטי כסף
   // לקוח שאוחד לאתר: לא נמחק — הפניה לאתר ולחברה שלו
   if (c.archived_at) {
     const { data: ms } = c.merged_site_id ? await sb.from('sites').select('id,slug,name,client_id').eq('id', c.merged_site_id).maybeSingle() : { data: null };
     el.innerHTML = `<header class="phead">${backBtn(back0)}<h1 class="grow">${esc(c.name)}</h1></header><div class="card stack tight"><b>${esc(c.archived_reason || 'בארכיון')}</b>
-      ${ms ? `<div class="row-btns">${ms.client_id ? `<a class="btn" href="#/client/${ms.client_id}">לחברה של האתר</a>` : ''}${ms.slug ? `<a class="btn ghost" href="#/site/${esc(ms.slug)}">לאתר</a>` : ''}</div>` : ''}</div>`;
+      ${ms ? `<div class="row-btns">${ms.client_id ? `<a class="btn" href="#/client/${ms.client_id}">לחברה של האתר</a>` : ''}${ms.slug && siteOk() ? `<a class="btn ghost" href="#/site/${esc(ms.slug)}">לאתר</a>` : ''}</div>` : ''}</div>`;
     return;
   }
   const M = isManager(), repOnly = !M && !isPartner();   // נציג: עבודות דרך client_jobs (projects פתוח לו רק לפי שיבוץ)
@@ -216,7 +220,7 @@ export async function renderClient(el, id, sec0 = '') {
     const en = s.end_client_id && s.end_client_id !== id ? names[s.end_client_id] : '', own = s.client_id && s.client_id !== id ? names[s.client_id] : '';
     const nu = s.lat ? navUrls(s.lat, s.lng, s.address || s.name) : null, np = s.projects.length, ro = s._ro || !s.slug && !s.address && !s.lat;
     return `<div class="lrow cl-site"${ro ? '' : ` data-site="${s.id}" role="button" tabindex="0"`}><span class="grow"><b>${esc(s.name)}</b>${own || en || s.address || np ? `<small>${[own, en ? 'מקבל שירות: ' + en : '', city(s.address), np ? works(np) : ''].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span>
-      ${s.slug && touched ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}" data-stop>אפיון ${dn}/${B.length}</a>` : ''}${nu ? `<a class="ct-ib" href="${nu.waze}" target="_blank" rel="noopener" aria-label="ניווט ל${esc(s.name)}" data-stop>${icon('pin', 18)}</a>` : ''}${ro ? '' : `<span class="chev">${icon('chev', 18)}</span>`}</div>`; };
+      ${s.slug && touched ? (siteOk() ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}" data-stop>אפיון ${dn}/${B.length}</a>` : `<span class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}">אפיון ${dn}/${B.length}</span>`) : ''}${nu ? `<a class="ct-ib" href="${nu.waze}" target="_blank" rel="noopener" aria-label="ניווט ל${esc(s.name)}" data-stop>${icon('pin', 18)}</a>` : ''}${ro ? '' : `<span class="chev">${icon('chev', 18)}</span>`}</div>`; };
   const liveP = P.filter(p => p.monday_group !== ARCH), archP = P.filter(p => p.monday_group === ARCH);
   const kpis = (() => { const k = [[isGroup ? 0 : ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length > 1 ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })();
   const tabs = SECTIONS.filter(([k]) => secOk(k));

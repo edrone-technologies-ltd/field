@@ -4471,11 +4471,15 @@ button.cs-lev{width:100%;border:0;border-bottom:1px solid var(--hair);background
 .xp-q:focus-within{border-color:var(--ink)}
 .xp-fb{display:inline-flex;align-items:center;gap:6px;min-height:46px;flex:none}
 .xp-bar{margin-block-end:12px;align-items:center}
-.xp-bar .chip{min-height:36px;display:inline-flex;align-items:center;gap:4px}
-.xp-x{padding:0!important;overflow:hidden}
-.xp-xt,.xp-xx{border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;min-height:36px;display:inline-flex;align-items:center}
-.xp-xt{padding-inline:12px 4px;max-width:58vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xp-xx{padding-inline:6px 10px;color:var(--muted);min-width:36px;justify-content:center}
+.xp-bar .chip{min-height:44px;display:inline-flex;align-items:center;gap:4px}
+/* 401: השבב עם ✕ הוא span.chip.sm, ו-.chip.sm::before (הגדלת יעד לחיצה, position:absolute) כיסה את שני הכפתורים שבתוכו:
+   הלחיצה נפלה על ה-span ולא על ה-✕. כאן אין ::before, והכפתורים עצמם בגובה 44 */
+.xp-x{padding:0!important;overflow:hidden;min-height:44px!important}
+.xp-x::before{content:none!important}
+.xp-xt,.xp-xx{position:relative;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;min-height:44px;display:inline-flex;align-items:center}
+.xp-xt{padding-inline:12px 2px;max-width:58vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp-xx{padding-inline:4px 8px;color:var(--muted);min-width:44px;justify-content:center}
+.xp-bar .xp-rg,.xp-bar .xp-clear{min-height:44px}
 .xp-clear{color:var(--muted)}
 .xp-led{margin-block-end:12px;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px}
 .xp-sum{margin-block-end:12px}
@@ -4571,7 +4575,52 @@ button.cs-lev{width:100%;border:0;border-bottom:1px solid var(--hair);background
 .xp-tld{flex:none;width:64px;color:var(--muted);font-size:.82rem}
 .xp-today{display:flex;align-items:center;gap:8px;padding:6px 14px;color:var(--ink);font-size:.78rem;font-weight:700}
 .xp-today::before,.xp-today::after{content:"";flex:1;height:1px;background:var(--ink);opacity:.35}
+/* 401: הכניסה = שאלות מוכנות (כרטיסי תשובה) + חיפוש שמציע תוך כדי הקלדה */
+.xh-q{position:relative;margin-block-end:12px}
+.xh-sug{position:absolute;inset-inline:0;top:calc(100% + 4px);z-index:20;background:var(--surface);border:1px solid var(--hair);border-radius:var(--r-md);box-shadow:0 8px 24px #0002;overflow:hidden;max-height:min(60vh,420px);overflow-y:auto}
+.xh-sug[hidden]{display:none}
+.xh-s{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 14px;border:0;border-block-end:1px solid var(--hair);background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.xh-s:last-child{border-block-end:0}
+.xh-s:active,.xh-s[aria-selected="true"]{background:var(--surface-2)}
+.xh-s .grow{min-width:0;display:flex;flex-direction:column}
+.xh-s b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xh-s small{color:var(--muted);font-size:.76rem}
+.xh-trust{margin:0 0 10px;color:var(--muted);font-size:.8rem}
+.xh-cards{display:grid;gap:12px}
+.xh-c{display:flex;flex-direction:column;gap:10px;margin:0}
+.xh-c h2{margin:0;font-size:1.02rem}
+.xh-a{margin:0;font-size:1.02rem;line-height:1.55}
+.xh-a b{font-weight:700}
+.xh-more{align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;font:inherit;font-weight:600;color:var(--ink);padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.xh-stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--surface-2);direction:rtl}
+.xh-stack i{display:block;height:100%;background:var(--ink);opacity:.8;border-inline-start:2px solid var(--surface)}
+.xh-stack i:nth-child(2){opacity:.55} .xh-stack i:nth-child(3){opacity:.35} .xh-stack i.rest{background:var(--muted);opacity:.25}
+.xh-rows{display:flex;flex-direction:column}
+.xh-r{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;border:0;border-block-end:1px solid var(--hair);background:transparent;font:inherit;color:inherit;text-align:start;padding:4px 0;cursor:pointer}
+.xh-r:last-child{border-block-end:0}
+.xh-r .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xh-r .xh-d{flex:none;width:44px;color:var(--muted);font-size:.8rem}
+.xh-r .xh-v{flex:none;font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate;font-weight:600}
+.xh-r .xh-v.in{color:var(--green)}
+.xh-r .xh-v.bad,.xh .bad{color:var(--red)}
+.xh-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:10px;align-items:center;min-height:44px;width:100%;border:0;background:transparent;font:inherit;color:inherit;text-align:start;padding:2px 0;cursor:pointer}
+.xh-bar .xh-bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:.9rem}
+.xh-bar .xh-bt{position:relative;direction:rtl;height:10px;border-radius:5px;background:var(--surface-2)}
+.xh-bar .xh-bt i{position:absolute;inset-block:0;inset-inline-start:0;border-radius:5px;background:var(--ink);opacity:.78}
+.xh-bar .xh-bt s{position:absolute;inset-block:-3px;width:2px;background:var(--muted);text-decoration:none}
+.xh-bar .xh-bv{font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate;font-size:.84rem;font-weight:600;white-space:nowrap}
+.xh-cov{display:flex;align-items:center;gap:8px;line-height:1.45;min-height:44px;width:100%;border:0;border-block-start:1px solid var(--hair);background:transparent;font:inherit;color:var(--muted);font-size:.85rem;text-align:start;padding:6px 0 0;cursor:pointer}
+.xh-leg{margin:0;color:var(--muted);font-size:.76rem;display:flex;gap:12px;align-items:center}
+.xh-leg i{display:inline-block;width:10px;height:8px;border-radius:2px;background:var(--ink);opacity:.78;margin-inline-end:4px}
+.xh-leg s{display:inline-block;width:2px;height:10px;background:var(--muted);margin-inline-end:4px}
+.xh-cmp{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:.95rem}
+.xh-cmp dt{color:var(--muted)} .xh-cmp dd{margin:0}
+.xh-all{margin-block-start:14px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px}
+.xh-sv{margin-block-start:10px}
+.xp-up{display:inline-flex;align-items:center;gap:4px;min-height:44px;border:0;background:transparent;font:inherit;color:var(--muted);font-weight:600;padding:0;margin-block-end:4px;cursor:pointer}
+.xp-zero{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 @media (min-width:1024px){
+  .xh-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .xp-top,.xp-bar,.xp-vt{max-width:none}
   .xp-sum .xp-tot b{font-size:1.4rem}
   .xp #xpsum{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:0 16px;align-items:start}
@@ -4685,3 +4734,17 @@ body:has(:is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[ty
 #rpsheet .modal{background:rgba(10,14,12,.42);animation:fadeIn .18s ease-out}
 #rpsheet.closing .modal{animation:fadeOut .17s ease-in forwards}
 #rpsheet.closing .modal-in{animation:sheetDown .17s ease-in forwards}
+
+/* 403 · איסוף נתונים: ק"מ (מספר אחד, מקלדת מספרים גדולה), לוגים של רחפנים, השלמת מקור ליד */
+.km-big,.num-big,.field input.km-big,.field input.num-big{font-size:28px;font-weight:700;letter-spacing:.02em;text-align:center;min-height:56px;font-variant-numeric:tabular-nums}
+.km-hint{text-align:center;min-height:1.2em}
+.km-err{color:var(--bad);background:var(--badbg);border-radius:10px;padding:8px 12px;font-size:14px}
+.kv-logs{display:flex;align-items:center;gap:6px;padding:4px 0 8px}
+.upl{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border:1.5px dashed var(--hair);border-radius:14px;padding:10px;cursor:pointer;text-align:center}
+.upl input{position:absolute;opacity:0;width:1px;height:1px}
+.upl b{font-weight:600;word-break:break-all}
+.lg-d .lg-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.lg-d.hl{box-shadow:0 0 0 2px var(--accent)}
+.sx-srow{padding:10px 0;border-bottom:1px solid var(--hair)}
+.sx-srh{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.sx-srow.sx-sdone{opacity:.6}

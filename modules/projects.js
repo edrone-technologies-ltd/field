@@ -1,5 +1,5 @@
 // פרויקטים: מרכז הביצוע. סקירה ממאנדי + אתר ואפיון, תכנית עבודה מהאפיון, שיבוץ ימים, צ׳אט צוות, תקלות וסיכום.
-import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, hasSales, seesMoney } from '../lib/core.js';
+import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, hasSales, seesMoney, notFoundErr, loadFail } from '../lib/core.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { availability } from '../lib/avail.js';
 import { facadeOrder } from '../lib/sun.js';
@@ -110,7 +110,7 @@ const addD = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDat
 // ---------- פרויקט ----------
 export async function renderProject(el, id, tab = 'o') {
   el.innerHTML = skeleton('detail');
-  const ck = 'proj:' + id; let D;
+  const ck = 'proj:' + id; let D, err;
   try {
     const q = x => x.then(r => r.data || []).catch(() => []);
     const [{ data: p, error }, { data: tasks }, { data: days }, { data: issues }, { data: reps }, fin, { data: sites }, { data: team }, { data: drones }, { data: ready }, miss, ph, pdays] = await Promise.all([
@@ -136,8 +136,8 @@ export async function renderProject(el, id, tab = 'o') {
     D.days.forEach(d => (d.work_day_crew || []).forEach(c => { if (c.profiles?.full_name) D.names[c.user_id] = c.profiles.full_name; }));
     if (want.some(u => !D.names[u])) (await q(sb.from('profiles').select('id,full_name').in('id', want.filter(u => !D.names[u])))).forEach(x => { D.names[x.id] = x.full_name; });
     await cache.set(ck, D);
-  } catch { D = await cache.get(ck); }
-  if (!D) { el.innerHTML = `<header class="phead">${backBtn('#/projects')}<h1>פרויקט</h1></header><div class="empty-line">הפרויקט לא נמצא</div>`; return; }   // בלי מבוי סתום — יש חזרה
+  } catch (e) { err = e; D = await cache.get(ck); }
+  if (!D) { el.innerHTML = notFoundErr(err) ? `<header class="phead">${backBtn('#/projects')}<h1>פרויקט</h1></header><div class="empty-line">הפרויקט לא נמצא</div>` : loadFail('#/projects', 'פרויקט'); return; }   // בלי מבוי סתום — יש חזרה
   D.miss ||= []; D.ph ||= []; D.pdays ||= []; D.names ||= {};   // מטמון מגרסה קודמת
   const p = D.p, M = isManager(), LEAD = state.profile.role === 'crew_lead';
   const reload = t => renderProject(el, id, t);
@@ -169,7 +169,7 @@ export async function renderProject(el, id, tab = 'o') {
     </div></div>`;
   // צ׳אט: כמה לא נקראו (צוות שטח + לפני ביצוע של האתר)
   import('./chat.js').then(async m => { const n = m.unreadOf(await m.workUnread(), { project: p }); const b = $('#fchatb', el); if (n && b) b.innerHTML = m.ubadge(n); }).catch(() => {});
-  if (BG && navigator.onLine) sb.from('clients').select('id,name,notes').eq('id', p.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#pjbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#pjbg', el), c)); }, () => {});
+  if (BG && navigator.onLine) sb.from('clients').select('id,name').eq('id', p.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#pjbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#pjbg', el), c)); }, () => {});
   const nw = $('#pjnew', el); if (nw) nw.onclick = () => import('./reports.js').then(m => m.newReport(id));
   // סעיף מקופל נטען בפתיחה הראשונה
   const lazy = (fid, fn) => { const f = $('#' + fid, el); if (!f) return; let done = false; f.addEventListener('toggle', () => { if (f.open && !done) { done = true; fn(); } }); };

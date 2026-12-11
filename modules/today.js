@@ -1,7 +1,8 @@
 // יום שטח: בוקר (כולל רשימת ההעמסה) ← באתר ← בעבודה ← סיום. השלב נגזר ממה שכבר נשמר, כל פעולה נכנסת לתור ונשלחת כשיש קליטה.
 // כפתור ליים אחד בתחתית שמשתנה לפי השלב: יוצאים ← הגענו ← מתחילים ← סיום יום (rc183, "שחרור הצוות").
-import { coverArt, icon, leadMark, navButtons, thumbUrls } from '../lib/core.js';
+import { coverArt, icon, leadMark, navButtons, thumbUrls, notFoundErr, loadFail } from '../lib/core.js';
 import { act } from '../lib/track.js';
+import { askKm, vehicles } from '../lib/km.js';   // 403: ק"מ ביציאה ובסגירה
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { sunPlan, sunAdvice, facadeOrder } from '../lib/sun.js';
 import { isNight, nightRange, nightTag, isCurrent, wxKey, add1 } from '../lib/night.js';
@@ -78,9 +79,9 @@ function tailorEquip(base, o, mat) {
 export async function renderDay(el, id) {
   el.innerHTML = `<div class="skel"></div>`;
   const ck = 'day:' + id;
-  let D;
-  try { D = await loadDay(id); } catch { D = await cache.get(ck); }
-  if (!D) { el.innerHTML = `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">יום שטח</h1></header><div class="empty-line">היום לא נמצא או שאין קליטה</div>`; return; }
+  let D, err;
+  try { D = await loadDay(id); } catch (e) { err = e; D = await cache.get(ck); }
+  if (!D) { el.innerHTML = navigator.onLine && notFoundErr(err) ? `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">יום שטח</h1></header><div class="empty-line">היום לא נמצא</div>` : loadFail('#/', 'יום שטח'); return; }
   // יום שבוטל (db/155) — קישור ישן מהתראה: רק שבוטל ולמה. בלי תהליך העבודה
   if (D.day.status === 'cancelled') { el.innerHTML = `<header class="phead"><a class="back" href="#/" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">${esc(D.day.projects?.name || 'יום שטח')}</h1></header>
     <div class="stack"><div class="card stack tight" id="dnd"><b>לא בוצע · ${dayLabel(D.day.day)}</b>${cancelWhy(D.day) ? `<small class="muted">${esc(cancelWhy(D.day))}${cancelNote(D.day) ? ' · ' + esc(cancelNote(D.day)) : ''}</small>` : ''}</div>
@@ -493,7 +494,7 @@ export async function renderDay(el, id) {
           <b>סוג העבודה</b>${chips('work', workChoices(D.S.work_types, TT), true)}</div>
         ${dry() ? '' : hoursSec}
         <div class="sec">
-          ${fly ? `<div class="row"><label class="field grow">טיסות<input type="number" inputmode="numeric" min="0" id="fl" value="${C.flights ?? ''}"></label><label class="field grow">דקות אוויר<input type="number" inputmode="numeric" min="0" id="am" value="${C.air ?? ''}"></label></div>` : ''}
+          ${fly ? `<div class="kv-logs small muted">${icon('drone', 14)} ${D.day.flights != null ? `${D.day.flights} טיסות · ${D.day.air_minutes ?? 0} דק׳ אוויר · מהלוגים` : 'טיסות ודקות אוויר: יתמלאו מהלוגים של הרחפן'}</div>` : ''}
           <label class="tog"><span>הציוד חזר תקין</span><span class="sw"><input type="checkbox" id="eqok" ${C.equipment_ok ? 'checked' : ''}><i></i></span></label>
           <label class="tog"><span>עצירה בגלל מזג אוויר</span><span class="sw"><input type="checkbox" id="wth" ${C.weather ? 'checked' : ''}><i></i></span></label>
           <b>איכות העבודה</b><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-q="${n}" aria-pressed="${C.quality >= n}">★</button>`).join('')}</div>
@@ -699,7 +700,7 @@ export async function renderDay(el, id) {
     const bar = document.createElement('div'); bar.className = 'bar';
     if (v != null) { bindReview(bar, v, s); document.body.appendChild(bar); return; }
     if (s === 0 && D.day.day > isoDay() && !isManager()) futureBar(bar);   // יום עתידי: לא מתחילים העמסה — רק אישור הגעה
-    else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים</button>`; bar.querySelector('#out').onclick = e => depart(e.currentTarget, []); }   // תיאום / סיור — בלי העמסה
+    else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים</button>`; bar.querySelector('#out').onclick = async e => { const ob = e.currentTarget; if (!(await kmStep(false))) return; depart(ob, []); }; }   // תיאום / סיור — בלי העמסה
     else if (s === 0) departBar(bar);
     if ((s === 0 && v == null) || v === 0) bindLoad(body);
     if (s === 2) bindSite(bar);
@@ -744,8 +745,22 @@ export async function renderDay(el, id) {
         inp?.closest('.lrow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp?.click(); return; }
       const miss = reqEquip().filter(x => !loadedNow().includes(x));
       if (miss.length && !(await confirmBox(`יוצאים בלי ${miss.length} פריטים?`, { body: miss.join(' · ') + ' — יירשם כחוסר ויעבור למשרד', ok: 'יוצאים' }))) return;
+      if (!(await kmStep(false))) return;   // 403: ק"מ ביציאה (ראש הצוות, מספר אחד)
       act(miss.length ? 'day:depart-miss' : 'day:depart'); depart(ob, miss);
     };
+  }
+  // 403: ק"מ ברכב — ראש הצוות, ביציאה ובסגירה. בלי רכבים בצי / "בלי רכב החברה" / כבר נרשם = ממשיכים בלי לשאול.
+  // false = ביטול (נשארים במסך). day_km בתור (עובד גם בלי קליטה); השרת בודק שוב
+  async function kmStep(end) {
+    if (REPORT || D.day.crew_lead_id !== state.user.id) return true;
+    if (end ? D.day.km_end != null || D.day.km_start == null : D.day.km_start != null) return true;
+    const V = await vehicles(); if (!V.length) return true;
+    const r = await askKm(D.day, end, V, D.S.km_rules || {});
+    if (r == null) return false; if (r === 'skip') return true;
+    Object.assign(D.day, end ? { km_end: r.km } : { km_start: r.km }, r.vehicle_id ? { vehicle_id: r.vehicle_id } : {});
+    act(end ? 'day:km-end' : 'day:km-start');
+    await enqueue({ kind: 'rpc', fn: 'day_km', args: { p_day: D.day.id, p_end: end, p_km: r.km, p_vehicle: r.vehicle_id || null, p_confirm: true } }); await keep();
+    return true;
   }
   async function depart(ob, miss) {
       if (ob.disabled) return; ob.disabled = true;
@@ -925,7 +940,6 @@ export async function renderDay(el, id) {
     $$('[data-h0]').forEach(b => b.onclick = () => { setC('hours', 0, b.dataset.h0); draw(); });
     $$('[data-hd]').forEach(b => b.onclick = () => { setC('hours', defHours(), b.dataset.hd); draw(); });
     $('#eqok').onchange = e => setC('equipment_ok', e.target.checked);
-    const fl = $('#fl'), am = $('#am'); if (fl) { fl.oninput = () => setC('flights', fl.value === '' ? null : +fl.value); am.oninput = () => setC('air', am.value === '' ? null : +am.value); }
     $('#wth').onchange = e => setC('weather', e.target.checked);
     const cm = $('#cedit'); if (cm) cm.ontoggle = () => { D.local.edit = cm.open; keep(); };
     $$('[data-q]').forEach(b => b.onclick = () => { setC('quality', Number(b.dataset.q)); draw(); });
@@ -964,6 +978,7 @@ export async function renderDay(el, id) {
       if (m.length) { haptic('warn'); const ce = $('#cedit', body), sel = m[0][1].split(',')[0];
         if (ce && ce.querySelector(sel)) ce.open = true;   // השדה החסר בתוך "עריכה" — פותחים
         $(sel, body)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (!amend && !(await kmStep(true))) return;   // 403: ק"מ בסיום (ראש הצוות), המרחק מחושב לבד
       let signoff = null;
       if (D.day.is_last_day && !light()) {
         if (sig.empty()) { $('#sig', body)?.setAttribute('aria-invalid', 'true'); return; }
@@ -986,7 +1001,7 @@ export async function renderDay(el, id) {
       await enqueue({ kind: 'rpc', fn: 'set_day_hours', args: { d: D.day.id, rows: D.day.work_day_crew.map(c => ({ user_id: c.user_id, role: c.role, hours: c.hours })) } });
       if (isWorkDay(D.day)) last.set('mat:' + D.day.project_id, { material: C.material, gallons: C.gallons });
       const fields = { material_used: C.material, gallons: C.gallons, work_types: C.work, equipment_ok: C.equipment_ok,
-        weather_stop: !!C.weather, quality: C.quality || null, flights: C.flights ?? null, air_minutes: C.air ?? null, notes: C.notes || null, tomorrow: C.tomorrow || null,
+        weather_stop: !!C.weather, quality: C.quality || null, notes: C.notes || null, tomorrow: C.tomorrow || null,   // 403: טיסות / דקות אוויר רק מהלוגים (השרת נועל)
         report_text: reportLines().map(x => x[1]).join('\n') || null,   // בדיוק מה שהוצג בתצוגה המקדימה — זה מה שמגיע למאנדי
         ...(ZD().length && !fpOn() ? { zones_done: zonesPayload(C.zones) } : {}) };   // עם facade_progress — השרת כותב את zones_done (טריגר), לא הטלפון
       // תיקון: בלי סטטוס, זמן סגירה וחתימה — רק נתוני הסיכום. יום שעבר: חתימה קיימת לא נדרסת

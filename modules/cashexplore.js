@@ -1,10 +1,10 @@
-// כסף · הכל (#/cash/all): כל הכסף במקום אחד. שורות בנק שעברו + שורות תחזית קדימה (מה שהגיע לבנק יורד מהצפוי: בלי ספירה כפולה),
+// כסף · הכל (#/cash/all): כניסה = שאלות מוכנות (401, cash_explore_home) + חיפוש שמציע תוך כדי הקלדה. השכבה השנייה (#/cash/all/s:…) = כל הכסף במקום אחד. שורות בנק שעברו + שורות תחזית קדימה (מה שהגיע לבנק יורד מהצפוי: בלי ספירה כפולה),
 // שורת סינון אחת עם שבבים, חיפוש במשפט ("כמה שילמנו לX השנה" → שבבים), תצוגות שמורות כלשוניות, קיבוץ וסיכומים, כרטיס לכל שורה,
 // כרטסת לכל ישות (#/cash/all/ledger, #/cash/all/l:<line_id> מכרטיס תשלום): תשובה במילים + ציר זמן עבר וקדימה + גרף קטן לחודש.
 // ייצוא של מה שרואים: Excel / CSV / PDF, במכשיר בלבד. המצב בכתובת (#/cash/all/s:…) כדי לשלוח קישור לשותף.
 // שותפים בלבד (השער ב-cash.js / app.js, והשרת חוסם ב-can_see_money()). מקור: db/389 (cash_explore, cash_explore_line, cash_ledger).
 // ליים אחד במסך: "כל התנועות של X" כשהסינון הגיע לישות אחת. אדום רק ל"באיחור". מספרים ותאריכים ב-bdi.
-import { sb, state, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, dm, backBtn } from '../lib/core.js';
+import { sb, state, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, dm, backBtn, goUp } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import * as C from '../lib/cash.js';
 import { shell } from './cash.js';
@@ -19,6 +19,35 @@ const GROUPS = [['month', 'חודש'], ['week', 'שבוע'], ['category', 'קט�
 const RANGES = [['month', 'החודש'], ['lastq', 'רבעון שעבר'], ['ytd', 'מתחילת השנה'], ['13w', '13 שבועות קדימה'], ['all', 'הכל']];
 const BY = { parties: 'party', accounts: 'account', cats: 'category', projects: 'project', loans: 'loan' };
 const BYHE = { party: 'ספק / לקוח', account: 'חשבון', category: 'קטגוריה', project: 'פרויקט', loan: 'הלוואה' };
+// קטגוריות במילים של אדם (401): 18 קודים של הבנק → 8 קבוצות. הקוד הטכני נשאר רק בכרטיס השורה
+export const HG = [
+  ['g_clients', 'הכנסות מלקוחות', ['collections', 'other_in']],
+  ['g_pay', 'שכר ומיסי שכר', ['payroll_net', 'payroll_tax']],
+  ['g_supp', 'ספקים וציוד', ['suppliers', 'equipment_maint', 'capex']],
+  ['g_run', 'רכב, ביטוח ותוכנה', ['vehicle_fuel', 'insurance', 'software']],
+  ['g_tax', 'מע"מ ומסים', ['vat', 'refunds']],
+  ['g_loan', 'הלוואות ובעלים', ['debt', 'owners']],
+  ['g_bank', 'משרד, בנק וכרטיסים', ['office_misc', 'bank_fees', 'card_settlement']],
+  ['g_int', 'בין החשבונות שלנו', ['internal_transfer']],
+  ['g_none', 'עוד לא סווג', ['none']],
+];
+export const hgOf = code => HG.find(g => g[2].includes(code)) || ['g_none', 'עוד לא סווג', [code]];
+const hgById = id => HG.find(g => g[0] === id);
+const hgName = code => hgOf(code)[1];
+// קבוצות של הסייר לפי קטגוריה → קבוצות אנושיות (סכומים מתמזגים)
+function mergeCats(G) {
+  const m = new Map();
+  for (const g of G || []) { const h = hgOf(g.key); const x = m.get(h[0]) || m.set(h[0], { key: h[0], label: h[1], in: 0, out: 0, net: 0, n: 0, next: null }).get(h[0]);
+    x.in += +g.in || 0; x.out += +g.out || 0; x.net += +g.net || 0; x.n += +g.n || 0; if (g.next && (!x.next || g.next < x.next)) x.next = g.next; }
+  return [...m.values()].sort((a, b) => (a.key === 'g_none') - (b.key === 'g_none') || (b.in + b.out) - (a.in + a.out));
+}
+// סינון קטגוריות כקבוצות: שבב אחד לקבוצה שלמה
+function catChips(cats) {
+  const out = [], left = new Set(cats.map(String));
+  for (const g of HG) if (g[2].every(c => left.has(c))) { out.push(['cats', g[2].join(','), g[1]]); g[2].forEach(c => left.delete(c)); }
+  for (const c of left) { const g = hgOf(c), raw = (X.fac?.cats || []).find(y => y.code === c)?.name; out.push(['cats', c, g[2].length > 1 && raw ? raw : g[1]]); }
+  return out;
+}
 const svg = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = { search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'), sliders: svg('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
   down: svg('<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>'), book: icon('book', 18), save: svg('<path d="M6 4h9l3 3v13H6z"/><path d="M9 4v5h6"/>') };
@@ -69,7 +98,7 @@ function activeChips(f) {
   if (f.kind) out.push(['kind', null, f.kind === 'actual' ? 'רק מה שעבר בבנק' : 'רק צפוי']);
   for (const k of f.parties || []) out.push(['parties', k, facName(fac.parties, 'key', k) || X.pname[k] || k.replace(/^[a-z]+:/, '')]);
   for (const k of f.party_kinds || []) out.push(['party_kinds', k, PK[k] || k]);
-  for (const k of f.cats || []) out.push(['cats', k, facName(fac.cats, 'code', k) || k]);
+  out.push(...catChips(f.cats || []));
   for (const k of f.accounts || []) out.push(['accounts', k, facName(fac.accounts, 'code', k) || k]);
   for (const k of f.projects || []) out.push(['projects', k, k === 'none' ? 'בלי פרויקט' : facName(fac.projects, 'id', k) || 'פרויקט']);
   for (const k of f.loans || []) out.push(['loans', k, facName(fac.loans, 'id', k) || 'הלוואה']);
@@ -151,21 +180,8 @@ export function parseQuery(text, fac = {}) {
   return f;
 }
 
-// ---------- תצוגות שמורות (לשוניות): סינון + קיבוץ + מיון ----------
-function presets() {
-  const y = T().slice(0, 4);
-  return [
-    { id: 'all', name: 'הכל', f: blank(), group: 'month' },
-    { id: 'owe', name: 'מי חייב לנו', f: { range: 'all', from: null, to: null, dir: 'in', kind: 'expected', source: ['morning'] }, group: 'party', sort: 'date', order: 'asc' },
-    { id: 'late', name: 'לקוחות שמאחרים', f: { range: 'all', from: null, to: null, dir: 'in', status: ['late'] }, group: 'party' },
-    { id: 'sup', name: `ספקים ${y}`, f: { range: 'custom', from: `${y}-01-01`, to: `${y}-12-31`, dir: 'out', party_kinds: ['supplier'] }, group: 'party' },
-    { id: 'ahead', name: '13 שבועות קדימה', f: { range: '13w', ...range('13w') }, group: 'week', sort: 'date', order: 'asc' },
-    { id: 'proj', name: 'עלויות לפי פרויקט', f: { range: 'ytd', ...range('ytd'), dir: 'out' }, group: 'project' },
-  ];
-}
+// ---------- תצוגות שמורות: סינון + קיבוץ + מיון, בטלפון לכל משתמש. מוצגות בכניסה ----------
 const myViews = () => rd('views') || [];
-const viewSig = (f, g) => JSON.stringify([params(f), g]);
-const curView = () => [...presets(), ...myViews()].find(v => viewSig(v.f.range && v.f.range !== 'custom' ? { ...v.f, ...range(v.f.range) } : v.f, v.group) === viewSig(X.f, X.group));
 // המצב בכתובת: אותו קישור אצל שותף אחר פותח אותו מסך
 // בכתובת (והיסטוריה) בלי טקסט חופשי ובלי שמות מהבנק (n:…, יכול להיות שם עובד): רק מזהים. המלא נשמר בטלפון לכל משתמש
 const hashF = x => { const f = { ...x }; delete f.q; if (f.parties) { f.parties = f.parties.filter(k => /^(p|ln|k):/.test(k)); if (!f.parties.length) delete f.parties; } return f; };
@@ -177,6 +193,7 @@ function fromHash(a) { try { const o = JSON.parse(decodeURIComponent(a)); if (o 
 export async function renderExplore(el, arg = '') {
   if (arg === 'ledger') return renderLedger(el);
   if (arg.startsWith('l:')) { X.led = { line: decodeURIComponent(arg.slice(2)) }; replaceHash('#/cash/all/ledger', false); return renderLedger(el); }
+  if (!arg) return renderHome(el);   // 401: הכניסה = שאלות מוכנות
   if (!(arg.startsWith('s:') && fromHash(arg.slice(2)))) { X.f ||= rd('f') || blank(); X.group = rd('g') || X.group; }
   if (X.f.range && X.f.range !== 'custom') Object.assign(X.f, range(X.f.range));
   X.fac ||= rd('fac');
@@ -187,8 +204,8 @@ export async function renderExplore(el, arg = '') {
 }
 
 function paintFrame(el, b) {
-  const f = X.f, views = [...presets(), ...myViews()], cv = curView(), act = activeChips(f);
-  b.innerHTML = `<div class="xp-vt" role="tablist" aria-label="תצוגות">${views.map(v => `<button type="button" role="tab" class="xp-vtab" data-view="${esc(v.id)}" aria-selected="${cv?.id === v.id}">${esc(v.name)}</button>`).join('')}</div>
+  const f = X.f, act = activeChips(f);
+  b.innerHTML = `<button type="button" class="xp-up" data-up>${icon('back', 16)} שאלות</button>
     <form class="xp-top" id="xpqf" role="search">
       <label class="xp-q">${IC.search}<span class="sr">חיפוש</span><input id="xpq" type="search" enterkeyhint="search" placeholder="למשל: שילמנו לדלק השנה" value="${esc(f.q || '')}" autocomplete="off"></label>
       <button type="button" class="btn ghost xp-fb" id="xpf" aria-label="סינון">${IC.sliders}<span>סינון</span></button>
@@ -210,13 +227,10 @@ function paintFrame(el, b) {
   $('[data-pick="range"]', b).onclick = () => pickRange(el, b);
   b.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => openFilters(el, b, x.dataset.edit));
   b.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const [k, v] = act[+x.dataset.rm];
-    if (v == null) delete X.f[k]; else { X.f[k] = X.f[k].filter(y => String(y) !== String(v)); if (!X.f[k].length) delete X.f[k]; } go(); });
+    if (v == null) delete X.f[k]; else { const vs = String(v).split(','); X.f[k] = X.f[k].filter(y => !vs.includes(String(y))); if (!X.f[k].length) delete X.f[k]; } haptic('tap'); go(); });
   $('[data-rmq]', b)?.addEventListener('click', () => { delete X.f.q; go(); });
   $('[data-clear]', b)?.addEventListener('click', () => { X.f = { range: X.f.range, from: X.f.from, to: X.f.to }; go(); });
-  b.querySelectorAll('[data-view]').forEach(x => x.onclick = () => { const v = views.find(y => y.id === x.dataset.view); if (!v) return;
-    haptic('tap'); X.f = JSON.parse(JSON.stringify(v.f)); if (X.f.range && X.f.range !== 'custom') Object.assign(X.f, range(X.f.range));
-    X.group = v.group || 'month'; X.sort = v.sort || 'date'; X.order = v.order || 'desc'; go(); });
-  b.querySelector('.xp-vtab[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  $('[data-up]', b).onclick = () => { haptic('tap'); goUp('#/cash/all'); };
   if (X.res && X.key === key()) paintSummary(el, b, X.res);
 }
 const key = () => fkey(X.f) + X.group + X.sort + X.order;
@@ -228,6 +242,158 @@ function pickRange(el, b) {
     s.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { X.f = { ...X.f, range: x.dataset.r, ...range(x.dataset.r) }; close(); save(); paintFrame(el, b); load(el, b, false); });
     $('#prok', s).onclick = () => { const fr = $('#prf', s).value || null, to = $('#prt', s).value || null; X.f = { ...X.f, range: fr || to ? 'custom' : 'all', from: fr, to }; close(); save(); paintFrame(el, b); load(el, b, false); };
   });
+}
+
+// =====================================================================================================
+// 401 · הכניסה: חיפוש שמציע תוך כדי הקלדה + 4 שאלות מוכנות. כל כרטיס = משפט תשובה + גרף קטן + "לפרטים" לרשימה המסוננת.
+// =====================================================================================================
+const nz = s => String(s || '').toLowerCase().replace(/["'״׳“”„`’‘]/g, '').replace(/[\s\-–—_.,/\\:;()|+]+/g, ' ').trim();
+const toks = q => nz(q).split(' ').filter(Boolean);
+const hit = (hay, ts) => ts.every(t => hay.includes(t) || (t.length >= 4 && /^[ולבמהש]/.test(t) && hay.includes(t.slice(1))));
+const numQ = q => /^₪?\s*\d[\d,]*(\.\d+)?\s*₪?$/.test(q.trim()) ? Number(q.replace(/[^\d.]/g, '')) : null;
+// מעבר לרשימה (השכבה השנייה) עם סינון מוכן. קדימה בהיסטוריה; "שאלות" חוזר
+function openList(f, group = 'month', sort = 'date', order = 'desc') {
+  X.f = { ...f }; if (X.f.range && X.f.range !== 'custom') Object.assign(X.f, range(X.f.range));
+  X.group = group; X.sort = sort; X.order = order; X.res = null; X.key = '';
+  wr('f', X.f); wr('g', X.group); location.hash = toHash();
+}
+const toLedgerGo = (by, key, label) => { X.led = { by, key, label, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
+const views = () => myViews();
+const KIND1 = { supplier: 'ספק', staff: 'עובדים', tax: 'מסים', bank: 'בנק', owner: 'בעלים', other: 'אחר', client: 'לקוח' };
+async function renderHome(el) {
+  const b = shell(el, 'all', () => ({ screen: 'cash_all_home' }));
+  b.classList.add('xp', 'xh');
+  X.fac ||= rd('fac');
+  const sv = views();
+  b.innerHTML = `<form class="xp-top xh-q" id="xhqf" role="search" autocomplete="off">
+      <label class="xp-q">${IC.search}<span class="sr">חיפוש</span><input id="xhq" type="search" enterkeyhint="search" placeholder="לקוח, ספק, פרויקט, סכום" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="xhsug"></label>
+      <div class="xh-sug" id="xhsug" role="listbox" hidden></div></form>
+    <p class="xh-trust" id="xhtrust"></p>
+    <div class="xh-cards" id="xhcards">${'<div class="card xh-c"><div class="cs-sk"><i class="skb"></i><i class="skb tall"></i></div></div>'.repeat(4)}</div>
+    <button type="button" class="btn ghost block xh-all" data-all>${IC.sliders} כל התנועות · סינון</button>
+    ${sv.length ? `<div class="chips xh-sv" role="group" aria-label="שמורות">${sv.map(v => `<button type="button" class="chip sm" data-sv="${esc(v.id)}">${esc(v.name)}</button>`).join('')}</div>` : ''}`;
+  $('[data-all]', b).onclick = () => { haptic('tap'); openList(blank()); };
+  b.querySelectorAll('[data-sv]').forEach(x => x.onclick = () => { const v = sv.find(y => y.id === x.dataset.sv); if (v) { haptic('tap'); openList(JSON.parse(JSON.stringify(v.f)), v.group, v.sort, v.order); } });
+  bindSearch(b);
+  const c = rd('home'); if (c) paintHome(b, c, true);
+  const { data, error } = await sb.rpc('cash_explore_home').then(r => r, e => ({ error: e }));
+  if (!el.isConnected) return;
+  if (error) {
+    if (gone(error)) { localStorage.removeItem(CK('home')); localStorage.removeItem(CK('fac')); return replaceHash('#/', true); }
+    noteErr(error, 'cash_explore_home');
+    if (c) { $('#xhtrust', b).insertAdjacentHTML('afterbegin', `<span class="cs-stale">${navigator.onLine ? 'לא התעדכן' : 'אין קליטה'} · מהפעם הקודמת · </span>`); return; }
+    $('#xhcards', b).innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${missing(error) ? 'המסך הזה עוד לא פעיל בשרת' : navigator.onLine ? 'הנתונים לא נטענו' : 'אין קליטה כרגע'}</b>${missing(error) ? '' : `<button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button>`}</div>`;
+    $('[data-retry]', b)?.addEventListener('click', () => renderHome(el)); return;
+  }
+  wr('home', data); paintHome(b, data);
+}
+const pct = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : null;
+const arrow = (a, b, up = 'יותר', dn = 'פחות') => { const p = pct(a, b); return p == null || Math.abs(p) < 3 ? '' : ` (${p > 0 ? up : dn} ב-<bdi dir="ltr" class="num">${Math.abs(p)}%</bdi>)`; };
+function paintHome(b, d, stale = false) {
+  const t = d.today || T(), O = d.owe || {}, A = d.ahead || {}, M = d.month || {};
+  $('#xhtrust', b).innerHTML = `${stale ? 'מהפעם הקודמת · ' : ''}${d.bank_as_of ? `לפי הבנק עד ${dfull(d.bank_as_of)}` : ''}`;
+  const top = O.top || [], tot = +O.total || 0;
+  // 1. מי חייב לנו
+  const c1 = `<section class="card xh-c" data-card="owe"><h2>מי חייב לנו?</h2>
+    <p class="xh-a">${tot ? `${+O.parties === 1 ? 'לקוח אחד חייב' : `${nb(O.parties)} לקוחות חייבים`} לנו <b>${ils(tot)}</b>.${+O.late ? ` מזה <b class="bad">${ils(O.late)}</b> באיחור.` : ''}` : 'אף אחד לא חייב לנו כרגע.'}</p>
+    ${tot ? `<div class="xh-stack" aria-hidden="true">${top.map(p => `<i style="inline-size:${(p.amount / tot * 100).toFixed(1)}%"></i>`).join('')}${tot - top.reduce((a, p) => a + +p.amount, 0) > 1 ? `<i class="rest" style="flex:1"></i>` : ''}</div>
+    <div class="xh-rows">${top.map(p => `<button type="button" class="xh-r" data-party="${esc(p.key)}" data-pn="${esc(p.name || '')}"><span class="grow"><bdi>${esc(p.name || '')}</bdi></span>${+p.late ? '<span class="pill bad">באיחור</span>' : ''}<span class="xh-v">${C.money(p.amount)}</span></button>`).join('')}</div>` : ''}
+    ${tot ? `<button type="button" class="xh-more" data-go="owe">לפרטים ${icon('chev', 12)}</button>` : ''}</section>`;
+  // 2. מה יכנס ויצא (14 יום)
+  const it = A.items || [];
+  const c2 = `<section class="card xh-c" data-card="ahead"><h2>מה יכנס ויצא?</h2>
+    <p class="xh-a">${+A.n ? `בשבועיים הקרובים נכנסים <b>${ils(A.in)}</b> ויוצאים <b>${ils(A.out)}</b>.` : 'אין תנועות צפויות בשבועיים הקרובים.'}</p>
+    ${it.length ? `<div class="xh-rows">${it.slice(0, 5).map(r => `<button type="button" class="xh-r" data-line="${esc(r.id)}"><span class="xh-d">${r.d === t ? 'היום' : `<bdi dir="ltr" class="num">${dm(r.d)}</bdi>`}</span><span class="grow"><bdi>${esc(r.party || '')}</bdi></span><span class="xh-v${r.dir === 'in' ? ' in' : ''}">${C.money(r.dir === 'in' ? r.amount : -r.amount, r.dir === 'in')}</span></button>`).join('')}</div>` : ''}
+    ${+A.n ? `<button type="button" class="xh-more" data-go="ahead">${+A.n > 5 ? `עוד ${nb(A.n - Math.min(5, it.length))} · ` : ''}לפרטים ${icon('chev', 12)}</button>` : ''}</section>`;
+  // 3. לאן הלך הכסף החודש (קבוצות אנושיות; "עוד לא סווג" לא קבוצה בגרף אלא שורת כיסוי)
+  const G = mergeCats((M.cats || []).map(c => ({ key: c.cat, in: 0, out: +c.now, net: 0, n: +c.n, prev: +c.prev })));
+  const prevBy = {}; for (const c of M.cats || []) { const h = hgOf(c.cat)[0]; prevBy[h] = (prevBy[h] || 0) + (+c.prev || 0); }
+  const bars = G.filter(g => g.key !== 'g_none' && (g.out || prevBy[g.key])).slice(0, 4), mx = Math.max(1, ...bars.map(g => Math.max(g.out, prevBy[g.key] || 0)));
+  const outNow = +M.out_now || 0, outPrev = +M.out_prev || 0, sorted = (+M.n_now || 0) - (+M.unsorted_n || 0);
+  const c3 = `<section class="card xh-c" data-card="where"><h2>לאן הלך הכסף?</h2>
+    <p class="xh-a">${outNow ? `החודש יצאו <b>${ils(outNow)}</b>${arrow(outNow, outPrev)}${bars[0]?.out ? `. הכי הרבה: ${esc(bars[0].label)}` : ''}.` : 'החודש עוד לא יצא כסף.'}</p>
+    ${bars.length ? `<div class="xh-rows">${bars.map(g => { const pv = prevBy[g.key] || 0; return `<button type="button" class="xh-bar" data-hg="${g.key}"><span class="xh-bl">${esc(g.label)}</span><span class="xh-bt"><i style="inline-size:${(g.out / mx * 100).toFixed(1)}%"></i>${pv ? `<s style="inset-inline-start:${(pv / mx * 100).toFixed(1)}%"></s>` : ''}</span><span class="xh-bv">${C.money(g.out)}</span></button>`; }).join('')}</div>
+      <p class="xh-leg"><span><i></i>החודש</span><span><s></s>אותם ימים בחודש שעבר</span></p>` : ''}
+    ${+M.unsorted_n ? `<button type="button" class="xh-cov" data-unsorted>${icon('alert', 14)}<span class="grow">סווגו ${nb(sorted)} מתוך ${nb(M.n_now)} תנועות החודש. ${ils(M.unsorted_out)} עוד לא סווג</span>${icon('chev', 12)}</button>` : ''}
+    ${outNow ? `<button type="button" class="xh-more" data-go="where">לפרטים ${icon('chev', 12)}</button>` : ''}</section>`;
+  // 4. מה השתנה מחודש שעבר (אותם ימים)
+  const inNow = +M.in_now || 0, inPrev = +M.in_prev || 0;
+  const movers = HG.map(g => [g, G.find(x => x.key === g[0])?.out || 0, prevBy[g[0]] || 0]).filter(([g]) => !['g_none', 'g_int'].includes(g[0])).map(([g, a, p]) => [g, a - p]).filter(x => Math.abs(x[1]) >= 500).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const mv = movers[0];
+  const c4 = `<section class="card xh-c" data-card="change"><h2>מה השתנה מחודש שעבר?</h2>
+    <dl class="xh-cmp"><dt>נכנס</dt><dd>${ils(inNow)} <small class="muted">מול ${ils(inPrev)}</small></dd><dt>יצא</dt><dd>${ils(outNow)} <small class="muted">מול ${ils(outPrev)}</small></dd></dl>
+    <p class="xh-a">${mv ? `השינוי הגדול: ${esc(mv[0][1])}, ${mv[1] > 0 ? 'יותר' : 'פחות'} ב-${ils(Math.abs(mv[1]))}.` : 'בלי שינוי גדול.'} <small class="muted">מתחילת החודש, מול אותם ימים בחודש שעבר</small></p>
+    <button type="button" class="xh-more" data-go="change">לפרטים ${icon('chev', 12)}</button></section>`;
+  $('#xhcards', b).innerHTML = c1 + c2 + c3 + c4;
+  const mfrom = d.month_from, pfrom = d.prev_from;
+  const G0 = {
+    owe: () => openList({ range: 'all', from: null, to: null, dir: 'in', kind: 'expected', source: ['morning'] }, 'party', 'date', 'asc'),
+    ahead: () => openList({ range: 'custom', from: t, to: d.ahead_to || C.addDays(t, 14), kind: 'expected' }, 'week', 'date', 'asc'),
+    where: () => openList({ range: 'custom', from: mfrom, to: t, dir: 'out', kind: 'actual' }, 'category'),
+    change: () => openList({ range: 'custom', from: pfrom, to: t, kind: 'actual' }, 'month'),
+  };
+  b.querySelectorAll('[data-go]').forEach(x => x.onclick = () => { haptic('tap'); G0[x.dataset.go](); });
+  b.querySelectorAll('[data-party]').forEach(x => x.onclick = () => { haptic('tap'); toLedgerGo('party', x.dataset.party, x.dataset.pn); });
+  b.querySelectorAll('[data-hg]').forEach(x => x.onclick = () => { haptic('tap'); openList({ range: 'custom', from: mfrom, to: t, dir: 'out', kind: 'actual', cats: [...hgById(x.dataset.hg)[2]] }, 'party'); });
+  $('[data-unsorted]', b)?.addEventListener('click', () => { haptic('tap'); openList({ range: 'custom', from: mfrom, to: t, kind: 'actual', cats: ['none'] }, 'party'); });
+  b.querySelectorAll('[data-line]').forEach(x => x.onclick = async () => { haptic('tap'); const r = it.find(y => y.id === x.dataset.line); if (!r) return;
+    const { openLineCard } = await import('./cash.js');
+    openLineCard(b.closest('.cs')?.parentElement || b, r.id, { label: r.party, dir: r.dir, amount: r.amount, date: r.d, confidence: 'expected' }, () => { localStorage.removeItem(CK('home')); renderHome(b.closest('.cs').parentElement); }); });
+}
+// חיפוש בכניסה: הצעות מהרשימות (לקוחות, פרויקטים, ספקים, קטגוריות), סכום, ו"לחפש בכל התנועות"
+async function facetsOnce() {
+  if (X.fac) return X.fac;
+  const { data } = await sb.rpc('cash_explore', { p: { limit: 1, facets: true } }).then(r => r, () => ({}));
+  if (data?.facets) { X.fac = data.facets; wr('fac', data.facets); }
+  return X.fac || {};
+}
+function suggest(q, fac) {
+  const ts = toks(q), n = numQ(q), out = [];
+  if (!ts.length && n == null) return out;
+  const P = (fac.parties || []).filter(p => hit(nz(p.name), ts));
+  const cl = P.filter(p => p.kind === 'client').slice(0, 3), ot = P.filter(p => p.kind !== 'client').slice(0, 3);
+  for (const p of cl) out.push({ t: 'party', key: p.key, name: p.name, sub: `לקוח · ${p.n} תנועות` });
+  for (const p of (fac.projects || []).filter(p => hit(nz(p.name), ts)).slice(0, 2)) out.push({ t: 'project', key: p.id, name: p.name, sub: `פרויקט · ${p.n} תנועות` });
+  for (const p of ot) out.push({ t: 'party', key: p.key, name: p.name, sub: `${KIND1[p.kind] || 'ספק'} · ${p.n} תנועות` });
+  for (const g of HG.filter(g => !['g_int', 'g_none'].includes(g[0]) && (hit(nz(g[1]), ts) || (fac.cats || []).some(c => g[2].includes(c.code) && hit(nz(c.name), ts)))).slice(0, 2)) out.push({ t: 'cat', key: g[0], name: g[1], sub: 'קטגוריה · מתחילת השנה' });
+  if (n != null) out.unshift({ t: 'amount', key: String(n), name: `₪${n.toLocaleString('en-US')}`, sub: 'סכום, בכל התנועות' });
+  if (n == null) out.push({ t: 'text', key: q.trim(), name: `לחפש "${q.trim()}"`, sub: 'בכל התנועות' });
+  return out.slice(0, 8);
+}
+function pickSug(s) {
+  haptic('tap');
+  if (s.t === 'party') return toLedgerGo('party', s.key, s.name);
+  if (s.t === 'project') return toLedgerGo('project', s.key, s.name);
+  if (s.t === 'cat') return openList({ range: 'ytd', cats: [...hgById(s.key)[2]] }, 'party');
+  return openList({ range: 'all', from: null, to: null, q: s.key });
+}
+function bindSearch(b) {
+  const inp = $('#xhq', b), box = $('#xhsug', b); let cur = [], qt = 0, sel = -1;
+  const close = () => { box.hidden = true; inp.setAttribute('aria-expanded', 'false'); sel = -1; };
+  const draw = async () => {
+    const q = inp.value; if (!q.trim()) { cur = []; return close(); }
+    const fac = await facetsOnce(); if (inp.value !== q) return;
+    cur = suggest(q, fac); sel = -1;
+    box.innerHTML = cur.map((s, i) => `<button type="button" class="xh-s" role="option" data-i="${i}" aria-selected="false"><span class="grow"><b><bdi>${esc(s.name)}</bdi></b><small>${esc(s.sub)}</small></span>${icon('chev', 12)}</button>`).join('');
+    box.hidden = !cur.length; inp.setAttribute('aria-expanded', String(!!cur.length));
+  };
+  inp.oninput = () => { clearTimeout(qt); qt = setTimeout(draw, 120); };
+  inp.onfocus = () => { if (inp.value.trim()) draw(); };
+  inp.onkeydown = e => { if (!cur.length || box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : cur.length - 1)) % cur.length; box.querySelectorAll('.xh-s').forEach((x, i) => x.setAttribute('aria-selected', String(i === sel))); }
+    if (e.key === 'Escape') close(); };
+  // pointerdown: לפני blur של השדה (באייפון click אחרי blur לא מגיע אם הרשימה נסגרה)
+  box.addEventListener('pointerdown', e => e.preventDefault());
+  box.onclick = e => { const x = e.target.closest('[data-i]'); if (x) { const s = cur[+x.dataset.i]; close(); inp.blur(); pickSug(s); } };
+  inp.onblur = () => setTimeout(close, 150);
+  // Enter: ההצעה שנבחרה; אחרת המשפט הופך לסינון (בלי שאריות מסינון קודם)
+  $('#xhqf', b).onsubmit = e => { e.preventDefault(); clearTimeout(qt); const txt = inp.value.trim(); if (!txt) return;
+    if (sel >= 0 && cur[sel]) { close(); return pickSug(cur[sel]); }
+    const p = parseQuery(txt, X.fac || {}); inp.blur(); close();
+    const keys = Object.keys(p).filter(k => !['range', 'from', 'to'].includes(k));
+    if (keys.length === 1 && p.parties?.length === 1) return toLedgerGo('party', p.parties[0], X.pname[p.parties[0]] || '');
+    if (keys.length === 1 && p.projects?.length === 1) return toLedgerGo('project', p.projects[0], (X.fac?.projects || []).find(x => x.id === p.projects[0])?.name || '');
+    haptic('tap'); openList({ range: 'all', from: null, to: null, ...p }, p.parties || p.projects ? 'month' : p.cats ? 'party' : 'month'); };
 }
 
 // ---------- טעינה ----------
@@ -265,12 +431,14 @@ async function all() { let n = 0; while (X.next && n++ < 200) if (!await more())
 // ---------- סיכום + גרף + פעולות ----------
 function paintSummary(el, b, d, stale = false) {
   const t = d.total || {}, one = single(X.f), wide = innerWidth >= 1024;
+  if (+t.n === 0 && !stale) { $('#xpsum', b).innerHTML = ''; return paintList(el, b, wide); }   // אין תוצאות: רק הכרטיס עם "לחפש בכל התנועות"
+
   const exp = Number(t.in_expected) || Number(t.out_expected);
   $('#xpsum', b).innerHTML = `${stale ? `<p class="cs-stale">מהפעם הקודמת · מתעדכן</p>` : ''}
     ${one ? `<a class="btn primary block xp-led" href="#/cash/all/ledger" data-led>${IC.book} כל התנועות של ${name(one.label)}</a>` : ''}
     <div class="card xp-sum">
       <div class="xp-tot"><div><small>נכנס</small><b class="${+t.in ? 'in' : 'zero'}">${ils(t.in)}</b></div><div><small>יצא</small><b>${ils(t.out)}</b></div><div><small>נטו</small><b>${ils(t.net, true)}</b></div></div>
-      <p class="xp-meta">${nb(t.n)} שורות${exp ? ` · מזה צפוי: נכנס ${ils(t.in_expected)}, יצא ${ils(t.out_expected)}` : ''}</p>
+      <p class="xp-meta">${+t.n === 1 ? 'שורה אחת' : `${nb(t.n)} שורות`}${exp ? ` · מזה צפוי: נכנס ${ils(t.in_expected)}, יצא ${ils(t.out_expected)}` : ''}</p>
       <div class="xp-acts"><button type="button" class="btn ghost" data-export>${IC.down} ייצוא</button><button type="button" class="btn ghost" data-savev>${IC.save} לשמור כלשונית</button></div>
     </div>
     <div class="card xp-g">
@@ -290,14 +458,14 @@ function drill(el, b, k, lbl) {
   const g = X.group, f = X.f;
   if (g === 'month') { const [y, m] = k.split('-').map(Number); Object.assign(f, { range: 'custom', from: ymd(y, m - 1, 1), to: ymd(y, m, 0) }); X.group = 'week'; }
   else if (g === 'week') { Object.assign(f, { range: 'custom', from: k, to: C.addDays(k, 6) }); X.group = 'party'; }
-  else if (g === 'category') f.cats = [k];
+  else if (g === 'category') f.cats = [...(hgById(k)?.[2] || [k])];
   else if (g === 'party') { if (k === 'none') return; f.parties = [k]; X.pname[k] = lbl; X.group = 'month'; }
   else if (g === 'account') { if (k === 'none') return; f.accounts = [k]; }
   else if (g === 'project') f.projects = [k];
   haptic('tap'); save(); paintFrame(el, b); load(el, b, false);
 }
 function chart(d) {
-  const G = d.groups || [];
+  const G = X.group === 'category' ? mergeCats(d.groups) : d.groups || [];
   if (!G.length) return `<p class="muted xp-none">אין תנועות כאן</p>`;
   const time = X.group === 'month' || X.group === 'week';
   if (!time) {
@@ -328,10 +496,18 @@ const COLS = [['תאריך', 'date'], ['למי / ממי', 'party'], ['קטגור
 const pill = r => r.status === 'paid' ? '' : `<span class="pill${r.status === 'late' ? ' bad' : r.status === 'at_risk' ? ' warn' : ''}">${ST[r.status] || ''}</span>`;
 function paintList(el, b, wide) {
   const box = $('#xplist', b); if (!box) return;
-  if (!X.rows.length) { box.innerHTML = X.res?.total?.n === 0 ? `<div class="card cs-empty"><h2>אין כאן תנועות</h2><p class="muted">אפשר להרחיב את התקופה או להסיר סינון</p></div>` : ''; return; }
+  if (!X.rows.length) {
+    if (X.res?.total?.n !== 0) { box.innerHTML = ''; return; }
+    // אין תוצאות: כפתור אחד שמחפש בכל התנועות (בלי סינון ובלי תקופה), לא מסך ריק עם ✕
+    const narrowed = activeChips(X.f).length || X.f.range !== 'all';
+    box.innerHTML = `<div class="card cs-empty xp-zero"><h2>${X.f.q ? `אין תוצאות ל-"<bdi>${esc(X.f.q)}</bdi>"${narrowed ? ' בסינון הזה' : ''}` : 'אין כאן תנועות'}</h2>
+      ${narrowed ? `<button type="button" class="btn primary" data-wide>${IC.search} ${X.f.q ? 'לחפש בכל התנועות' : 'להציג את כל התנועות'}</button>` : ''}</div>`;
+    $('[data-wide]', box)?.addEventListener('click', () => { haptic('tap'); X.f = { range: 'all', from: null, to: null, ...(X.f.q ? { q: X.f.q } : {}) }; save(); paintFrame(el, b); load(el, b, false); });
+    return;
+  }
   if (!wide) {
     const row = r => `<button type="button" class="xp-row" data-id="${esc(r.id)}"><span class="grow"><b>${name(r.party || r.descr)}</b>
-        <small>${dfull(r.d)} · ${esc(r.cat_name || '')}${r.project ? ' · ' + name(r.project) : ''}</small></span>
+        <small>${dfull(r.d)} · ${esc(hgName(r.cat))}${r.project ? ' · ' + name(r.project) : ''}</small></span>
         <span class="xp-ra"><span class="${r.dir === 'in' ? 'in' : ''}">${amt(r)}</span>${pill(r)}</span></button>`;
     box.innerHTML = `<div class="card xp-list">${X.rows.map(row).join('')}</div><div class="xp-sent" aria-hidden="true"></div>`;
     const io = new IntersectionObserver(async es => { if (!es[0].isIntersecting || !X.next) return; const n0 = X.rows.length;
@@ -342,7 +518,7 @@ function paintList(el, b, wide) {
   }
   // מחשב: טבלה, כותרת דביקה, רק השורות שבחלון (גובה קבוע 40px)
   const RH = 40, cell = r => `<div class="xp-tr" role="row" data-id="${esc(r.id)}" tabindex="0">
-      <span role="cell">${dfull(r.d)}</span><span role="cell" class="xp-p"><bdi>${esc(r.party || r.descr || '')}</bdi></span><span role="cell">${esc(r.cat_name || '')}</span>
+      <span role="cell">${dfull(r.d)}</span><span role="cell" class="xp-p"><bdi>${esc(r.party || r.descr || '')}</bdi></span><span role="cell">${esc(hgName(r.cat))}</span>
       <span role="cell">${esc(r.acc_label || '')}</span><span role="cell"><bdi>${esc(r.project || '')}</bdi></span><span role="cell"><bdi>${esc(r.doc || '')}</bdi></span>
       <span role="cell">${pill(r)}</span><span role="cell" class="xp-am${r.dir === 'in' ? ' in' : ''}">${amt(r)}</span></div>`;
   box.innerHTML = `<div class="card xp-tbl" role="table" aria-rowcount="${X.res?.total?.n || X.rows.length}">
@@ -414,7 +590,8 @@ function openFilters(el, b, focus = '') {
       <input type="search" id="fxp" class="xp-ps" placeholder="לחפש שם" autocomplete="off"><div class="xp-ckl" id="fxpl">${(fac.parties || []).map(p => chk('parties', p.key, p.name, p.n)).join('')}</div>`)}
     ${sec('dir', 'כיוון', seg('dir', [['', 'הכל'], ['in', 'נכנס'], ['out', 'יצא']]))}
     ${sec('kind', 'מתי', seg('kind', [['', 'הכל'], ['actual', 'עבר בבנק'], ['expected', 'צפוי']]))}
-    ${sec('cats', 'קטגוריה', `<div class="xp-ckl">${(fac.cats || []).map(c => chk('cats', c.code, c.name, c.n)).join('')}</div>`)}
+    ${sec('cats', 'קטגוריה', `<div class="xp-ckl">${HG.filter(g => g[0] !== 'g_int').map(g => [g, (fac.cats || []).filter(c => g[2].includes(c.code)).reduce((a, c) => a + (+c.n || 0), 0)]).filter(([, n]) => n)
+      .map(([g, n]) => `<label class="xp-ck"><input type="checkbox" data-k="cats" value="${esc(g[2].join(','))}" ${g[2].every(c => (f.cats || []).includes(c)) ? 'checked' : ''}><span class="grow">${esc(g[1])}</span><small>${nb(n)}</small></label>`).join('')}</div>`)}
     ${sec('accounts', 'חשבון', `<div class="xp-ckl">${(fac.accounts || []).filter(a => a.n).map(a => chk('accounts', a.code, a.label, a.n)).join('')}</div>`)}
     ${(fac.projects || []).length ? sec('projects', 'פרויקט', `<div class="xp-ckl">${chk('projects', 'none', 'בלי פרויקט')}${fac.projects.map(p => chk('projects', p.id, p.name, p.n)).join('')}</div>`) : ''}
     ${(fac.loans || []).length ? sec('loans', 'הלוואה', `<div class="xp-ckl">${fac.loans.map(p => chk('loans', p.id, p.name)).join('')}</div>`) : ''}
@@ -429,7 +606,7 @@ function openFilters(el, b, focus = '') {
     $('#fxp', s).oninput = e => { const q = e.target.value.trim().toLowerCase(); s.querySelectorAll('#fxpl .xp-ck').forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); }); };
     $('#fxok', s).onclick = () => {
       const pick = k => [...s.querySelectorAll(`input[data-k="${k}"]:checked`)].map(i => i.value);
-      for (const k of ['party_kinds', 'parties', 'cats', 'accounts', 'projects', 'loans', 'status', 'source']) { const v = pick(k); if (v.length) f[k] = v; else delete f[k]; }
+      for (const k of ['party_kinds', 'parties', 'cats', 'accounts', 'projects', 'loans', 'status', 'source']) { const v = pick(k).flatMap(x => k === 'cats' ? x.split(',') : [x]); if (v.length) f[k] = v; else delete f[k]; }
       const n = v => { const x = Number(String(v || '').replace(/[^\d.]/g, '')); return x > 0 ? x : null; };
       f.min = n($('#fxmin', s).value); f.max = n($('#fxmax', s).value); f.neutral = $('#fxn', s).checked || undefined;
       for (const k of ['dir', 'kind', 'min', 'max', 'neutral']) if (f[k] == null) delete f[k];
@@ -445,7 +622,7 @@ function saveView(el, b) {
     <div class="cs-ls-act"><button type="button" class="btn ghost" data-close>ביטול</button><button type="button" class="btn primary" id="svok">לשמור</button></div></div>`, (s, close) => {
     $('#svok', s).onclick = () => { const n = $('#svn', s).value.trim(); if (!n) return toast('שם ללשונית', 1800, 'error');
       const v = myViews().filter(x => x.name !== n); v.push({ id: 'u' + Date.now(), name: n, f: JSON.parse(JSON.stringify(X.f)), group: X.group, sort: X.sort, order: X.order }); wr('views', v.slice(-20));
-      close(); toast('נשמר בטלפון הזה', 1800, 'success'); paintFrame(el, b); };
+      close(); toast('נשמר. מופיע בכניסה ל"הכל"', 1800, 'success'); paintFrame(el, b); };
     s.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { wr('views', myViews().filter(v => v.id !== x.dataset.del)); close(); paintFrame(el, b); });
   });
 }
@@ -588,7 +765,15 @@ function answer(by, g) {
     out.push([+F.ytd_in ? `מתחילת ${y} שילם ${ils(F.ytd_in)}${jobs}` : `מתחילת ${y} עוד לא שילם`]);
     return out;
   }
-  // ספק / קטגוריה / פרויקט / אחר: כמה השנה, מול אשתקד, ממוצע לחודש, הבא
+  // פרויקט: כמה הכניס, כמה עלה, מה נשאר (כל הזמן)
+  if (by === 'project') {
+    const a = +F.to_date_in || 0, b = +F.to_date_out || 0;
+    out.push([`נכנס ${ils(a)}, יצא ${ils(b)}. ${a - b >= 0 ? "נשאר" : "חסר"} ${ils(Math.abs(a - b))}`, true]);
+    if (nextTxt) out.push([nextTxt]);
+    if (+F.ahead_out || +F.ahead_in) out.push([`צפוי קדימה: ${+F.ahead_in ? `נכנס ${ils(F.ahead_in)}` : ''}${+F.ahead_out && +F.ahead_in ? ', ' : ''}${+F.ahead_out ? `יוצא ${ils(F.ahead_out)}` : ''}`]);
+    return out;
+  }
+  // ספק / קטגוריה / אחר: כמה השנה, מול אשתקד, ממוצע לחודש, הבא
   const isOut = +F.ytd_out >= +F.ytd_in, now = isOut ? +F.ytd_out : +F.ytd_in, ly = isOut ? +F.ly_out : +F.ly_in;
   out.push([`מתחילת ${y} ${isOut ? 'יצא' : 'נכנס'} ${ils(now)}${cmp(now, ly)}`, true]);
   if (now) out.push([`בממוצע ${ils(now / m)} בחודש`]);

@@ -466,7 +466,7 @@ export async function renderReports(el) {
   el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1>ימי שטח שבוצעו</h1></header>
     <div id="prodx"></div><input type="search" class="search" id="rq" placeholder="חיפוש פרויקט"><div id="rl"><div class="skel"></div></div>`;
   import('./zones.js').then(m => m.prodSection($('#prodx'))).catch(() => {});   // תפוקה: מ״ר לשעה (db/112)
-  const [{ data: reps }, { data: days }, { data: projs }] = await Promise.all([
+  const [{ data: reps, error: e1 }, { data: days, error: e2 }, { data: projs, error: e3 }] = await Promise.all([
     sb.from('field_reports').select('project_id,report_date,had_issues').limit(2000),
     sb.from('work_days').select('project_id,day,status').eq('status', 'done').limit(2000),
     sb.from('projects').select('id,name,client_name,cover_path,status_label')]);
@@ -474,6 +474,10 @@ export async function renderReports(el) {
   for (const r of reps || []) { const k = r.project_id || '_'; const x = by.get(k) || { n: 0, last: '', iss: 0 }; x.n++; if (r.report_date > x.last) x.last = r.report_date; if (r.had_issues) x.iss++; by.set(k, x); }
   for (const d of days || []) { const k = d.project_id || '_'; const x = by.get(k) || { n: 0, last: '', iss: 0 }; x.n++; if (d.day > x.last) x.last = d.day; by.set(k, x); }
   const P = (projs || []).filter(p => by.has(p.id)).sort((a, b) => by.get(b.id).last.localeCompare(by.get(a.id).last));
+  if (!$('#rl')) return;
+  // שגיאה ≠ "לא נמצא"; בלי ימים בכלל: מצב ריק אמיתי, בלי שדה חיפוש
+  if (!P.length && (e1 || e2 || e3)) { $('#rq').hidden = true; $('#rl').innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${navigator.onLine ? 'לא נטען' : 'אין קליטה כרגע'}</b><button class="btn primary" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`; return; }
+  if (!P.length) { $('#rq').hidden = true; $('#rl').innerHTML = `<div class="empty-card"><span class="ei">${icon('calendar', 26)}</span><span><b>אין עדיין ימי שטח שבוצעו</b></span></div>`; return; }
   const cov = await covers(P);
   const draw = q => {
     const list = P.filter(p => !q || (p.name + ' ' + (p.client_name || '')).includes(q));

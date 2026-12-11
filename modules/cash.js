@@ -98,8 +98,10 @@ async function renderFlow(el) {
   S.A ||= rd('acc'); S.ch ||= rd('ch'); P.setServer(rd('reco'));
   if (S.v) paint(el, b, S.v); else b.innerHTML = `<div class="cs-sk"><i class="skb"></i><i class="skb tall"></i><i class="skb"></i></div>`;
   // 387: ארבעה פרמטרים (קצב רגיל, "אם ישלם"). שרת לפני 387: החתימה הישנה, בלי השכבות
-  const view = () => sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe, p_at_risk: S.ar, p_run_rate: S.rr })
+  const view1 = () => sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe, p_at_risk: S.ar, p_run_rate: S.rr })
     .then(r => missing(r.error) ? sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe }) : r).then(r => r, e => ({ error: e }));
+  // 400: עומס רגעי בשרת (statement timeout, 57014) — ניסיון שני אחד לבד, לפני כרטיס "לא נטען"
+  const view = () => view1().then(r => r.error?.code === '57014' ? view1() : r);
   const [{ data, error }, ac] = await Promise.all([view(),
     sb.rpc('cash_accounts').then(r => r, e => ({ error: e })),   // לפני 381: בלי חשבונות, בשקט
     sb.rpc('cash_reco_states').then(r => { if (!r.error) { P.setServer(r.data); wr('reco', r.data); } }, () => {}),   // לפני 382: סימונים בטלפון בלבד

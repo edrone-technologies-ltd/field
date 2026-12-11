@@ -103,7 +103,11 @@ export async function renderSurveyQueue(el) {
   const box = $('#svq', el);
   const { data: L, error } = await sb.rpc('survey_req_queue');
   if (!el.isConnected) return;
-  if (error) { box.innerHTML = `<div class="empty-line">${esc(error.code === '42501' || /הרשאה/.test(error.message || '') ? 'אין הרשאה' : errText(error, 'לא נטען'))}</div>`; return; }
+  // 402 (בדק בית Y11): מי שאינו מאשר (שותף / נמען ops_survey_notify, היום טל) — הסבר וקישור, לא "אין הרשאה" מבוי סתום
+  if (error && (error.code === '42501' || /הרשאה/.test(error.message || ''))) {
+    box.innerHTML = `<div class="empty-card card center"><span class="mic">${icon('calendar', 22)}</span><b>בקשות האפיון מאושרות אצל טל</b>
+      <small class="muted">הבקשות מהנציגים מגיעות לטל ולשותפים. סיורים שנקבעו מופיעים בלו״ז</small><a class="btn ghost sm" href="#/schedule">ללו״ז</a></div>`; return; }
+  if (error) { box.innerHTML = `<div class="empty-line">${esc(errText(error, 'לא נטען'))}</div>`; return; }
   const R = (L || []).filter(r => r.status === 'requested'), C = (L || []).filter(r => r.status === 'counter');
   $("#svcnt", el).innerHTML = R.length ? `<span class="pill warn">${R.length}</span>` : '';
   if (!R.length && !C.length) { box.innerHTML = `<div class="empty-card card center"><span class="mic">${icon('check', 22)}</span><b>אין בקשות פתוחות</b></div>`; return; }

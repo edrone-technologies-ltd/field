@@ -1,5 +1,6 @@
 // משימות אישיות (מעקב): מנהל פותח לעובד משימה — לרוב מקושרת לליד/אתר — והעובד רואה אותה בראש מסך הבית,
 // עם חיוג / וואטסאפ / מייל לאיש הקשר וסימון "בוצע". כל פעולה נחתמת ביומן הפעולות.
+import { notFoundErr } from '../lib/core.js';
 import { sb, state, isManager, isPartner, sheet, icon, $, $$, esc, toast, isoDay, dm, initials, ask, confirmBox, signedUrls, zoom, addFieldPhoto, enqueue, flush, cache, haptic, skeleton, backBtn, goBack, replaceHash } from '../lib/core.js';
 import { ilToday, ilDay, ilAt, nextWeek, addDays, dueLabel } from '../lib/quick.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
@@ -323,17 +324,17 @@ export async function renderTask(el, id) {
   const me = state.user.id;
   el.innerHTML = `<header class="phead sticky">${backBtn('#/tasks')}<b class="ttl grow">משימה</b></header><div id="tkc">${skeleton('list', 3)}</div><div id="tkth" class="tkth"></div>`;
   if (!/^[0-9a-f-]{36}$/.test(id || '')) { $('#tkc').innerHTML = `<div class="empty-card"><span class="ei">${icon('alert', 24)}</span><span><b>המשימה לא נמצאה</b></span></div>`; return; }
-  let t = null, people = [];
+  let t = null, people = [], err = null;
   try {
     const [{ data, error }, { data: p }] = await Promise.all([sb.from('tasks').select(SEL2).eq('id', id).maybeSingle(), sb.from('profiles').select('id,full_name,is_active')]);
     if (error) throw error; t = data; people = p || [];
     if (t) cache.set('task:' + id, { t, people }).catch(() => {});
-  } catch { const c = await cache.get('task:' + id).catch(() => null); if (c) ({ t, people } = c); }
+  } catch (e) { err = e; const c = await cache.get('task:' + id).catch(() => null); if (c) ({ t, people } = c); }
   const P = await pendingTasks();
   if (!t) t = P.ins.find(r => r.id === id) || null;
   if (t) P.upd.filter(u => u.rowId === id).forEach(u => Object.assign(t, u.patch));
   if (!$('#tkc')) return;
-  if (!t) { $('#tkc').innerHTML = `<div class="empty-card"><span class="ei">${icon('alert', 24)}</span><span><b>${navigator.onLine ? 'המשימה לא נמצאה' : 'אין קליטה'}</b></span></div>`; return; }
+  if (!t) { $('#tkc').innerHTML = navigator.onLine && notFoundErr(err) ? `<div class="empty-card"><span class="ei">${icon('alert', 24)}</span><span><b>המשימה לא נמצאה</b></span></div>` : `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${navigator.onLine ? 'המשימה לא נטענה' : 'אין קליטה כרגע'}</b><button class="btn primary" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`; return; }
   const names = new Map(people.map(x => [x.id, x.full_name]));
   // האחראי פתח את הכרטיס — השולח רואה "נפתחה"
   if (t.assignee_id === me && !t.opened_at && !t._local) { t.opened_at = nowIso(); enqueue({ kind: 'update', table: 'tasks', rowId: id, patch: { opened_at: t.opened_at } }).catch(() => {}); }

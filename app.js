@@ -26,10 +26,10 @@ const TABS = [
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
 const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task']);   // משימות: גם התראה #/task/<id> נפתחת
+const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp']);
+const WITH_NAV = new Set(['logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -104,6 +104,7 @@ function renderMenu() {
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       // ימי שטח שבוצעו: בתיק הפרויקט (לשונית הימים). המסך #/reports נשאר, בלי אריח
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
+      isManager() && ['#/logs', 'file', 'לוגים של רחפנים', 'קבצים וסיכום טיסות לכל יום'],   // 403
       can('purchase') && ['#/purchase', 'cart', 'מלאי ורכש', 'ספירה, פריטים ובקשות'],
     ]],
     ['ניהול', [
@@ -124,7 +125,7 @@ function renderMenu() {
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.splice(0, groups.length, ['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי']]]);   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
+  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
   const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
   let more = [], moreT = 'ניהול ועוד';
@@ -396,7 +397,7 @@ async function routeInner() {
   if (h.length === 1 && tabs().some(t => t.k === h[0] && t.ok())) document.body.dataset.root = ''; else delete document.body.dataset.root;
   if (isLeanRep()) nav(true, h[0] === 'opp' ? 'sales' : h[0] === 'me' || h[0] === 'client' || h[0] === 'clients' ? 'menu' : h[0]);
   else if (isPartner() && !['branches', 'schedule', 'dispatch', 'today'].includes(h[0]) && BR?.branchOf(h[0])) nav(WITH_NAV.has(h[0]), 'branches');   // rc185: שותף בתוך ענף — הלשונית "ענפים"
-  else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'pcost', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
+  else nav(WITH_NAV.has(h[0]), h[0] === 'ops' ? '' : h[0] === 'dispatch' ? 'schedule' : h[0] === 'p' ? 'projects' : ['client', 'clients'].includes(h[0]) ? 'menu' : h[0] === 'alerts' || h[0] === 'tasks' ? '' : h[0] === 'my' ? (isManager() ? '' : 'schedule') : h[0] === 'reports' ? 'menu' : ['logs', 'specs', 'equipment', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'purchase', 'expenses', 'kb', 'news', 'requests', 'myreports', 'weather', 'costs', 'pcost', 'sales', 'bids', 'opp'].includes(h[0]) ? 'menu' : h[0]);
   // מסך בלי הרשאה — מסך אחד אחיד (כותרת, חזרה, הסבר קצר), בלי לטעון את המודול
   const deny = () => { app.innerHTML = `<header class="phead">${backBtn('#/')}</header><div class="empty-card"><span class="ei">${icon('shield', 26)}</span><span><b>אין לך גישה למסך הזה</b><small>אם צריך, המשרד יעדכן את ההרשאות</small></span></div>`; return false; };
   const guard = m => can(m) || deny();
@@ -437,6 +438,7 @@ async function routeInner() {
     case 'costs': if (!can('finance')) return deny(); return (await import('./modules/costs.js')).renderCosts(app, h[1]);   // עלויות — כספים בלבד (db/129)
     case 'kb': { const m = await import('./modules/knowledge.js'); return h[1] === 'c' ? m.renderKb(app, decodeURIComponent(h[2] || '')) : h[1] ? m.renderKbItem(app, h[1]) : m.renderKb(app); }
     case 'onboarding': return (await import('./modules/onboarding.js')).renderOnboarding(app);
+    case 'logs': if (!isManager()) return deny(); return (await import('./modules/logs.js')).renderLogs(app, h[1] || null, h[2] || null);   // 403
     case 'news': return (await import('./modules/news.js')).renderNews(app);
     case 'requests': if (h[1] === 'rep' && h[2]) return replaceHash('#/myreports/' + h[2]);   // התראות "תוקן"/"תשובה" (notify) — לדיווחים שלי
       await (await import('./modules/news.js')).renderRequests(app); if (h[1] === 'new') $('#rn')?.click(); return;
