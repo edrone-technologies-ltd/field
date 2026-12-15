@@ -233,7 +233,7 @@ export async function renderClient(el, id, sec0 = '') {
       ${pane('general', `${crumbs || facts.length > 1 ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div></div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
         ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
           ${kids.length ? `<div class="list">${kids.map(k => { const ns = (sites || []).filter(s => s.client_id === k.id).length; return `<a class="lrow" href="#/client/${k.id}"><span class="grow"><b>${esc(k.name)}</b><small>${[kindName(k.kind), ns ? n1(ns, 'אתר אחד', 'אתרים') : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>` : '<div class="empty-line">עוד אין חברות</div>'}</section>` : ''}
-        <div id="cws"></div>
+        <div id="cws"></div>${hasSales() ? '<div id="cinfo"></div>' : ''}
         ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)} (ממאנדי)</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}`)}
       ${pane('people', '<div id="cctc"></div>')}
       ${pane('sites', S.size ? `<div class="list cl-sites">${[...S.values()].map(siteRow).join('')}</div>` : '<div class="empty-line">עוד אין אתרים</div>')}
@@ -261,6 +261,7 @@ export async function renderClient(el, id, sec0 = '') {
   import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: id, clientIds: [...ids, ...(grp ? [grp.id] : []), ...endIds], siteIds, names: { ...names, ...sn }, org: c.name, tags }));
   if (secOk('deals')) import('./sales.js').then(async m => { await m.clientOpps($('#copps'), ids, names, siteIds); const b = $('#copps'); if (b && !b.innerHTML.trim()) b.innerHTML = '<div class="empty-line">אין עסקאות</div>'; });
   if (isPartner()) import('../lib/agreements.js').then(m => m.whitespaceFold($('#cws'), id)).catch(() => {});   // 210: הזדמנויות בקבוצה
+  if (hasSales()) import('./leadinfo.js').then(m => m.clientInfo($('#cinfo', el), id)).catch(() => {});   // 407: "כל המידע" (הצעות, אפיונים, פרויקטים, לידים, קבצים)
   if (secOk('money')) billing($('#cbill'), id, re);
 }
 

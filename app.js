@@ -1,5 +1,5 @@
 // E-Drone שטח · נקודת כניסה: כניסה, מסגרת עם ניווט תחתון, ניתוב בין המסכים.
-import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, seesMoney, isLeanRep, signIn, signOut, forceOut, popOutMsg, can, isManager, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
+import { sb, state, loadMe, loadSalesAccess, isPartner, hasSales, seesMoney, isLeanRep, signIn, signOut, forceOut, popOutMsg, can, isManager, seesLogs, flush, updateNet, $, $$, esc, initials, ROLE_HE, icon, pushState, enablePush, toast, backBtn, initNav, goBack, goUp, sheet, haptic, navDir, skeleton, freshReads, replaceHash, noteErr, noteRoute } from './lib/core.js';
 import { errText } from './lib/audit.js';
 import './lib/photo.js';   // בכל בחירת תמונה: צילום או מהגלריה
 
@@ -104,7 +104,7 @@ function renderMenu() {
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       // ימי שטח שבוצעו: בתיק הפרויקט (לשונית הימים). המסך #/reports נשאר, בלי אריח
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
-      isManager() && ['#/logs', 'file', 'לוגים של רחפנים', 'קבצים וסיכום טיסות לכל יום'],   // 403
+      seesLogs() && ['#/logs', 'file', 'לוגים של רחפנים', 'קבצים וסיכום טיסות לכל יום'],   // 405: שותפים + מנהל התפעול
       can('purchase') && ['#/purchase', 'cart', 'מלאי ורכש', 'ספירה, פריטים ובקשות'],
     ]],
     ['ניהול', [
@@ -217,6 +217,7 @@ export const navToken = () => navSeq;
 // ---------- מעבר בין מסכים: החלקה קצרה של התוכן (מסך חדש נכנס משמאל, חזרה — מימין), דהייה בין לשוניות ----------
 const isRootHash = h => { const s = (h || '').replace(/^#\/?/, '').split('/'); return s.length === 1 && TABS.some(t => t.k === s[0]); };
 let lastHash = null, rtObs = null, rtT = 0;
+addEventListener('edrone:rehash', () => { if (lastHash != null) lastHash = location.hash || '#/'; });   // replaceHash בלי רינדור (מסננים בכתובת): החזרה תמצא את מקום הגלילה
 function transition(kind) {
   rtObs?.disconnect(); clearTimeout(rtT); app.classList.remove('rt-fwd', 'rt-back', 'rt-fade');
   if (!kind || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -438,7 +439,7 @@ async function routeInner() {
     case 'costs': if (!can('finance')) return deny(); return (await import('./modules/costs.js')).renderCosts(app, h[1]);   // עלויות — כספים בלבד (db/129)
     case 'kb': { const m = await import('./modules/knowledge.js'); return h[1] === 'c' ? m.renderKb(app, decodeURIComponent(h[2] || '')) : h[1] ? m.renderKbItem(app, h[1]) : m.renderKb(app); }
     case 'onboarding': return (await import('./modules/onboarding.js')).renderOnboarding(app);
-    case 'logs': if (!isManager()) return deny(); return (await import('./modules/logs.js')).renderLogs(app, h[1] || null, h[2] || null);   // 403
+    case 'logs': if (!seesLogs()) return deny(); return (await import('./modules/logs.js')).renderLogs(app, h[1] || null, h[2] || null);   // 403
     case 'news': return (await import('./modules/news.js')).renderNews(app);
     case 'requests': if (h[1] === 'rep' && h[2]) return replaceHash('#/myreports/' + h[2]);   // התראות "תוקן"/"תשובה" (notify) — לדיווחים שלי
       await (await import('./modules/news.js')).renderRequests(app); if (h[1] === 'new') $('#rn')?.click(); return;

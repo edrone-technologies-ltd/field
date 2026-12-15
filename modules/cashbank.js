@@ -1,4 +1,6 @@
 // כסף · בנק: #/cash/bank (קובץ בנק, חשבונות, חריגים) ו-#/cash/bank/review (סקירה, שורה אחת בכל פעם).
+// 404: קובץ אשראי (אותה פונקציה bank-import, kind=card) · #/cash/bank/cards (סיווג לפי בית עסק) · #/cash/bank/pay (אישור תשלום ↔ חשבונית).
+//      fin_match_status: כרטיסים (מחזור אחרון = N תנועות, ירד מהבנק?), כמה מחכה. fin_automation_health: שורה אחת "רץ לבד". כל כפתור / שורה מוצגים רק כשיש בהם מידע.
 // קובץ: bank-import (db/377 + functions/bank-import). קודם תצוגה מקדימה (commit=0), ורק "לשמור" שומר (commit=1). שם הקובץ: textContent בלבד.
 // סקירה: bank_review_queue / bank_review_decide (db/371). בלי קליטה: ההחלטה נכנסת לתור לפי הסדר.
 import { sb, $, esc, icon, toast, haptic, sheet, noteErr, replaceHash, enqueue, skeleton } from '../lib/core.js';
@@ -17,6 +19,8 @@ const missing = e => e?.code === 'PGRST202' || /Could not find the function/i.te
 
 export async function renderBank(el, sub) {
   if (sub === 'review') return renderReview(el);
+  if (sub === 'cards') return renderCards(el);
+  if (sub === 'pay') return renderPay(el);
   const b = shell(el, 'bank', () => ({ screen: 'bank' }));
   b.innerHTML = skeleton('list', 4);
   const { data, error } = await sb.rpc('bank_status').then(r => r, e => ({ error: e }));
@@ -27,10 +31,53 @@ export async function renderBank(el, sub) {
     b.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('alert', 28)}</span><b>${missing(error) ? 'הבנק עוד לא פעיל בשרת' : navigator.onLine ? 'הבנק לא נטען' : 'אין קליטה כרגע'}</b>${missing(error) ? '' : `<button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button>`}</div>`;
     b.querySelector('[data-retry]')?.addEventListener('click', () => renderBank(el, sub)); return;
   }
-  paintBank(el, b, data);
+  // 404: כרטיסים, תורים, ריצה לבד. שרת לפני 404 = פשוט לא מוצג
+  const [ms, ah] = await Promise.all([sb.rpc('fin_match_status').then(r => r.data, () => null), sb.rpc('fin_automation_health').then(r => r.data, () => null)]);
+  if (!el.isConnected) return;
+  paintBank(el, b, data, ms, ah);
 }
 
-function paintBank(el, b, s) {
+const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 2 ? 'עכשיו' : m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שע׳` : D(String(t).slice(0, 10)); };
+const num = n => `<bdi dir="ltr" class="num">${Number(n) || 0}</bdi>`;
+function matchBlocks(ms, ah) {
+  if (!ms) return { top: '', side: '', up: '' };
+  const pw = Number(ms.pay_waiting) || 0, cw = Number(ms.card_waiting) || 0;
+  const top = (pw ? `<a class="card cs-revc" href="#/cash/bank/pay"><div class="grow"><b>לאשר ${num(pw)} תשלומים מלקוחות</b><small class="muted">המערכת מצאה חשבונית, צריך "כן" או "לא"</small></div><span class="btn primary sm">לאשר</span></a>` : '')
+    + (cw ? `<a class="card cs-revc" href="#/cash/bank/cards"><div class="grow"><b>לסווג ${num(cw)} תנועות אשראי</b><small class="muted">לפי בית עסק: החלטה אחת לכל המקום</small></div><span class="btn primary sm">לסווג</span></a>` : '');
+  const cards = (ms.cards || []).filter(c => c.cycle).map(c => { const y = c.cycle;
+    return `<div class="cs-env"><div class="grow"><b>${esc(c.label)} <bdi dir="ltr" class="num">${esc(c.last4 || '')}</bdi></b>
+      <small>חיוב ${D(y.charge_date)}: ${num(y.n)} תנועות${y.settled ? ` · <span class="ok">ירד מהבנק ${D(y.bank_date)}</span>` : y.charge_date < C.todayIL() ? ' · <span class="bad">לא נמצא חיוב תואם בבנק</span>' : ' · עוד לא ירד מהבנק'}</small></div>
+      <span class="cs-v">${C.ils(y.total)}</span></div>`; }).join('');
+  const run = autoTable(ms, ah);
+  const up = `<div class="card cs-up"><div class="grow"><b>קובץ אשראי</b><small class="muted">פירוט חיובים מחברת האשראי: לאומי, דיינרס, מקס, כאל, ישראכרט</small></div>
+      <label class="btn ghost">${icon('file', 18)} להעלות<input type="file" id="cscf" accept=".xls,.xlsx,.csv,.html,.htm" hidden></label></div>`;
+  return { top, side: cards ? `<h2 class="sh cs-h">כרטיסי אשראי</h2><div class="card cs-levs">${cards}</div>` : '', up, run };
+}
+
+// "מה רץ לבד · מה דורש אדם": שורה לכל תהליך. עמודה שמאלית = מה מחכה לאדם (קישור למקום שבו עושים את זה), או ✓
+const UNLINKED = '#/cash/all/s:' + encodeURIComponent(JSON.stringify({ f: { range: 'all', from: null, to: null, dir: 'in', party_kinds: ['unlinked'] }, g: 'party', s: 'amount', o: 'desc' }));
+function autoTable(ms, ah) {
+  if (!ah) return '';
+  const w = ah.waiting || {}, dn = ah.done || {}, cl = ms?.classified || ah.classified || {}, pct = cl.lines ? Math.round(cl.sorted / cl.lines * 100) : null;
+  const need = (n, href, verb) => Number(n) ? (href ? `<a class="cs-need" href="${href}">${num(n)} ${verb}</a>` : `<span class="cs-need bad">${num(n)} ${verb}</span>`) : `<span class="ok cs-none" aria-label="אין">${icon('check', 16)}</span>`;
+  const rows = [
+    ['קובץ בנק', 'מזהה חשבון, מסווג ומתאים', `<span class="muted">להעלות פעם בשבוע</span>`],
+    ['קובץ אשראי', 'מפרק לחודשים ומקשר לחיוב בבנק', `<span class="muted">להעלות פעם בחודש</span>`],
+    ['סיווג תנועות בנק', pct != null ? `${pct}% מסווג${Number(dn.bank_auto) ? ` · ${num(dn.bank_auto)} לבד` : ''}` : 'לפי חוקים ושמות שנלמדו', need(w.bank_review, '#/cash/bank/review', 'לסקור')],
+    ['סיווג אשראי', `${num(dn.card_auto)} לבד${Number(dn.learned_merchants) ? ` · ${num(dn.learned_merchants)} בתי עסק נלמדו` : ''}`, need(w.card_lines, '#/cash/bank/cards', 'לסווג')],
+    ['תשלום מלקוח ↔ חשבונית', `${num(dn.pay_auto_30d)} לבד ב-30 יום`, need(w.pay_match, '#/cash/bank/pay', 'לאשר')],
+    ['תקבול בלי לקוח', 'אין חשבונית מתאימה במורנינג', need(ah.unmatched_in, UNLINKED, 'לבדוק')],
+    ['חיוב אשראי בבנק', `${num(dn.card_cycles_linked)} חודשים קושרו`, need(ah.cards_unlinked, null, 'לא נמצאו')],
+    ['שיוך הוצאה לפרויקט', 'הצעה לכל הוצאה', need(w.cost_queue, '#/pcost', 'לאשר')],
+  ];
+  const f = Number(ah.failed_24h) || 0;
+  return `<h2 class="sh cs-h">מה רץ לבד · מה דורש אדם</h2><div class="card cs-autot"><table class="t"><thead><tr><th scope="col">תהליך</th><th scope="col">רץ לבד</th><th scope="col">אדם</th></tr></thead>
+    <tbody>${rows.map(([a, bb, c]) => `<tr><th scope="row">${a}</th><td>${bb}</td><td>${c}</td></tr>`).join('')}</tbody></table>
+    <p class="muted small cs-auto">${f ? `<span class="bad">${num(f)} ריצות נכשלו ב-24 שעות</span> · ` : ''}רץ כל 15 דקות${ah.last_run ? ` · אחרון ${ago(ah.last_run)}` : ' · עוד לא רץ'}</p></div>`;
+}
+
+function paintBank(el, b, s, ms, ah) {
+  const mb = matchBlocks(ms, ah);
   const li = s.last_import, toReview = Number(li?.to_review) || 0, ce = s.chain_error, broken = s.state === 'chain_broken' && ce;
   const accounts = (s.accounts || []).map(a => `<div class="cs-env"><div class="grow"><b>${esc(a.label || a.bank)}${a.restricted ? ' <small class="muted">· מוקפא, לא נספר</small>' : ''}</b>
       <small>${a.last_line_date ? `תנועה אחרונה ${D(a.last_line_date)}` : 'עוד אין קובץ'}${a.chain_ok === false ? ' · <span class="bad">השרשרת נשברה</span>' : ''}</small></div><span class="cs-v">${a.balance_agorot != null ? C.money(Number(a.balance_agorot) / 100) : ''}</span></div>`).join('');
@@ -42,14 +89,15 @@ function paintBank(el, b, s) {
   const rev = toReview ? `<a class="card cs-revc" href="#/cash/bank/review"><div class="grow"><b>לסקור <bdi dir="ltr" class="num">${toReview}</bdi> שורות</b><small class="muted">${li?.auto ? `<bdi dir="ltr" class="num">${Number(li.auto)}</bdi> זוהו לבד · ` : ''}שורה אחת בכל פעם</small></div><span class="btn primary sm">לסקור</span></a>` : '';
   const an = (s.anomalies || []).length ? `<h2 class="sh cs-h">חריגים</h2><div class="card cs-levs">${s.anomalies.slice(0, 8).map(a => `<div class="cs-env"><div class="grow"><b>${esc(a.label)}</b>
       <small>${a.kind === 'price_up' ? `עלה מ-${C.money(Number(a.prev_agorot) / 100)}` : 'מוטב חדש'} · ${D(a.date)}</small></div><span class="cs-v">${C.money(Number(a.amount_agorot) / 100)}</span></div>`).join('')}</div>` : '';
-  b.innerHTML = `<div class="cs-grid2"><div class="cs-stack">${brk}${rev}${up}</div><div class="cs-stack">${accounts ? `<div class="card cs-levs">${accounts}</div>` : ''}${an}</div></div>
+  b.innerHTML = `<div class="cs-grid2"><div class="cs-stack">${brk}${mb.top}${rev}${up}${mb.up}${mb.run || ''}</div><div class="cs-stack">${accounts ? `<div class="card cs-levs">${accounts}</div>` : ''}${mb.side}${an}</div></div>
     <a class="btn ghost cs-books" href="#/cash/books">${icon('file', 18)} חבילה לרו״ח</a>`;
   $('#csbf', b).onchange = e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) preview(el, f); };
+  $('#cscf', b)?.addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) cardPreview(el, f); });
 }
 
-async function call(file, commit) {
+async function call(file, commit, kind = '') {
   const { data: { session } } = await sb.auth.getSession();
-  const fd = new FormData(); fd.append('file', file); fd.append('commit', commit ? '1' : '0');
+  const fd = new FormData(); fd.append('file', file); fd.append('commit', commit ? '1' : '0'); if (kind) fd.append('kind', kind);
   const r = await fetch(`${SUPABASE_URL}/functions/v1/bank-import`, { method: 'POST', body: fd, headers: { Authorization: 'Bearer ' + (session?.access_token || ''), apikey: SUPABASE_ANON } });
   let j = {}; try { j = await r.json(); } catch { /* */ }
   return { code: r.status, j };
@@ -126,5 +174,107 @@ function next(el, b) {
     const a = x.dataset.a; if (a !== 'cat') return go(a);
     sheet(`<div class="cs-cats"><h2>קטגוריה</h2><div class="chips big">${(cats.length ? cats : Object.keys(CAT)).map(k => `<button type="button" class="chip" data-c="${k}">${CAT[k]}</button>`).join('')}</div></div>`,
       (s, close) => s.querySelectorAll('[data-c]').forEach(c => c.onclick = () => { close(); go('categorize', c.dataset.c); }));
+  });
+}
+
+// ---------- קובץ אשראי (404) ----------
+const CREASON = { account_unknown: 'כרטיס שלא מוכר במערכת', duplicate_cycle: 'כבר במערכת', total_mismatch: 'הסכום לא תואם לדף', error: 'לא נקרא' };
+async function cardPreview(el, file) {
+  if (!navigator.onLine) return toast('קובץ אשראי צריך קליטה', 2600, 'error');
+  if (file.size > 10 * 1024 * 1024) return toast('הקובץ גדול מ-10MB', 3000, 'error');
+  const close = sheet(`<div class="cs-pv"><h2>קובץ אשראי</h2><p class="muted cs-fn"></p><div id="cspv">${skeleton('list', 3)}</div></div>`, s => { s.querySelector('.cs-fn').textContent = file.name; });
+  let r; try { r = await call(file, false, 'card'); } catch (e) { close(); return toast(errText(e, 'הקובץ לא נקרא'), 3500, 'error'); }
+  const box = document.querySelector('#cspv'); if (!box) return;
+  const j = r.j || {}, bindClose = () => document.querySelectorAll('#sheet [data-close]').forEach(x => x.onclick = close);
+  if (r.code === 415) { box.innerHTML = `<p class="cs-note warn">זה לא נראה כמו פירוט עסקאות. באתר של חברת האשראי: פירוט חיובים → ייצוא ל-Excel.</p><button class="btn ghost block" data-close>סגירה</button>`; return bindClose(); }
+  if (r.code === 422) { box.innerHTML = `<p class="cs-note warn">${esc(j.hint || 'בקובץ אין תאריך חיוב')}</p><button class="btn ghost block" data-close>סגירה</button>`; return bindClose(); }
+  if (r.code >= 400) { box.innerHTML = `<p class="cs-note warn">${r.code === 403 || r.code === 401 ? 'אין הרשאה' : 'הקובץ לא נקרא. לנסות שוב'}</p><button class="btn ghost block" data-close>סגירה</button>`; return bindClose(); }
+  const cyc = (j.cycles || []).slice().sort((a, b) => String(b.charge_date).localeCompare(String(a.charge_date)));
+  const nnew = Number(j.new) || 0;
+  box.innerHTML = `<div class="cs-levs">${cyc.slice(0, 14).map(c => `<div class="cs-env"><div class="grow"><b>${esc(c.account_label || 'כרטיס')} <bdi dir="ltr" class="num">${esc(c.last4 || '')}</bdi> · חיוב ${D(c.charge_date)}</b>
+      <small>${num(c.lines)} תנועות${c.status === 'preview' ? ` · ${num(c.new)} חדשות` : ` · ${CREASON[c.reason || c.status] || ''}`}</small></div>
+      <span class="cs-v">${c.statement_total != null ? C.ils(c.statement_total) : ''}</span></div>`).join('')}
+      ${cyc.length > 14 ? `<p class="muted small">ועוד ${num(cyc.length - 14)} חודשים</p>` : ''}</div>
+    ${(j.unknown_cards || []).length ? `<p class="cs-note warn">כרטיס שלא מוכר: <bdi dir="ltr">${(j.unknown_cards || []).map(esc).join(', ')}</bdi>. התנועות שלו לא ייכנסו.</p>` : ''}
+    <div class="cs-ls-act"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="csccommit" ${nnew ? '' : 'disabled'}>לשמור ${num(nnew)} תנועות</button></div>`;
+  bindClose();
+  document.querySelector('#csccommit')?.addEventListener('click', async e => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'שומר ומסווג…';
+    let c; try { c = await call(file, true, 'card'); } catch (er) { btn.disabled = false; return toast(errText(er, 'לא נשמר'), 3500, 'error'); }
+    if (c.code >= 400 || c.j.status !== 'committed') { btn.disabled = false; return toast('לא נשמר. לנסות שוב', 3500, 'error'); }
+    haptic('success'); forget(); sb.rpc('fin_forecast_build').then(() => forget(), () => {});
+    const w = Number(c.j.waiting) || 0;
+    box.innerHTML = `<div class="cs-done"><p class="cs-big">${num(c.j.received)} תנועות נקלטו</p><p>${num(c.j.sorted)} סווגו לבד${w ? ` · <b>${num(w)} מחכות לך</b>` : ''}</p></div>
+      <div class="cs-ls-act">${w ? `<button class="btn ghost" data-close>אחר כך</button><a class="btn primary" href="#/cash/bank/cards" data-go>לסווג עכשיו</a>` : `<button class="btn primary block" data-close>סגירה</button>`}</div>`;
+    bindClose(); document.querySelector('#sheet [data-go]')?.addEventListener('click', () => close());
+    if (!w) renderBank(el);
+  });
+}
+
+// ---------- סיווג אשראי לפי בית עסק ----------
+const CQ = { items: [], total: 0, done: 0, cats: [] };
+async function renderCards(el) {
+  const b = shell(el, 'bank', () => ({ screen: 'cards' }));
+  b.innerHTML = skeleton('detail', 3);
+  const { data, error } = await sb.rpc('card_review_queue', { p_limit: 50 }).then(r => r, e => ({ error: e }));
+  if (!el.isConnected) return;
+  if (error || !data) { if (gone(error)) return replaceHash('#/', true); if (error) noteErr(error, 'card_review_queue');
+    b.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('alert', 28)}</span><b>הרשימה לא נטענה</b><button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`;
+    b.querySelector('[data-retry]')?.addEventListener('click', () => renderCards(el)); return; }
+  CQ.items = data.items || []; CQ.total = Number(data.merchants) || CQ.items.length; CQ.done = 0; CQ.cats = (data.categories || []).filter(k => CAT[k]);
+  nextCard(el, b);
+}
+function nextCard(el, b) {
+  const it = CQ.items.shift();
+  if (!it) { b.innerHTML = `<div class="card cs-empty"><div class="cs-empty-g ok" aria-hidden="true">${icon('check', 28)}</div><h2>כל האשראי מסווג</h2><a class="btn ghost" href="#/cash/bank">לבנק</a></div>`; return; }
+  b.innerHTML = `<div class="cs-rv"><div class="cs-rv-c"><small class="muted">${num(CQ.total - CQ.done)} בתי עסק</small><div class="cs-prog"><i style="width:${CQ.total ? Math.round(CQ.done / CQ.total * 100) : 0}%"></i></div></div>
+    <div class="card cs-rvl"><small class="muted cs-cards"></small><div class="cs-rv-a">${C.ils(-it.total)}</div><p class="cs-raw"></p>
+      <small class="muted">${num(it.n)} ${Number(it.n) === 1 ? 'תנועה' : 'תנועות'} · אחרונה ${D(it.last_date)}</small></div>
+    <label class="cs-chk2"><input type="checkbox" id="csalw" checked><span>תמיד לבית העסק הזה</span></label>
+    <div class="chips big" role="group" aria-label="קטגוריה">${CQ.cats.map(k => `<button type="button" class="chip" data-c="${k}">${CAT[k]}</button>`).join('')}</div>
+    <div class="cs-rv-act"><button class="btn ghost sm" data-later>אחר כך</button></div></div>`;
+  b.querySelector('.cs-raw').textContent = it.merchant || ''; b.querySelector('.cs-cards').textContent = it.cards || '';
+  b.querySelector('[data-later]').onclick = () => { haptic('tap'); CQ.items.push(it); nextCard(el, b); };
+  b.querySelectorAll('[data-c]').forEach(x => x.onclick = async () => {
+    b.querySelectorAll('[data-c],[data-later]').forEach(y => y.disabled = true);
+    const args = { p_key: it.key, p_category: x.dataset.c, p_always: $('#csalw', b).checked, p_line: null };
+    if (!navigator.onLine) await enqueue({ kind: 'rpc', fn: 'card_review_decide', qk: 'card_review:' + it.key, args });
+    else { const { error } = await sb.rpc('card_review_decide', args); if (error) { b.querySelectorAll('[data-c],[data-later]').forEach(y => y.disabled = false); return toast(errText(error, 'לא נשמר'), 3000, 'error'); } forget(); }
+    haptic('tap'); CQ.done++; nextCard(el, b);
+  });
+}
+
+// ---------- אישור תשלום מלקוח ↔ חשבונית ----------
+const PQ = { items: [], total: 0, done: 0 };
+const DOC = { 300: 'חשבון עסקה', 305: 'חשבונית מס', 320: 'חשבונית מס קבלה', 330: 'זיכוי', 400: 'קבלה' };
+async function renderPay(el) {
+  const b = shell(el, 'bank', () => ({ screen: 'pay' }));
+  b.innerHTML = skeleton('detail', 3);
+  const { data, error } = await sb.rpc('pay_match_queue', { p_limit: 50 }).then(r => r, e => ({ error: e }));
+  if (!el.isConnected) return;
+  if (error || !data) { if (gone(error)) return replaceHash('#/', true); if (error) noteErr(error, 'pay_match_queue');
+    b.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('alert', 28)}</span><b>הרשימה לא נטענה</b><button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`;
+    b.querySelector('[data-retry]')?.addEventListener('click', () => renderPay(el)); return; }
+  PQ.items = data.items || []; PQ.total = Number(data.total) || PQ.items.length; PQ.done = 0;
+  nextPay(el, b);
+}
+function nextPay(el, b) {
+  const it = PQ.items.shift();
+  if (!it) { b.innerHTML = `<div class="card cs-empty"><div class="cs-empty-g ok" aria-hidden="true">${icon('check', 28)}</div><h2>כל התשלומים מותאמים</h2><a class="btn ghost" href="#/cash/bank">לבנק</a></div>`; return; }
+  const docs = it.docs || [], d0 = docs[0] || {};
+  b.innerHTML = `<div class="cs-rv"><div class="cs-rv-c"><small class="muted">${num(PQ.total - PQ.done)} לאישור</small><div class="cs-prog"><i style="width:${PQ.total ? Math.round(PQ.done / PQ.total * 100) : 0}%"></i></div></div>
+    <div class="card cs-rvl"><small class="muted">${esc(it.account || '')} · ${C.dow(it.date)} ${D(it.date)}</small><div class="cs-rv-a in">${C.ils(it.amount)}</div><p class="cs-raw"></p></div>
+    <div class="card cs-sug"><small class="muted">זה התשלום על</small><b class="cs-payer"></b>
+      <small>${docs.map(d => `${DOC[d.type] || 'מסמך'} <bdi dir="ltr" class="num">${esc(d.number)}</bdi> · ${D(d.date)} · ${C.ils(d.amount)}`).join('<br>')}</small>
+      ${it.why ? `<ul>${String(it.why).split(/\s*·\s*/).filter(Boolean).slice(0, 4).map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div>
+    <div class="cs-rv-act"><button class="btn primary lg" data-a="1">כן, זה</button><button class="btn ghost" data-a="0">לא</button><button class="btn ghost sm" data-a="later">אחר כך</button></div></div>`;
+  b.querySelector('.cs-raw').textContent = it.name || ''; b.querySelector('.cs-payer').textContent = d0.payer || '';
+  b.querySelectorAll('[data-a]').forEach(x => x.onclick = async () => {
+    const a = x.dataset.a; if (a === 'later') { haptic('tap'); PQ.items.push(it); return nextPay(el, b); }
+    b.querySelectorAll('[data-a]').forEach(y => y.disabled = true);
+    const args = { p_line: it.line_id, p_ok: a === '1' };
+    if (!navigator.onLine) await enqueue({ kind: 'rpc', fn: 'pay_match_decide', qk: 'pay_match:' + it.line_id, args });
+    else { const { error } = await sb.rpc('pay_match_decide', args); if (error) { b.querySelectorAll('[data-a]').forEach(y => y.disabled = false); return toast(errText(error, 'לא נשמר'), 3000, 'error'); } forget(); }
+    haptic('tap'); PQ.done++; nextPay(el, b);
   });
 }

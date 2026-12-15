@@ -13,8 +13,8 @@ const { ils } = C;
 const MINUS = '−';
 // ---------- מילים ----------
 const ST = { paid: 'שולם', expected: 'צפוי', late: 'באיחור', at_risk: 'בסיכון', cancelled: 'בוטל' };
-const SRC = { bank: 'בנק', morning: 'מורנינג', app: 'אפליקציה', manual: 'ידני', forecast: 'תחזית' };
-const PK = { client: 'לקוחות', supplier: 'ספקים', bank: 'בנק והלוואות', staff: 'עובדים', tax: 'מסים', owner: 'בעלים', internal: 'העברות פנימיות', other: 'אחר' };
+const SRC = { bank: 'בנק', card: 'כרטיס אשראי', morning: 'מורנינג', app: 'אפליקציה', manual: 'ידני', forecast: 'תחזית' };
+const PK = { client: 'לקוחות', supplier: 'ספקים', bank: 'בנק והלוואות', staff: 'עובדים', tax: 'מסים', owner: 'בעלים', internal: 'העברות פנימיות', other: 'אחר', unlinked: 'תקבול בלי לקוח' };   // unlinked: 404
 const GROUPS = [['month', 'חודש'], ['week', 'שבוע'], ['category', 'קטגוריה'], ['party', 'ספק / לקוח'], ['account', 'חשבון'], ['project', 'פרויקט']];
 const RANGES = [['month', 'החודש'], ['lastq', 'רבעון שעבר'], ['ytd', 'מתחילת השנה'], ['13w', '13 שבועות קדימה'], ['all', 'הכל']];
 const BY = { parties: 'party', accounts: 'account', cats: 'category', projects: 'project', loans: 'loan' };
@@ -120,7 +120,7 @@ function single(f) {
 
 // ---------- חיפוש במשפט: מנתח כללים (בלי בינה מלאכותית). מה שלא זוהה נשאר חיפוש חופשי ----------
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
-const STOP = new Set(['כמה', 'מה', 'את', 'של', 'על', 'עם', 'כל', 'לנו', 'אנחנו', 'היה', 'היו', 'סך', 'הכל', 'סהכ', 'סה"כ', 'זה', 'מי', 'כסף', 'שקל', 'שקלים', '₪', 'ש"ח', 'בסך', 'גם', 'או', 'עד', 'מ', 'ב', 'ל']);
+const STOP = new Set(['כמה', 'מה', 'את', 'של', 'על', 'עם', 'כל', 'לנו', 'אנחנו', 'היה', 'היו', 'סך', 'הכל', 'סהכ', 'סה"כ', 'זה', 'מי', 'כסף', 'שקל', 'שקלים', '₪', 'ש"ח', 'בסך', 'גם', 'או', 'עד', 'מ', 'ב', 'ל', 'אילו', 'איזה', 'אלו', 'חיוב', 'חיובים', 'החיובים', 'תנועות', 'התנועות', 'הוצאנו']);
 const CATW = [[/שכר|משכורת/, 'payroll_net'], [/מע"?מ|מעמ/, 'vat'], [/עמל|ריבית/, 'bank_fees'], [/הלווא/, 'debt'], [/דלק|רכב/, 'vehicle_fuel'], [/ביטוח/, 'insurance'], [/תוכנ|מנוי/, 'software'], [/ציוד|תחזוק/, 'equipment_maint'], [/ב"?ל|ביטוח לאומי|מס הכנסה|ניכוי/, 'payroll_tax']];
 const strip = w => w.replace(/^[והבלמש](?=[א-ת]{2,})/, '').replace(/^ה(?=[א-ת]{2,})/, '');
 export function parseQuery(text, fac = {}) {
@@ -145,7 +145,11 @@ export function parseQuery(text, fac = {}) {
   else if (cut(/ (רבעון שעבר|ברבעון שעבר) /)) Object.assign(f, { range: 'lastq', ...range('lastq') });
   else if (cut(/ (קדימה|צפוי|צפויים|הבא|הבאים|יגיע) /)) Object.assign(f, { range: '13w', ...range('13w'), kind: 'expected' });
   else if (cut(/ (תמיד|מאז ומעולם|מההתחלה) /)) Object.assign(f, { range: 'all', from: null, to: null });
-  if (cut(/ (?:ל|מ|ה)?ספקים /)) f.party_kinds = ['supplier'];
+  // 404: תקבולים שלא שויכו ללקוח · תנועות אשראי · הגדולים קודם
+  if (cut(/ (לא שויכו|לא שוייכו|לא משויכים|לא מותאמים|בלי לקוח|ללא לקוח) /)) Object.assign(f, { party_kinds: ['unlinked'], dir: 'in', kind: 'actual', range: f.range || 'all', ...(f.from ? {} : { from: null, to: null }) });
+  if (cut(/ (?:ב|ה|מה)?(כרטיס האשראי|כרטיסי האשראי|כרטיס אשראי|אשראי|כרטיס|כרטיסים) /)) f.source = ['card'];
+  if (cut(/ (הגדולים|הכי גדולים|הגבוהים|הכי יקרים|הגדולות|הכי גבוהים) /)) { X.sort = 'amount'; X.order = 'desc'; }
+  if (f.party_kinds) { /* כבר נקבע */ } else if (cut(/ (?:ל|מ|ה)?ספקים /)) f.party_kinds = ['supplier'];
   else if (cut(/ (?:ל|מ|ה)?לקוחות /)) { f.party_kinds = ['client']; }
   // ישות: השם המלא שמופיע במשפט, או הכי הרבה מילים (בלי ל/מ/ב בהתחלה) שמתחילות חלק מהשם. בתיקו: הגדול בכסף (הרשימה ממוינת)
   const words = s.split(' ').filter(w => w.length >= 2 && !STOP.has(w));
@@ -169,7 +173,7 @@ export function parseQuery(text, fac = {}) {
   const catOnly = x => cat && x && !x[2] && x[1].every(w => cat[0].test(w));
   if (pr && !catOnly(pr) && len(pr) >= len(pj)) { f.parties = [pr[0].key]; X.pname[pr[0].key] = pr[0].name; cut2(pr[1]); }
   else if (pj && !catOnly(pj)) { f.projects = [pj[0].id]; cut2(pj[1]); }
-  if (!f.parties && cat) { f.cats = [cat[1]]; s = s.replace(cat[0], ' '); }
+  if (!f.parties && cat) { f.cats = [cat[1]]; s = s.replace(cat[0], ' '); s = s.split(' ').filter(w => !(w.length >= 3 && cat[0].test(w))).join(' '); }   // 404: "תוכנה ומנויים" = כל המילים של הקטגוריה
   // חשבון: השם בלי "עו"ש" ("בנק ב׳", "בינלאומי"), הארוך קודם
   for (const a of [...(fac.accounts || [])].filter(a => a.n).sort((p, q) => q.label.length - p.label.length)) {
     const nm = a.label.replace(/עו["״׳']?ש/g, '').trim(); if (nm.length < 4) continue;
@@ -550,6 +554,7 @@ function drawer(html, mount) {
 const toLedger = (by, key, label) => { X.led = { by, key, label, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
 async function openRow(el, b, r) {
   if (!r) return;
+  if (r.id.startsWith('cl:')) return openCardLine(el, b, r);   // 404: תנועת אשראי (הפירוט של הסליקה)
   if (!r.id.startsWith('b:')) {   // שורת תחזית: הכרטיס הקיים (עריכה משותפת), ואחרי שמירה טוענים מחדש
     const { openLineCard } = await import('./cash.js');
     return openLineCard(el, r.id, { label: r.party || r.descr, dir: r.dir, amount: r.amount, date: r.d, confidence: 'expected' }, () => { X.key = ''; if (location.hash.includes('/ledger')) renderLedger(el); else load(el, b, false); });
@@ -572,6 +577,39 @@ async function openRow(el, b, r) {
       s.querySelector('[data-pl]')?.addEventListener('click', e => { e.preventDefault(); close(); c.loan_id ? toLedger('loan', String(c.loan_id), c.loan) : toLedger('party', c.party_key, c.party); }); };
     bind();
     sb.rpc('cash_explore_line', { p_line_id: r.id }).then(({ data, error }) => {
+      if (!s.isConnected) return;
+      if (error) return toast(errText(error, 'הפרטים לא נטענו'), 3000, 'error');
+      c = { ...c, ...data }; const box = s.querySelector('.xp-card'); if (box) { box.outerHTML = body(c); bind(); }
+    });
+  });
+}
+
+// תנועת אשראי: בית העסק, הכרטיס, הסליקה (= N תנועות), קטגוריה שאפשר לשנות (וגם "תמיד לבית העסק הזה")
+function openCardLine(el, b, r) {
+  const row = (k, v) => v ? `<div class="xp-kv"><small>${k}</small><span>${v}</span></div>` : '';
+  const CN = { software: 'תוכנה ומנויים', vehicle_fuel: 'רכב ודלק', insurance: 'ביטוח ורישוי', equipment_maint: 'ציוד ותחזוקה', suppliers: 'ספקים', office_misc: 'משרד ושונות', bank_fees: 'עמלות', capex: 'השקעה', refunds: 'החזרים' };
+  const body = c => `<div class="cs-card xp-card"><div class="cs-np-h"><div class="grow"><h2>${name(c.merchant || c.party || c.descr)}</h2><small class="muted">כרטיס אשראי${c.card ? ` · ${esc(c.card.label || '')} <bdi dir="ltr" class="num">${esc(c.card.last4 || '')}</bdi>` : ''}</small></div>
+      <span class="pill">${r.kind === 'actual' ? ST.paid : 'יחויב'}</span>${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+    <b class="cs-ls-a">${ils(-(c.amount ?? r.amount), true)}</b>
+    <div class="xp-kvs">${row('תאריך קנייה', c.purchase_date ? dfull(c.purchase_date) : '')}${row('יום חיוב', c.charge_date ? dfull(c.charge_date) : '')}
+      ${row('תשלומים', c.installment ? `<bdi dir="ltr">${esc(c.installment)}</bdi>` : '')}${row('פרטים', c.details ? `<bdi>${esc(c.details)}</bdi>` : '')}
+      ${row('ירד מהבנק', c.settlement ? `${dfull(c.settlement.date)} · ${ils(c.settlement.amount)} · סליקה של ${nb(c.settlement.n)} תנועות` : c.charge_date ? 'עוד לא' : '')}
+      ${row('פרויקט', c.project ? `${name(c.project.name)}${c.project.state === 'proposed' ? ' <small class="muted">(הצעה)</small>' : ''}` : '')}
+      ${row('קטגוריה', esc(c.cat_name || (c.categories ? 'עוד לא סווג' : '')))}</div>
+    ${c.categories ? `<label class="cs-chk2"><input type="checkbox" id="xcal"><span>תמיד לבית העסק הזה</span></label>
+      <div class="chips" role="group" aria-label="קטגוריה">${c.categories.filter(k => CN[k]).map(k => `<button type="button" class="chip" data-c="${k}" aria-pressed="${k === c.category}">${CN[k]}</button>`).join('')}</div>` : ''}</div>`;
+  let c = { ...r };
+  drawer(body(c), (s, close) => {
+    const bind = () => { s.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+      s.querySelectorAll('[data-c]').forEach(x => x.onclick = async () => {
+        if (x.dataset.c === c.category && !s.querySelector('#xcal')?.checked) return;
+        s.querySelectorAll('[data-c]').forEach(y => y.disabled = true);
+        const { error } = await sb.rpc('card_review_decide', { p_key: null, p_category: x.dataset.c, p_always: !!s.querySelector('#xcal')?.checked, p_line: Number(r.id.slice(3)) });
+        if (error) { s.querySelectorAll('[data-c]').forEach(y => y.disabled = false); return toast(errText(error, 'לא נשמר'), 3000, 'error'); }
+        haptic('tap'); toast('נשמר', 1600); close(); X.key = ''; load(el, b, false);
+      }); };
+    bind();
+    sb.rpc('cash_explore_card_line', { p_line_id: r.id }).then(({ data, error }) => {
       if (!s.isConnected) return;
       if (error) return toast(errText(error, 'הפרטים לא נטענו'), 3000, 'error');
       c = { ...c, ...data }; const box = s.querySelector('.xp-card'); if (box) { box.outerHTML = body(c); bind(); }

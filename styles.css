@@ -3274,6 +3274,27 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .lf-lead[hidden]{display:none}
 .lf-help{font-size:.78rem;color:var(--muted);margin-top:-4px}
 #lfs{margin-top:4px}
+/* 406: ליד מרובה שירותים / נכסים */
+.lf-mode{margin-top:8px}
+.lf-mode[hidden],#lfwg[hidden],#lfsr[hidden]{display:none}
+.sx-meta .sx-up{color:var(--accent,var(--ink));text-decoration:underline;text-underline-offset:3px}
+.sx-fam .sx-ln small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-inline-size:100%}
+.pf-rows{display:flex;flex-direction:column;gap:8px;margin-block:8px}
+.pf-row{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.pf-l1,.pf-l2{display:flex;align-items:center;gap:6px;min-inline-size:0}
+.pf-l1 input{min-height:40px;min-inline-size:0}
+.pf-l1 .pf-city{flex:0 0 30%;min-inline-size:0}
+.pf-site{padding-block:8px;overflow-wrap:anywhere}
+.pf-x{flex:none;inline-size:36px;block-size:36px;border:0;background:transparent;color:var(--muted);border-radius:10px;display:grid;place-items:center}
+.pf-sv{flex:1 1 auto;min-inline-size:0;display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--muted);font-size:.8rem;padding:2px 0;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-cl{flex:0 1 46%;min-inline-size:0;min-height:34px;font-size:.8rem}
+.pf-new{min-height:38px}
+.pf-chips{gap:6px}
+.pf-add{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#pfpw[hidden]{display:none}
+#pfpw textarea{margin-block:6px}
+.sx-ksum{gap:6px;padding:4px 0}
+.sx-fam [data-kst][hidden]{display:none}
 /* מכירות · בנק לידים (db/196): מונים, חיפוש, מתג קיבוץ, קבוצות מקופלות */
 .sx-bkg{padding:8px 14px 4px}
 .sx-bkg[open] summary{margin-bottom:0}
@@ -4748,3 +4769,94 @@ body:has(:is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[ty
 .sx-srow{padding:10px 0;border-bottom:1px solid var(--hair)}
 .sx-srh{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
 .sx-srow.sx-sdone{opacity:.6}
+/* 404: מה רץ לבד · מה דורש אדם (מסך הבנק) */
+.cs-autot{padding-block:4px}
+.cs-autot .t{font-size:.84rem;table-layout:fixed}
+.cs-autot .t th[scope=row]{font-weight:600;width:34%}
+.cs-autot .t td{color:var(--muted);line-height:1.35;vertical-align:middle}
+.cs-autot .t td:last-child,.cs-autot .t thead th:last-child{width:26%;text-align:left}
+.cs-autot tr:last-child th,.cs-autot tr:last-child td{border-bottom:0}
+.cs-need{display:inline-flex;align-items:center;gap:4px;min-height:36px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.cs-need.bad{color:var(--bad);text-decoration:none}
+.cs-none{display:inline-flex;min-height:36px;align-items:center;color:var(--ok)}
+.cs-autot .cs-auto{margin:6px 0 2px}
+
+/* 407 כל המידע (modules/leadinfo.js) */
+.li-all{margin-top:4px}
+.li-all .li-sec{padding:2px 0 6px}
+.li-all .li-h{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:.82rem;color:var(--muted);font-weight:600}
+.li-all .li-h .fmeta{margin:0}
+.li-all .li-mb{margin:6px 0 2px}
+.li-all a.li-r{color:inherit;text-decoration:none}
+.li-sug{margin-bottom:8px}
+.li-sug .chip+.chip{margin-inline-start:6px}
+
+/* ---------- סדר במכירות (14/12): שורת ליד אחידה, רשימת הלידים להנהלה, מבט נציג ב-4 קבוצות, סטטוס בראש הכרטיס ---------- */
+.sx-lrs{display:flex;flex-direction:column;background:var(--card);border-radius:var(--r);box-shadow:var(--sh-card);overflow:hidden}
+.sx-lr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:3px;align-items:center;padding:11px 14px;min-block-size:56px;color:var(--ink);text-decoration:none;border-block-end:1px solid var(--line);position:relative}
+.sx-lr:last-child{border-block-end:0}
+.sx-lr:hover,.sx-lr.sel{background:var(--card2)}
+.sx-lr.sel{box-shadow:inset 3px 0 0 var(--ink)}
+.sx-lrn{grid-column:1;grid-row:1;font-weight:600;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-lrw{grid-column:2;grid-row:1;font-size:.82rem;color:var(--ink);white-space:nowrap}
+.sx-lrw.bad{color:var(--bad);font-weight:600}
+.sx-lrl{grid-column:1;grid-row:2;display:flex;align-items:center;gap:6px;min-inline-size:0;font-size:.84rem;color:var(--muted)}
+.sx-lrl .sx-tag{flex:none;font-size:.7rem}
+.sx-lrl .t{min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-lrm{grid-column:1/-1;font-size:.76rem;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx-lrb{grid-column:2;grid-row:2;justify-self:end;inline-size:44px;block-size:36px;margin-block:-6px;border:0;border-radius:10px;background:none;color:var(--faint);display:grid;place-items:center;cursor:pointer}
+.sx-lrb:hover{background:var(--card2);color:var(--ink)}
+.sx-lsum{font-size:.88rem;color:var(--muted);margin:4px 2px 2px;line-height:1.6}
+.sx-lsum .bad,.sx-late{color:var(--bad)}
+.sx-late{font-size:.8rem;margin-inline-start:auto}
+.sx-lall{display:inline-block;margin-inline-start:8px;color:var(--ink);text-decoration:underline;text-underline-offset:3px;min-block-size:32px;line-height:32px}
+.sx-rg{margin-block-end:6px}
+.sx-rgc>summary{list-style:none;cursor:pointer;min-block-size:44px}
+.sx-rgc>summary::-webkit-details-marker{display:none}
+.sx-tgl{font-size:.82rem;color:var(--muted)}
+.sx-rgc[open] .sx-tgl{visibility:hidden}
+/* מסננים */
+.sx-lf{display:flex;flex-direction:column;gap:8px;margin-block-end:4px}
+.sx-lf .search{margin:0}
+.sx-lfs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:2px;margin-inline:-2px;padding-inline:2px}
+.sx-lfs::-webkit-scrollbar{display:none}
+.sx-fsel{position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;min-block-size:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:.88rem;white-space:nowrap;cursor:pointer}
+.sx-fsel svg{transform:rotate(-90deg);color:var(--faint)}
+.sx-fsel.on{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.sx-fsel.on svg{color:inherit}
+.sx-fsel select{position:absolute;inset:0;inline-size:100%;block-size:100%;opacity:0;cursor:pointer;font-size:16px;appearance:none;-webkit-appearance:none;border:0}
+.sx-fclr{flex:none;display:inline-flex;align-items:center;gap:4px;min-block-size:44px;padding:0 12px;border:0;background:none;color:var(--muted);font:inherit;font-size:.88rem;cursor:pointer}
+.sx-lg{flex-wrap:nowrap;overflow-x:auto}
+/* צוות: 3 מספרים, כל אחד = רשימה */
+.sx-tm .sx-tmh{color:inherit;text-decoration:none}
+.sx-tms{grid-template-columns:repeat(3,minmax(0,1fr))}
+a.sx-tmv{color:inherit;text-decoration:none;min-block-size:64px}
+.sx-tsub{font-size:.7rem;color:var(--bad);min-block-size:1em}
+/* כרטיס: סטטוס בראש */
+.sx-stat{display:flex;flex-direction:column;gap:4px;padding-block-end:12px;margin-block-end:12px;border-block-end:1px solid var(--line)}
+.sx-statl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.95rem;font-weight:600}
+.sx-statl .sx-tag{font-size:.78rem}
+.sx-statl .bad{color:var(--bad)}
+.sx-facts{font-size:.84rem;color:var(--muted)}
+.sx-facts b{color:var(--ink);font-weight:600}
+/* מסלול השלבים קריא במבט */
+.sx-st{font-size:.78rem;color:var(--muted)}
+.sx-st.done{color:var(--ink)}
+.sx-st.cur{font-size:.82rem}
+.sx-fsl.sx-lrs{box-shadow:none;border-radius:0;background:transparent;padding:0}
+.sx-fsl .sx-lr{background:var(--bg);border-radius:12px;border:0;margin:0 8px 6px}
+@media (min-width:1100px){.sx-a-sales.sx-leads .sx-lf{flex-direction:row;flex-wrap:wrap;align-items:center}.sx-leads .sx-lq{flex:1 1 320px}.sx-leads .sx-lfs{flex-wrap:wrap;overflow:visible}}
+.sx-lfs,.sx-lg{flex-wrap:wrap;overflow:visible}
+.sx-lg .chip{min-height:40px}
+/* סבב עיצוב (it-ui-designer): בחירה בצד ההתחלה, צנרת בלי כרטיס בתוך כרטיס, יעדי לחיצה 44 */
+.sx-lr.sel{box-shadow:none;border-inline-start:3px solid var(--ink)}
+.sx-lg .chip{min-height:44px}
+.sx-lrb{block-size:44px;margin-block:-10px}
+@media (hover:hover){.sx-lr:not(:hover) .sx-lrb{opacity:.45}}
+.sx-lall{min-block-size:44px;line-height:44px}
+.sx-fsl .sx-lr{background:transparent;margin:0;border-radius:0;border-block-end:1px solid var(--line)}
+.sx-fsl .sx-lr:last-child{border-block-end:0}
+:root .sx-fs.on{box-shadow:var(--sh-card),inset 0 0 0 1px var(--line)}
+.sx-fs.on .sx-fbar{display:none}
+.sx-fsel{padding:0 12px}
+.sx-v2 .sx-up{color:var(--ink);text-decoration:underline;text-underline-offset:3px}

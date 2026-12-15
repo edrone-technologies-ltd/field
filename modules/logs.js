@@ -1,18 +1,25 @@
-// 403: לוגים של רחפנים (#/logs, #/logs/<רחפן>/<ראשון של השבוע> מהמשימה השבועית). מנהלים בלבד.
+// 403: לוגים של רחפנים (#/logs, #/logs/<רחפן>/<ראשון של השבוע> מהמשימה השבועית). 405: שותפים + מנהל התפעול בלבד (seesLogs / can_see_flight_logs).
+// 405: לוגי רחפן בלבד (סיומות למטה, אותה רשימה ב-policy של הדלי), עד 50MB לקובץ. קובץ גדול = zip. שמירה שנתיים, אחר כך ארכיון (לא נמחק).
 // לכל רחפן שטס בשבועיים האחרונים: ימי הטיסה, כמה קבצים עלו ומה סוכם. יום = קובצי הלוג (BIN / tlog / csv) + סיכום של ארבעה מספרים.
 // הסיכום ממלא את יום השטח (טיסות, דקות אוויר) וסוגר את המשימה השבועית כשכל הימים סוכמו (drone_log_summary, db/403).
 // פענוח הקבצים בשרת = שלב 2 (drone_logs.parse_status = pending). עד אז הסיכום ידני, מתוך הלוג.
 // העלאה דרך התור (עובד בלי קליטה, קובץ גדול נשלח בחלקים). הסיכום נכנס לתור אחרי הקבצים, כך שהשרת רואה את הקובץ קודם.
-import { sb, isManager, sheet, icon, $, $$, esc, toast, dm, isoDay, backBtn, haptic, enqueue, uid, cache } from '../lib/core.js';
+import { sb, seesLogs, sheet, icon, $, $$, esc, toast, dm, isoDay, backBtn, haptic, enqueue, uid, cache } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 
-const FMT = { bin: 'bin', tlog: 'tlog', csv: 'csv', txt: 'txt', log: 'log' };
-const fmtOf = n => FMT[String(n).split('.').pop().toLowerCase()] || 'other';
-const safe = n => String(n).normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(-80) || 'log.bin';
+// ArduPilot: bin, log, tlog · PX4: ulg · DJI: txt (FlightRecord), dat · ייצוא: csv · zip של אלה
+const FMT = { bin: 'bin', tlog: 'tlog', csv: 'csv', txt: 'txt', log: 'log', ulg: 'ulg', dat: 'dat', zip: 'zip' };
+const MIME = { zip: 'application/zip', csv: 'text/csv', txt: 'text/plain', log: 'text/plain' };
+const MAX = 50 * 1048576;
+const extOf = n => String(n).includes('.') ? String(n).split('.').pop().toLowerCase() : '';
+const fmtOf = n => FMT[extOf(n)] || 'other';
+const ACCEPT = Object.keys(FMT).map(x => '.' + x).join(',');
+export const badLog = f => !FMT[extOf(f.name)] ? 'לא קובץ לוג של רחפן' : f.size > MAX ? 'גדול מ-50MB · לדחוס ל-zip' : f.size === 0 ? 'קובץ ריק' : '';
+const safe = n => String(n).normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(-80) || 'log.bin';   // הסיומת בסוף נשמרת (slice מהסוף)
 const mb = b => b >= 1048576 ? `${(b / 1048576).toFixed(b >= 1e8 ? 0 : 1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`;
 
 export async function renderLogs(el, drone = null, ws = null) {
-  if (!isManager()) { el.innerHTML = '<div class="empty-line">למנהלים בלבד</div>'; return; }
+  if (!seesLogs()) { el.innerHTML = '<div class="empty-line">לשותפים ולמנהל התפעול בלבד</div>'; return; }
   el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">לוגים של רחפנים</h1></header><div id="lg" class="stack lg"><div class="skel tall"></div><div class="skel"></div></div>`;
   const box = $('#lg', el);
   let L;
@@ -43,8 +50,8 @@ export async function renderLogs(el, drone = null, ws = null) {
     const x = d.days.find(y => y.day === day) || { day, files: 0 };
     let files = [];
     sheet(`<h3>${esc(d.name)} · ${dm(day)}</h3>
-      <label class="upl" id="lgf"><input type="file" id="lgfi" multiple accept=".bin,.BIN,.tlog,.csv,.txt,.log"><span>${icon('file', 18)} <b id="lgfn">${x.files ? `${x.files} קבצים כבר עלו · להוסיף` : 'קובצי הלוג של היום'}</b></span></label>
-      <div class="small muted">BIN או tlog מהבקר, או CSV</div>
+      <label class="upl" id="lgf"><input type="file" id="lgfi" multiple accept="${ACCEPT}"><span>${icon('file', 18)} <b id="lgfn">${x.files ? `${x.files} קבצים כבר עלו · להוסיף` : 'קובצי הלוג של היום'}</b></span></label>
+      <div class="small muted">קובצי לוג בלבד: <bdi dir="ltr">BIN · LOG · TLOG · ULG · DAT · TXT · CSV · ZIP</bdi> · עד 50MB לקובץ, גדול יותר = לדחוס ל-ZIP</div>
       <div class="sec"><b>סיכום מהלוג</b>
         <div class="row"><label class="field grow">טיסות<input id="lgfl" class="num-big" type="number" inputmode="numeric" min="0" max="200" value="${x.flights ?? ''}"></label>
         <label class="field grow">דקות אוויר<input id="lgam" class="num-big" type="number" inputmode="decimal" min="0" max="1440" step="0.1" value="${x.air ?? ''}"></label></div>
@@ -53,7 +60,11 @@ export async function renderLogs(el, drone = null, ws = null) {
       <div class="km-err" id="lge" role="alert" hidden></div>
       <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="lgok">שמירה</button></div>`, (sh, close) => {
       const err = t => { const e = $('#lge', sh); e.textContent = t || ''; e.hidden = !t; if (t) haptic('warn'); };
-      $('#lgfi', sh).onchange = e => { files = [...e.target.files]; $('#lgfn', sh).innerHTML = files.length ? files.map(f => `<bdi dir="ltr">${esc(f.name)} (${mb(f.size)})</bdi>`).join(' · ') : 'קובצי הלוג של היום'; err(''); };
+      $('#lgfi', sh).onchange = e => {
+        const all = [...e.target.files], bad = all.filter(badLog); files = all.filter(f => !badLog(f));
+        $('#lgfn', sh).innerHTML = files.length ? files.map(f => `<bdi dir="ltr">${esc(f.name)} (${mb(f.size)})</bdi>`).join(' · ') : 'קובצי הלוג של היום';
+        err(bad.length ? 'לא נוסף: ' + bad.map(f => `\u2066${f.name}\u2069 (${badLog(f)})`).join(' · ') : '');   // \u2066…\u2069 = שם קובץ משמאל לימין בתוך עברית
+      };
       $('#lgok', sh).onclick = async e => {
         const fl = $('#lgfl', sh).value, am = $('#lgam', sh).value, bt = $('#lgbt', sh).value, er = $('#lger', sh).value.trim();
         if (!files.length && !x.files) return err('קודם קובץ הלוג של היום');
@@ -63,7 +74,7 @@ export async function renderLogs(el, drone = null, ws = null) {
         try {
           for (const f of files) {
             const id = uid(), path = `${d.id}/${day}/${uid()}_${safe(f.name)}`;
-            await enqueue({ kind: 'file', bucket: 'drone-logs', path, blob: f, type: 'application/octet-stream' });
+            await enqueue({ kind: 'file', bucket: 'drone-logs', path, blob: f, type: MIME[extOf(f.name)] || 'application/octet-stream' });
             await enqueue({ kind: 'insert', table: 'drone_logs', row: { id, equipment_id: d.id, day, path, file_name: f.name.slice(0, 200), fmt: fmtOf(f.name), size_bytes: f.size } });
           }
           await enqueue({ kind: 'rpc', fn: 'drone_log_summary', args: { p_drone: d.id, p_day: day, p_flights: +fl, p_air: +am, p_batteries: bt === '' ? null : +bt, p_errors: er || null } });

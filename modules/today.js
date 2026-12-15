@@ -759,7 +759,7 @@ export async function renderDay(el, id) {
     if (r == null) return false; if (r === 'skip') return true;
     Object.assign(D.day, end ? { km_end: r.km } : { km_start: r.km }, r.vehicle_id ? { vehicle_id: r.vehicle_id } : {});
     act(end ? 'day:km-end' : 'day:km-start');
-    await enqueue({ kind: 'rpc', fn: 'day_km', args: { p_day: D.day.id, p_end: end, p_km: r.km, p_vehicle: r.vehicle_id || null, p_confirm: true } }); await keep();
+    await enqueue({ kind: 'rpc', fn: 'day_km', args: { p_day: D.day.id, p_end: end, p_km: r.km, p_vehicle: r.vehicle_id || null, p_confirm: !!r.confirmed } });   // 405: רק אם אישר במסך await keep();
     return true;
   }
   async function depart(ob, miss) {
