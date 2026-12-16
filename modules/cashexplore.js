@@ -41,6 +41,13 @@ function mergeCats(G) {
     x.in += +g.in || 0; x.out += +g.out || 0; x.net += +g.net || 0; x.n += +g.n || 0; if (g.next && (!x.next || g.next < x.next)) x.next = g.next; }
   return [...m.values()].sort((a, b) => (a.key === 'g_none') - (b.key === 'g_none') || (b.in + b.out) - (a.in + a.out));
 }
+// קבוצות של הסייר לפי צד → ישות אחת לכל צד (הסכומים מתמזגים, המפתח = הצד המוביל)
+function mergeParties(G) {
+  const m = new Map();
+  for (const g of G || []) { const e = entOf(g.key), id = e ? e.key : g.key; const x = m.get(id) || m.set(id, { key: id, label: e?.label || g.label, in: 0, out: 0, net: 0, n: 0, next: null }).get(id);
+    x.in += +g.in || 0; x.out += +g.out || 0; x.net += +g.net || 0; x.n += +g.n || 0; if (g.next && (!x.next || g.next < x.next)) x.next = g.next; }
+  return [...m.values()].sort((a, b) => (b.in + b.out) - (a.in + a.out));
+}
 // סינון קטגוריות כקבוצות: שבב אחד לקבוצה שלמה
 function catChips(cats) {
   const out = [], left = new Set(cats.map(String));
@@ -91,12 +98,45 @@ function params(f, extra = {}) {
 }
 const fkey = f => JSON.stringify(params(f));
 const facName = (list, key, k) => { const x = (list || []).find(y => String(y[key]) === String(k)); return x?.name || x?.label; };
+// ---------- ישות אחת, כמה שמות מהבנק (דיווח 74f02e7e) ----------
+// הבנק כותב את אותו צד בכמה צורות: "אלמור נכסים 10-618-… שכירות חודש 6", "אלמור נכסים דמי שכירות", "מיקדן ב בע"מ (צ' 12-176-…".
+// ליבת השם: עד מספר החשבון / הסוגריים, בלי גרשיים, "בע"מ" ואות בודדת בסוף. שם שהליבה שלו מתחילה בליבה של שם אחר (מילה שלמה, 4+ תווים) = אותה ישות.
+// כך "כל מה שקיבלנו מאסותא" תופס גם את שורת הבנק בלי לקוח מקושר, והכרטסת / השבב / הגרף מאחדים אותם. מזהים בלבד, בלי שינוי בשרת
+export function coreName(s) {
+  let t = String(s || '').replace(/\s*\(?\s*\d{2,3}-\d{3}-[\d*]{3,}[\s\S]*$/, '').replace(/\s*\([\s\S]*$/, '');
+  const w = nz(t).split(' ').filter(x => x && x !== 'בעמ');
+  while (w.length > 1 && w[w.length - 1].length < 2) w.pop();
+  return w.join(' ') || (String(s || '').match(/\d{2,3}-\d{3}-\d{3,}/) || [''])[0];   // רק מספר חשבון: החשבון הוא הישות
+}
+export function entities(parties) {
+  const P = (parties || []).map(p => ({ p, c: coreName(p.name) })), roots = [...new Set(P.map(x => x.c))].filter(c => c.length >= 4).sort((a, b) => a.length - b.length);
+  const rootOf = c => roots.find(r => c === r || c.startsWith(r + ' ')) || c;
+  const m = new Map();
+  for (const { p, c } of P) { const r = rootOf(c) || '\u0000' + p.key, e = m.get(r) || m.set(r, { id: r, keys: [], parts: [], n: 0 }).get(r); e.keys.push(p.key); e.parts.push(p); e.n += +p.n || 0; }
+  const byKey = new Map();
+  const cutName = n => String(n || '').replace(/\s*\(?\s*\d{2,3}-\d{3}-[\d*]{3,}[\s\S]*$/, '').replace(/\s*\([\s\S]*$/, '').replace(/(\s\S)+$/, '').trim();
+  for (const e of m.values()) {   // השם: הלקוח / הספק המקושר (p:), אחרת השם שהליבה שלו היא הישות, אחרת הנפוץ. בלי מספר החשבון
+    const byN = [...e.parts].sort((a, b) => (+b.n || 0) - (+a.n || 0) || a.name.length - b.name.length);
+    const lead = e.parts.find(p => /^p:/.test(p.key)) || byN.find(p => coreName(p.name) === e.id) || byN[0];
+    const nm = e.parts.length > 1 && !/^p:/.test(lead.key) ? cutName(lead.name) : '';
+    e.label = nm.length >= 3 ? nm : lead.name; e.kind = lead.kind; e.key = lead.key; e.keys.forEach(k => byKey.set(k, e));
+  }
+  return { list: [...m.values()], byKey };
+}
+let entC = null;
+const ents = () => { const ps = X.fac?.parties || []; if (entC?.src !== ps) entC = { src: ps, ...entities(ps) }; return entC; };
+const entOf = k => ents().byKey.get(k);
+const entKeys = k => entOf(k)?.keys || [k];
+const KS = '\u001f';   // מפריד מפתחות בתוך ערך של שבב / תיבת סימון (בשמות מהבנק יש פסיקים)
 // שבבים של מסננים פעילים (כל אחד נמחק בלחיצה)
 function activeChips(f) {
   const fac = X.fac || {}, out = [];
   if (f.dir) out.push(['dir', null, f.dir === 'in' ? 'רק נכנס' : 'רק יצא']);
   if (f.kind) out.push(['kind', null, f.kind === 'actual' ? 'רק מה שעבר בבנק' : 'רק צפוי']);
-  for (const k of f.parties || []) out.push(['parties', k, facName(fac.parties, 'key', k) || X.pname[k] || k.replace(/^[a-z]+:/, '')]);
+  // צד: שבב אחד לישות (כל השמות שלה), ה-✕ מסיר את כולם
+  const seen = new Set();
+  for (const k of f.parties || []) { if (seen.has(k)) continue; const e = entOf(k), ks = e ? e.keys.filter(x => f.parties.includes(x)) : [k]; ks.forEach(x => seen.add(x));
+    out.push(['parties', ks, e?.label || facName(fac.parties, 'key', k) || X.pname[k] || k.replace(/^[a-z]+:/, '')]); }
   for (const k of f.party_kinds || []) out.push(['party_kinds', k, PK[k] || k]);
   out.push(...catChips(f.cats || []));
   for (const k of f.accounts || []) out.push(['accounts', k, facName(fac.accounts, 'code', k) || k]);
@@ -114,21 +154,26 @@ const filtersTxt = f => [rangeTxt(f), ...activeChips(f).map(c => c[2]), f.q ? `"
 // ישות אחת → אפשר כרטסת
 function single(f) {
   const dims = Object.keys(BY).filter(k => f[k]?.length);
-  if (dims.length !== 1 || f[dims[0]].length !== 1) return null;
-  return { by: BY[dims[0]], key: String(f[dims[0]][0]), label: activeChips(f).find(c => c[0] === dims[0])?.[2] || '' };
+  if (dims.length !== 1) return null;
+  const v = f[dims[0]].map(String), ch = activeChips(f).filter(c => c[0] === dims[0]);
+  if (dims[0] === 'parties' ? ch.length !== 1 : v.length !== 1) return null;   // צד = ישות אחת (גם בכמה שמות)
+  return { by: BY[dims[0]], key: v[0], keys: dims[0] === 'parties' ? v : undefined, label: ch[0]?.[2] || '' };
 }
 
 // ---------- חיפוש במשפט: מנתח כללים (בלי בינה מלאכותית). מה שלא זוהה נשאר חיפוש חופשי ----------
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
-const STOP = new Set(['כמה', 'מה', 'את', 'של', 'על', 'עם', 'כל', 'לנו', 'אנחנו', 'היה', 'היו', 'סך', 'הכל', 'סהכ', 'סה"כ', 'זה', 'מי', 'כסף', 'שקל', 'שקלים', '₪', 'ש"ח', 'בסך', 'גם', 'או', 'עד', 'מ', 'ב', 'ל', 'אילו', 'איזה', 'אלו', 'חיוב', 'חיובים', 'החיובים', 'תנועות', 'התנועות', 'הוצאנו']);
+const STOP = new Set(['כמה', 'מה', 'את', 'של', 'על', 'עם', 'כל', 'לנו', 'אנחנו', 'היה', 'היו', 'סך', 'הכל', 'סהכ', 'סה"כ', 'זה', 'מי', 'כסף', 'שקל', 'שקלים', '₪', 'ש"ח', 'בסך', 'גם', 'או', 'עד', 'מ', 'ב', 'ל', 'אילו', 'איזה', 'אלו', 'חיוב', 'חיובים', 'החיובים', 'תנועות', 'התנועות', 'הוצאנו',
+  'העברות', 'העברה', 'תנועה', 'סכום', 'סכומים', 'פירוט', 'רשימה', 'רשימת', 'תראה', 'הראה', 'תן', 'לי', 'ממי', 'למי', 'בכל', 'מכל', 'כולל', 'שלנו', 'אצלנו', 'שהיו', 'שהיה']);
+// מילה כללית שנשארה מהמשפט ("ההכנסות", "לטל" כשהשם כבר נתפס) לא הופכת לחיפוש חופשי: חיפוש של מילה כזו = אפס תוצאות
 const CATW = [[/שכר|משכורת/, 'payroll_net'], [/מע"?מ|מעמ/, 'vat'], [/עמל|ריבית/, 'bank_fees'], [/הלווא/, 'debt'], [/דלק|רכב/, 'vehicle_fuel'], [/ביטוח/, 'insurance'], [/תוכנ|מנוי/, 'software'], [/ציוד|תחזוק/, 'equipment_maint'], [/ב"?ל|ביטוח לאומי|מס הכנסה|ניכוי/, 'payroll_tax']];
 const strip = w => w.replace(/^[והבלמש](?=[א-ת]{2,})/, '').replace(/^ה(?=[א-ת]{2,})/, '');
 export function parseQuery(text, fac = {}) {
   let s = ` ${String(text || '').replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,.]/g, ' ').replace(/\s+/g, ' ').trim()} `;
   const f = {}, cut = re => { const m = s.match(re); if (m) { s = s.replace(m[0], ' '); while (re.test(s)) s = s.replace(s.match(re)[0], ' '); } return m; };
   const t = T(), y = +t.slice(0, 4);
-  if (cut(/ (שילמנו|שולם|שילמתי|הוצאנו|הוצאות|יצא|יצאו|תשלומים|העברנו|הוצאה) /)) f.dir = 'out';
-  else if (cut(/ (קיבלנו|נכנס|נכנסו|גבינו|הכנסות|תקבולים|שילמו לנו|שילם|שילמו|הכנסה) /)) f.dir = 'in';
+  // אותיות שימוש לפני המילה: "ההכנסות", "ששילמנו", "והתשלומים"
+  if (cut(/ [ושה]{0,2}(שילמנו|שולם|שילמתי|הוצאנו|הוצאות|יצא|יצאו|תשלומים|העברנו|הוצאה|שולמו) /)) f.dir = 'out';
+  else if (cut(/ [ושה]{0,2}(קיבלנו|נכנס|נכנסו|גבינו|הכנסות|תקבולים|שילמו לנו|שילם|שילמו|הכנסה|התקבל|התקבלו) /)) f.dir = 'in';
   let m;
   if (cut(/ (באיחור|ש?מאחרים|ש?מאחר|לא שילמו) /)) { f.status = ['late']; f.dir ||= 'in'; f.range = 'all'; }
   else if (cut(/ (ש?חייבים|ש?חייב|חוב|חובות) /)) Object.assign(f, { dir: 'in', kind: 'expected', source: ['morning'], range: 'all', from: null, to: null });
@@ -152,18 +197,23 @@ export function parseQuery(text, fac = {}) {
   if (f.party_kinds) { /* כבר נקבע */ } else if (cut(/ (?:ל|מ|ה)?ספקים /)) f.party_kinds = ['supplier'];
   else if (cut(/ (?:ל|מ|ה)?לקוחות /)) { f.party_kinds = ['client']; }
   // ישות: השם המלא שמופיע במשפט, או הכי הרבה מילים (בלי ל/מ/ב בהתחלה) שמתחילות חלק מהשם. בתיקו: הגדול בכסף (הרשימה ממוינת)
-  const words = s.split(' ').filter(w => w.length >= 2 && !STOP.has(w));
+  const words = s.split(' ').filter(w => w.length >= 2 && !STOP.has(w) && !/^₪?[\d.,/-]+₪?$/.test(w));   // מספר = סכום / מספר חשבונית בחיפוש, לא חלק משם
   const low = s.toLowerCase();
   const pick = (list, lbl) => {
-    let best = null, sc = 0, used = [];
+    let best = null, sc = 0, used = [], ties = [];
     for (const x of list || []) {
       const n = String(x[lbl] || '').toLowerCase(); if (!n) continue;
       if (n.length >= 3 && low.includes(` ${n} `)) { if (1000 + n.length > sc) { best = x; sc = 1000 + n.length; used = [n]; } continue; }
       const parts = n.split(/[\s\-–,()"׳']+/).filter(Boolean); let k = 0; const u = [];
-      for (const w of words) { const c = [w, strip(w)].find(c => c.length >= 3 && parts.some(p => p.startsWith(c.toLowerCase()))); if (c) { k += c.length; u.push(w); } }
-      if (k > sc) { best = x; sc = k; used = u; }
+      // מילה של 2 אותיות ("טל", "גל") נספרת רק כשהיא חלק שלם מהשם
+      // המיקום בשם: "טל חדר" בתחילת השם קודם ל"אלטשולר שחם … פנסיה טל חדר". תיקו רק בין שמות שהמילה בתחילתם (שתי המילים הראשונות)
+      let pos = 99;
+      for (const w of words) { const c = [w, strip(w)].map(c => c.toLowerCase()).find(c => (c.length >= 3 && parts.some(p => p.startsWith(c))) || (c.length === 2 && parts.includes(c)));
+        if (c) { k += c.length; u.push(w); pos = Math.min(pos, parts.findIndex(p => c.length === 2 ? p === c : p.startsWith(c))); } }
+      if (k) k -= Math.min(pos, 9) / 100;
+      if (k > sc + 0.05) { best = x; sc = k; used = u; ties = pos <= 1 ? [x] : []; } else if (k && Math.round(k) === Math.round(sc) && pos <= 1) { if (k > sc) { best = x; sc = k; used = u; } ties.push(x); }
     }
-    return best ? [best, used, sc >= 1000] : null;
+    return best ? [best, used, sc >= 1000, sc >= 1000 ? [best] : ties] : null;
   };
   const cut2 = used => { for (const w of used) s = s.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' '); };
   // צד מול פרויקט: מי שתפס יותר מהמשפט. מילת קטגוריה לבד ("ביטוח") = קטגוריה, לא ספק ששמו מתחיל בה
@@ -171,15 +221,18 @@ export function parseQuery(text, fac = {}) {
   const cat = CATW.find(([re, code]) => re.test(s) && (fac.cats || []).some(c => c.code === code));
   const len = x => x ? x[1].join('').length + (x[2] ? 1000 : 0) : 0;
   const catOnly = x => cat && x && !x[2] && x[1].every(w => cat[0].test(w));
-  if (pr && !catOnly(pr) && len(pr) >= len(pj)) { f.parties = [pr[0].key]; X.pname[pr[0].key] = pr[0].name; cut2(pr[1]); }
+  // צד: הישות שנתפסה (כל השמות שלה). חלק מהשם שמתאים בדיוק לכמה ישויות ("עזריאלי": קבוצת עזריאלי, מרכז עזריאלי חולון) = כולן, שבב לכל אחת
+  if (pr && !catOnly(pr) && len(pr) >= len(pj)) { const EE = entities(fac.parties), es = [...new Set(pr[3].map(x => EE.byKey.get(x.key)).filter(Boolean))], E = EE.byKey.get(pr[0].key);
+    f.parties = es.length > 1 && es.length <= 10 ? es.flatMap(e => e.keys) : E ? [...E.keys] : [pr[0].key]; X.pname[pr[0].key] = E?.label || pr[0].name; cut2(pr[1]); }
   else if (pj && !catOnly(pj)) { f.projects = [pj[0].id]; cut2(pj[1]); }
-  if (!f.parties && cat) { f.cats = [cat[1]]; s = s.replace(cat[0], ' '); s = s.split(' ').filter(w => !(w.length >= 3 && cat[0].test(w))).join(' '); }   // 404: "תוכנה ומנויים" = כל המילים של הקטגוריה
+  if (!f.parties && cat) { f.cats = [cat[1]]; s = s.replace(new RegExp(`\\S*(?:${cat[0].source})\\S*`, 'g'), ' '); }   // מילה שלמה: "עמלות" לא משאיר "ות"   // 404: "תוכנה ומנויים" = כל המילים של הקטגוריה
   // חשבון: השם בלי "עו"ש" ("בנק ב׳", "בינלאומי"), הארוך קודם
   for (const a of [...(fac.accounts || [])].filter(a => a.n).sort((p, q) => q.label.length - p.label.length)) {
     const nm = a.label.replace(/עו["״׳']?ש/g, '').trim(); if (nm.length < 4) continue;
     const re = new RegExp(`(^| )[בלמה]?${nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?= |$)`); if (re.test(s)) { f.accounts = [a.code]; s = s.replace(re, ' '); break; }
   }
-  const rest = s.split(' ').filter(w => w && !STOP.has(w) && !/^[לבמה]$/.test(w)).join(' ').trim();
+  const rest = s.split(' ').filter(w => w && !STOP.has(w) && !STOP.has(strip(w)) && !STOP.has(w.replace(/^[והבלמש]/, '')) && !/^[לבמה]$/.test(w)
+    && !(f.parties && (fac.parties || []).some(x => f.parties.includes(x.key) && nz(x.name).split(' ').includes(strip(w))))).join(' ').trim();
   if (rest) f.q = rest;
   return f;
 }
@@ -221,7 +274,10 @@ function paintFrame(el, b) {
       ${act.length || f.q ? `<button type="button" class="chip sm xp-clear" data-clear>לנקות</button>` : ''}</div>
     <div id="xpsum"></div><div id="xplist"></div>`;
   const go = () => { save(); paintFrame(el, b); load(el, b, false); };
-  $('#xpq', b).oninput = e => { clearTimeout(X.qt); const v = e.target.value.trim(); X.qt = setTimeout(() => { X.f.q = v || undefined; save(); load(el, b, false); }, 350); };
+  // תוך כדי הקלדה: רק חיפוש של שם / מילה / סכום. משפט ("כמה שילמנו לX") מחכה ל-Enter והופך לשבבים, כדי שהמשפט עצמו לא יחפש ויחזיר אפס
+  $('#xpq', b).oninput = e => { clearTimeout(X.qt); const v = e.target.value.trim(); X.qt = setTimeout(() => {
+    if (v) { const p = parseQuery(v, X.fac || {}); if (Object.keys(p).some(k => k !== 'q') || p.q !== v) return; }
+    X.f.q = v || undefined; save(); load(el, b, false); }, 350); };
   // Enter: המשפט הופך לשבבים
   $('#xpqf', b).onsubmit = e => { e.preventDefault(); clearTimeout(X.qt); const txt = $('#xpq', b).value.trim(); if (!txt) return;
     const p = parseQuery(txt, X.fac || {}); const keep = { ...X.f }; delete keep.q;
@@ -231,7 +287,7 @@ function paintFrame(el, b) {
   $('[data-pick="range"]', b).onclick = () => pickRange(el, b);
   b.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => openFilters(el, b, x.dataset.edit));
   b.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const [k, v] = act[+x.dataset.rm];
-    if (v == null) delete X.f[k]; else { const vs = String(v).split(','); X.f[k] = X.f[k].filter(y => !vs.includes(String(y))); if (!X.f[k].length) delete X.f[k]; } haptic('tap'); go(); });
+    if (v == null) delete X.f[k]; else { const vs = Array.isArray(v) ? v.map(String) : String(v).split(','); X.f[k] = X.f[k].filter(y => !vs.includes(String(y))); if (!X.f[k].length) delete X.f[k]; } haptic('tap'); go(); });
   $('[data-rmq]', b)?.addEventListener('click', () => { delete X.f.q; go(); });
   $('[data-clear]', b)?.addEventListener('click', () => { X.f = { range: X.f.range, from: X.f.from, to: X.f.to }; go(); });
   $('[data-up]', b).onclick = () => { haptic('tap'); goUp('#/cash/all'); };
@@ -261,7 +317,9 @@ function openList(f, group = 'month', sort = 'date', order = 'desc') {
   X.group = group; X.sort = sort; X.order = order; X.res = null; X.key = '';
   wr('f', X.f); wr('g', X.group); location.hash = toHash();
 }
-const toLedgerGo = (by, key, label) => { X.led = { by, key, label, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
+// כרטסת של צד = כל השמות של הישות
+const ledOf = (by, key, label) => by === 'party' && entOf(key) ? { by, key, keys: entKeys(key), label: entOf(key).label || label } : { by, key, label };
+const toLedgerGo = (by, key, label) => { X.led = { ...ledOf(by, key, label), f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
 const views = () => myViews();
 const KIND1 = { supplier: 'ספק', staff: 'עובדים', tax: 'מסים', bank: 'בנק', owner: 'בעלים', other: 'אחר', client: 'לקוח' };
 async function renderHome(el) {
@@ -354,7 +412,8 @@ async function facetsOnce() {
 function suggest(q, fac) {
   const ts = toks(q), n = numQ(q), out = [];
   if (!ts.length && n == null) return out;
-  const P = (fac.parties || []).filter(p => hit(nz(p.name), ts));
+  // ישות אחת לכל צד, גם כשהבנק כתב אותו בכמה שמות ("אסותא באר שבע בע״מ" + "אסותא באר 12-600-…")
+  const P = entities(fac.parties).list.filter(e => e.parts.some(p => hit(nz(p.name), ts))).sort((a, b) => b.n - a.n).map(e => ({ key: e.key, name: e.label, kind: e.kind, n: e.n }));
   const cl = P.filter(p => p.kind === 'client').slice(0, 3), ot = P.filter(p => p.kind !== 'client').slice(0, 3);
   for (const p of cl) out.push({ t: 'party', key: p.key, name: p.name, sub: `לקוח · ${p.n} תנועות` });
   for (const p of (fac.projects || []).filter(p => hit(nz(p.name), ts)).slice(0, 2)) out.push({ t: 'project', key: p.id, name: p.name, sub: `פרויקט · ${p.n} תנועות` });
@@ -391,11 +450,12 @@ function bindSearch(b) {
   box.onclick = e => { const x = e.target.closest('[data-i]'); if (x) { const s = cur[+x.dataset.i]; close(); inp.blur(); pickSug(s); } };
   inp.onblur = () => setTimeout(close, 150);
   // Enter: ההצעה שנבחרה; אחרת המשפט הופך לסינון (בלי שאריות מסינון קודם)
-  $('#xhqf', b).onsubmit = e => { e.preventDefault(); clearTimeout(qt); const txt = inp.value.trim(); if (!txt) return;
+  $('#xhqf', b).onsubmit = async e => { e.preventDefault(); clearTimeout(qt); const txt = inp.value.trim(); if (!txt) return;
     if (sel >= 0 && cur[sel]) { close(); return pickSug(cur[sel]); }
-    const p = parseQuery(txt, X.fac || {}); inp.blur(); close();
+    inp.blur(); close();
+    const p = parseQuery(txt, await facetsOnce());   // בלי הרשימות (Enter מיד בכניסה) השם לא היה מזוהה ונשאר חיפוש חופשי
     const keys = Object.keys(p).filter(k => !['range', 'from', 'to'].includes(k));
-    if (keys.length === 1 && p.parties?.length === 1) return toLedgerGo('party', p.parties[0], X.pname[p.parties[0]] || '');
+    if (keys.length === 1 && p.parties?.length && p.parties.every(k => entOf(k) === entOf(p.parties[0]))) return toLedgerGo('party', p.parties[0], X.pname[p.parties[0]] || '');
     if (keys.length === 1 && p.projects?.length === 1) return toLedgerGo('project', p.projects[0], (X.fac?.projects || []).find(x => x.id === p.projects[0])?.name || '');
     haptic('tap'); openList({ range: 'all', from: null, to: null, ...p }, p.parties || p.projects ? 'month' : p.cats ? 'party' : 'month'); };
 }
@@ -438,10 +498,12 @@ function paintSummary(el, b, d, stale = false) {
   if (+t.n === 0 && !stale) { $('#xpsum', b).innerHTML = ''; return paintList(el, b, wide); }   // אין תוצאות: רק הכרטיס עם "לחפש בכל התנועות"
 
   const exp = Number(t.in_expected) || Number(t.out_expected);
+  // מיליונים בטלפון: ₪1.6M ולא "₪1,575,7…" חתוך (המספר המלא בייצוא ובמחשב)
+  const tf = (v, sg) => (!wide && Math.max(Math.abs(+t.in || 0), Math.abs(+t.out || 0), Math.abs(+t.net || 0)) >= 1e6 ? C.money : ils)(v, sg);
   $('#xpsum', b).innerHTML = `${stale ? `<p class="cs-stale">מהפעם הקודמת · מתעדכן</p>` : ''}
     ${one ? `<a class="btn primary block xp-led" href="#/cash/all/ledger" data-led>${IC.book} כל התנועות של ${name(one.label)}</a>` : ''}
     <div class="card xp-sum">
-      <div class="xp-tot"><div><small>נכנס</small><b class="${+t.in ? 'in' : 'zero'}">${ils(t.in)}</b></div><div><small>יצא</small><b>${ils(t.out)}</b></div><div><small>נטו</small><b>${ils(t.net, true)}</b></div></div>
+      <div class="xp-tot"><div><small>נכנס</small><b class="${+t.in ? 'in' : 'zero'}">${tf(t.in)}</b></div><div><small>יצא</small><b>${tf(t.out)}</b></div><div><small>נטו</small><b>${tf(t.net, true)}</b></div></div>
       <p class="xp-meta">${+t.n === 1 ? 'שורה אחת' : `${nb(t.n)} שורות`}${exp ? ` · מזה צפוי: נכנס ${ils(t.in_expected)}, יצא ${ils(t.out_expected)}` : ''}</p>
       <div class="xp-acts"><button type="button" class="btn ghost" data-export>${IC.down} ייצוא</button><button type="button" class="btn ghost" data-savev>${IC.save} לשמור כלשונית</button></div>
     </div>
@@ -463,13 +525,13 @@ function drill(el, b, k, lbl) {
   if (g === 'month') { const [y, m] = k.split('-').map(Number); Object.assign(f, { range: 'custom', from: ymd(y, m - 1, 1), to: ymd(y, m, 0) }); X.group = 'week'; }
   else if (g === 'week') { Object.assign(f, { range: 'custom', from: k, to: C.addDays(k, 6) }); X.group = 'party'; }
   else if (g === 'category') f.cats = [...(hgById(k)?.[2] || [k])];
-  else if (g === 'party') { if (k === 'none') return; f.parties = [k]; X.pname[k] = lbl; X.group = 'month'; }
+  else if (g === 'party') { if (k === 'none') return; f.parties = entKeys(k); X.pname[k] = lbl; X.group = 'month'; }
   else if (g === 'account') { if (k === 'none') return; f.accounts = [k]; }
   else if (g === 'project') f.projects = [k];
   haptic('tap'); save(); paintFrame(el, b); load(el, b, false);
 }
 function chart(d) {
-  const G = X.group === 'category' ? mergeCats(d.groups) : d.groups || [];
+  const G = X.group === 'category' ? mergeCats(d.groups) : X.group === 'party' ? mergeParties(d.groups) : d.groups || [];
   if (!G.length) return `<p class="muted xp-none">אין תנועות כאן</p>`;
   const time = X.group === 'month' || X.group === 'week';
   if (!time) {
@@ -551,7 +613,7 @@ function drawer(html, mount) {
   d.querySelector('[data-x]').onclick = close; d.onkeydown = e => { if (e.key === 'Escape') close(); };
   mount(d, close); d.querySelector('button,a')?.focus(); return close;
 }
-const toLedger = (by, key, label) => { X.led = { by, key, label, f: { range: 'all', from: null, to: null } }; location.hash = '#/cash/all/ledger'; };
+const toLedger = toLedgerGo;
 async function openRow(el, b, r) {
   if (!r) return;
   if (r.id.startsWith('cl:')) return openCardLine(el, b, r);   // 404: תנועת אשראי (הפירוט של הסליקה)
@@ -625,7 +687,7 @@ function openFilters(el, b, focus = '') {
   const sec = (id, t, h) => `<section data-sec="${id}"><h3 class="sh">${t}</h3>${h}</section>`;
   const html = `<div class="xp-fs"><h2>סינון</h2>
     ${sec('parties', 'ספק / לקוח', `<div class="xp-pk">${Object.entries(PK).filter(([k]) => k !== 'internal').map(([k, t]) => chk('party_kinds', k, t)).join('')}</div>
-      <input type="search" id="fxp" class="xp-ps" placeholder="לחפש שם" autocomplete="off"><div class="xp-ckl" id="fxpl">${(fac.parties || []).map(p => chk('parties', p.key, p.name, p.n)).join('')}</div>`)}
+      <input type="search" id="fxp" class="xp-ps" placeholder="לחפש שם" autocomplete="off"><div class="xp-ckl" id="fxpl">${ents().list.map(e => `<label class="xp-ck" data-s="${esc(nz(e.parts.map(p => p.name).join(' ')))}"><input type="checkbox" data-k="parties" value="${esc(e.keys.join(KS))}" ${e.keys.some(k => (f.parties || []).includes(k)) ? 'checked' : ''}><span class="grow"><bdi>${esc(e.label)}</bdi></span><small>${nb(e.n)}</small></label>`).join('')}</div>`)}
     ${sec('dir', 'כיוון', seg('dir', [['', 'הכל'], ['in', 'נכנס'], ['out', 'יצא']]))}
     ${sec('kind', 'מתי', seg('kind', [['', 'הכל'], ['actual', 'עבר בבנק'], ['expected', 'צפוי']]))}
     ${sec('cats', 'קטגוריה', `<div class="xp-ckl">${HG.filter(g => g[0] !== 'g_int').map(g => [g, (fac.cats || []).filter(c => g[2].includes(c.code)).reduce((a, c) => a + (+c.n || 0), 0)]).filter(([, n]) => n)
@@ -641,10 +703,10 @@ function openFilters(el, b, focus = '') {
   sheet(html, (s, close) => {
     const fs = { party_kinds: 'parties', max: 'min' }[focus] || focus; if (fs) s.querySelector(`[data-sec="${fs}"]`)?.scrollIntoView({ block: 'start' });
     s.querySelectorAll('[data-seg]').forEach(x => x.onclick = () => { f[x.dataset.seg] = x.dataset.v || null; s.querySelectorAll(`[data-seg="${x.dataset.seg}"]`).forEach(y => y.setAttribute('aria-pressed', y === x)); });
-    $('#fxp', s).oninput = e => { const q = e.target.value.trim().toLowerCase(); s.querySelectorAll('#fxpl .xp-ck').forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); }); };
+    $('#fxp', s).oninput = e => { const ts = toks(e.target.value); s.querySelectorAll('#fxpl .xp-ck').forEach(l => { l.hidden = !!ts.length && !hit(l.dataset.s || nz(l.textContent), ts); }); };
     $('#fxok', s).onclick = () => {
       const pick = k => [...s.querySelectorAll(`input[data-k="${k}"]:checked`)].map(i => i.value);
-      for (const k of ['party_kinds', 'parties', 'cats', 'accounts', 'projects', 'loans', 'status', 'source']) { const v = pick(k).flatMap(x => k === 'cats' ? x.split(',') : [x]); if (v.length) f[k] = v; else delete f[k]; }
+      for (const k of ['party_kinds', 'parties', 'cats', 'accounts', 'projects', 'loans', 'status', 'source']) { const v = pick(k).flatMap(x => k === 'cats' ? x.split(',') : k === 'parties' ? x.split(KS) : [x]); if (v.length) f[k] = v; else delete f[k]; }
       const n = v => { const x = Number(String(v || '').replace(/[^\d.]/g, '')); return x > 0 ? x : null; };
       f.min = n($('#fxmin', s).value); f.max = n($('#fxmax', s).value); f.neutral = $('#fxn', s).checked || undefined;
       for (const k of ['dir', 'kind', 'min', 'max', 'neutral']) if (f[k] == null) delete f[k];
@@ -764,8 +826,8 @@ function printRows() {
 // =====================================================================================================
 // כרטסת לאדם שמנהל את הכסף: תשובה במילים, ואחריה ציר זמן אחד (קדימה למעלה, היום, ואחורה)
 // =====================================================================================================
-async function ledgerCall({ by, key, all: everything, line, f }) {
-  const p = line ? { line } : { by, ...(everything ? { all: true } : { keys: [key] }) };
+async function ledgerCall({ by, key, keys, all: everything, line, f }) {
+  const p = line ? { line } : { by, ...(everything ? { all: true } : { keys: keys?.length ? keys : [key] }) };
   if (f) { const q = params(f); delete q.from; delete q.to; const dim = Object.keys(BY).find(k => BY[k] === by); if (dim) delete q[dim]; if (!line) Object.assign(p, q); }
   if (f?.from) p.from = f.from; if (f?.to) p.to = f.to;
   const { data, error } = await sb.rpc('cash_ledger', { p });
@@ -831,6 +893,22 @@ function spark(series) {
       return `<g class="${f ? 'fut' : ''}${s.m === cur ? ' now' : ''}"><rect x="${x + 1}" y="${H - hi}" width="${bw / 2 - 1.5}" height="${hi}" class="in" rx="1"/><rect x="${x + bw / 2 + .5}" y="${H - ho}" width="${bw / 2 - 1.5}" height="${ho}" class="out" rx="1"/>
         ${i % 3 === 0 ? `<text x="${x + bw / 2}" y="${H + 10}" text-anchor="middle">${esc(monthHe(s.m))}</text>` : ''}</g>`; }).join('')}</svg>`;
 }
+// כמה כרטסות של אותה ישות → אחת: הסכומים מתחברים, התנועות יחד, "הבא" = הקרוב מהיום, החשבוניות / תנאי התשלום מהלקוח המקושר
+function mergeLedgers(L, label) {
+  const F = L.map(g => g.facts || {}), sum = k => F.reduce((a, f) => a + (+f[k] || 0), 0), tot = k => L.reduce((a, g) => a + (+g[k] || 0), 0);
+  const big = [...L].sort((a, b) => (+b.in + +b.out) - (+a.in + +a.out))[0], cl = F.find(f => f.owes != null), today = F[0].today || T();
+  const ms = new Map();
+  for (const f of F) for (const x of f.months_series || []) { const y = ms.get(x.m) || ms.set(x.m, { m: x.m, in: 0, out: 0 }).get(x.m); y.in += +x.in || 0; y.out += +x.out || 0; }
+  const by = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const facts = { ...(big.facts || {}), ...(cl || {}), today, months: F[0].months, kind: (cl || big.facts || {}).kind,
+    first: F.map(f => f.first).filter(Boolean).sort()[0] || null,
+    next: F.map(f => f.next).filter(Boolean).sort((a, b) => (a.d < today) - (b.d < today) || by(a.d, b.d))[0] || null,
+    last: F.map(f => f.last).filter(Boolean).sort((a, b) => by(b.d, a.d))[0] || null,
+    months_series: [...ms.values()].sort((a, b) => by(a.m, b.m)) };
+  for (const k of ['ytd_in', 'ytd_out', 'ytd_n', 'ly_in', 'ly_out', 'to_date', 'to_date_in', 'to_date_out', 'ahead_in', 'ahead_out']) facts[k] = sum(k);
+  if (cl) { for (const k of ['owes', 'owes_n', 'late', 'late_n', 'to_bill', 'jobs_ytd', 'invoices_ytd']) facts[k] = sum(k); facts.owes_oldest = F.map(f => f.owes_oldest).filter(Boolean).sort()[0] || null; }
+  return { key: big.key, label: label || big.label, opening: tot('opening'), in: tot('in'), out: tot('out'), closing: tot('closing'), n: tot('n'), rows: L.flatMap(g => g.rows || []), facts };
+}
 async function renderLedger(el) {
   const L = X.led;
   if (!L) { replaceHash('#/cash/all', true); return; }
@@ -846,7 +924,9 @@ async function renderLedger(el) {
     $('[data-retry]', box)?.addEventListener('click', () => renderLedger(el)); return;
   }
   if (!el.isConnected) return;
+  if (L.keys?.length > 1 && d.ledgers?.length > 1) d = { ...d, ledgers: [mergeLedgers(d.ledgers, L.label)] };   // ישות בכמה שמות = כרטסת אחת
   const g = d.ledgers?.[0];
+  if (L.line && d.by === 'party' && g && entKeys(g.key).length > 1) { Object.assign(L, ledOf('party', g.key, g.label), { line: null }); return renderLedger(el); }   // הצד של השורה בכמה שמות
   if (L.line) { Object.assign(L, { by: d.by, key: g?.key, label: g?.label, line: null }); $('h1', el).innerHTML = name(g?.label || 'כל התנועות'); }
   if (!g) { box.innerHTML = `<div class="card cs-empty"><h2>אין תנועות</h2><p class="muted">${periodTxt(L.f)}</p></div>`; return; }
   const ans = answer(L.by, g), today = T();
