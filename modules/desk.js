@@ -74,7 +74,7 @@ export async function renderDesk(el, qs = '') {
   D.el = $('#dk', el); D.el.addEventListener('click', onClick);
   // תצוגות שמורות: סינון + מיון + לשונית, בשם, לכל משתמש. Alt+1…9 מעבר מהיר
   import('../lib/views.js').then(V => { if (D?.el.isConnected) D.vb = V.viewsBar($('#dkv', D.el), 'desk', { get: () => Object.fromEntries(VK.map(k => [k, D.S[k] === DEF[k] ? '' : D.S[k]])), apply: applyView }); }).catch(() => {});
-  if (isPartner()) { loadInv(); loadBwd(); }
+  if (isPartner()) { loadInv(); loadBwd(); loadAw(); }
   await load();
 }
 // 220/222: תור "להוצאת חשבונית" — לשותפים בלבד (גל). קריאה בלבד: אין כתיבה למורנינג ולמאנדי מכאן
@@ -83,6 +83,28 @@ async function loadInv() {
   if (my !== D) return;
   D.inv = error || !data ? null : data;
   if (D.data) { kpis(); if (D.S.sel === '*~inv') panel(); }
+}
+// 438: "ממתין לתשלום" — חשבונית נשלחה ללקוח, עוד לא שולם (fin_awaiting_payment, שותפים). שרת בלי 438 = הקטע לא מוצג
+async function loadAw() {
+  const my = D, { data, error } = await sb.rpc('fin_awaiting_payment').then(r => r, e => ({ error: e }));
+  if (my !== D) return;
+  D.aw = error || !data ? null : data;
+  if (D.data && D.S.sel === '*~inv') panel();
+}
+// "נשלחה" (מהתור) / "שולם" (מהממתינים): גיליון עם תאריך, ברירת מחדל היום. השרת אוכף: שותפים, עבודה שהסתיימה, לא עתידי
+function invMark(b) {
+  const paid = b.dataset.paid != null, r = paid ? (D.aw?.rows || []).find(x => String(x.id) === b.dataset.paid) : (D.inv?.rows || []).find(x => x.id === b.dataset.sent);
+  if (!r) return;
+  const td = isoDay();
+  sheet(`<h3>${paid ? 'שולם' : 'חשבונית נשלחה ללקוח'}</h3><div class="sx-subh">${esc(r.n || '')}</div>
+    <label class="field">${paid ? 'תאריך התשלום' : 'תאריך השליחה'}<input type="date" id="imd" value="${td}" max="${td}"${paid && r.on ? ` min="${esc(r.on)}"` : ''}></label>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="imok">${paid ? 'סימון: שולם' : 'סימון: נשלחה'}</button></div>`, (sh, close) => {
+    $('#imok', sh).onclick = async e => { const d = $('#imd', sh).value || td; e.target.disabled = true;
+      const p = paid ? { ...(r.opp ? { p_opp: r.opp } : { p_project: r.project }), p_on: r.on, p_paid: d } : { p_project: r.id, p_on: d };
+      const { error } = await sb.rpc('invoice_mark_set', p);
+      if (error) { e.target.disabled = false; return toast(errText(error, 'לא נשמר'), 3000, 'error'); }
+      close(); toast(paid ? 'סומן: שולם' : 'נשלחה · ממתין לתשלום', 1600, 'success'); act(paid ? 'desk:inv-paid' : 'desk:inv-sent'); loadInv(); loadAw(); };
+  });
 }
 // 363 (כספים כ1): "חויב בלי מסמך מורנינג" — מסומן כחויב, אבל אין מסמך מורנינג מקושר. הצעה לפי ח"פ / סכום / תאריך (לא לפי שם). שותף מקשר.
 // לפני שהשרת מעודכן (אין fin_billed_without_doc) או לא שותף: שגיאה → הקטע לא מוצג
@@ -246,15 +268,25 @@ function invPanel(p) {
       ${who(r) ? `<small>${esc(who(r))}</small>` : ''}
       <small><span class="${r.days > 14 ? 'bad' : ''}">${r.days != null ? `${d(r.days)} ימים מסיום` : 'בלי תאריך סיום'}</span> · ${r.a != null ? ils(r.a) : 'בלי סכום'}</small>
       ${tags(r) ? `<span class="dkinvt">${tags(r)}</span>` : ''}</a>
-      ${MONDAY_UI && r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}</div>`).join('');
+      ${MONDAY_UI && r.m ? `<a class="btn ghost sm" href="${MON(r.m)}" target="_blank" rel="noopener" data-inva>מאנדי</a>` : ''}${r.opp ? `<a class="btn ghost sm" href="#/opp/${r.opp}" data-inva>ליד</a>` : ''}<button type="button" class="btn ghost sm" data-sent="${r.id}">נשלחה</button></div>`).join('');
   p.innerHTML = `<header class="dkph"><div class="grow"><h3>להוצאת חשבונית</h3><small>${head}</small></div><button type="button" class="dkic" id="dkx" aria-label="סגירה">${icon('x', 18)}</button></header>
     <div class="dkpb"><div class="dkinvk"><span>חציון מסיום לחשבונית</span><b>${med}</b></div>
-    ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}${bwdSec()}</div>`;
+    ${rows || `<div class="dkok">${icon('check', 18)}<span>אין פרויקטים שממתינים לחשבונית</span></div>`}${awSec()}${bwdSec()}</div>`;
   const was = p.hidden; p.hidden = false; p.classList.remove('out'); if (was) { act('desk:inv'); p.classList.add('in'); setTimeout(() => p.classList.remove('in'), 220); }
   document.body.classList.add('dk-open');
   $('#dkx', p).onclick = close;
   $$('[data-bwd]', p).forEach(b => { b.onclick = () => linkDoc(b); });
+  $$('[data-sent], [data-paid]', p).forEach(b => { b.onclick = () => invMark(b); });
   $$('.dkinvm, [data-inva]', p).forEach(a => a.addEventListener('click', () => act(a.classList.contains('dkinvm') ? 'desk:inv-project' : 'desk:inv-link')));
+}
+// 438: ממתין לתשלום (נשלחה חשבונית, לא שולם). הישן קודם
+function awSec() {
+  const A = D.aw; if (!A) return '';
+  const d = v => num2(Math.round(v)), R = A.rows || [];
+  const head = [`${d(R.length)}`, A.sum ? ils(A.sum) : ''].filter(Boolean).join(' · ');
+  return `<section class="dkbwd dkaw"><h4>ממתין לתשלום <small>${head}</small></h4>` + (R.length ? R.map(r => `<div class="dkr dkinv ${r.days > 45 ? 'warn' : ''}"><a class="grow dkinvm" href="${r.opp ? '#/opp/' + r.opp : '#/p/' + r.project}"><b>${esc(r.n || 'עבודה')}</b>
+      <small>${[r.c ? esc(r.c) : '', `נשלחה ${dm(r.on)} · ${d(r.days)} ימים`, r.a != null ? ils(r.a) : 'בלי סכום'].filter(Boolean).join(' · ')}</small></a>
+      <button type="button" class="btn ghost sm" data-paid="${r.id}">שולם</button></div>`).join('') : `<div class="dkok">${icon('check', 18)}<span>אין חשבוניות שממתינות לתשלום</span></div>`) + '</section>';
 }
 const BWD_T = { confident: 'התאמה בטוחה', likely: 'התאמה סבירה · לבדוק', open: 'לא נמצא מסמך · לבדוק במורנינג' };
 function bwdSec() {

@@ -10,7 +10,7 @@ import { sb, isManager, isPartner, isRep, hasSales, seesMoney, icon, $, $$, esc,
 import { errText } from '../lib/audit.js';
 import { projPhase } from '../lib/handoff.js';
 // כסף לא מוצג למי שאין לו כספים (מנהל תפעול): משפטים בטקסט חופשי ממאנדי עם סכום/מע״מ/חשבונית/תנאי תשלום יורדים (הרקע: lib/bgnote.js)
-const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,client_id,end_client_id,buildings(id,specs(status))';
+const SITE_SEL = 'id,slug,name,address,contact_name,contact_phone,lat,lng,client_id,end_client_id,buildings(id,code,name,sort,specs(status))';   // 439: קוד ושם מבנה
 const intl = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? d : d.replace(/^0/, '972'); };
 const local = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('972') ? '0' + d.slice(3) : d; };
 // sector_values() בשרת (198) — אותה רשימה
@@ -196,6 +196,13 @@ export async function renderClient(el, id, sec0 = '') {
   for (const p of P) { if (p.site_id && !S.has(p.site_id)) S.set(p.site_id, { id: p.site_id, name: p._site || '', projects: [], _ro: !!p._ro }); (p.site_id ? S.get(p.site_id).projects : noSite).push(p); }
   const missing = [...S.values()].filter(s => !s.name).map(s => s.id);
   if (missing.length) { const { data: ms } = await sb.from('sites').select(SITE_SEL).in('id', missing); (ms || []).forEach(m => Object.assign(S.get(m.id), m)); }
+  // 439: לקוח → אתר → מבנים. מכירות: ליד כל מבנה מספרי ההצעות שמכסות אותו (quote_buildings; RLS של opp_quotes). שרת בלי 439 = בלי מספרים
+  const bIds = [...S.values()].flatMap(s => (s.buildings || []).map(b => b.id)), bDocs = new Map();
+  if (hasSales() && bIds.length) { const { data: QB } = await sb.from('quote_buildings').select('building_id,opp_quotes(doc_no)').in('building_id', bIds).is('removed_at', null).then(r => r, () => ({ data: [] }));
+    for (const x of QB || []) { const n = x.opp_quotes?.doc_no; if (!n) continue; if (!bDocs.has(x.building_id)) bDocs.set(x.building_id, []); bDocs.get(x.building_id).push(n); } }
+  const bSort = (a, b) => (a.sort ?? 99) - (b.sort ?? 99) || String(a.code || '').localeCompare(String(b.code || ''), 'he', { numeric: true });
+  const bLine = s => { const B = (s.buildings || []).filter(b => b.name || b.code).slice().sort(bSort); if (!B.length) return '';
+    return `<span class="sx-bl cl-bl">${B.map(b => { const d = bDocs.get(b.id) || []; return `<span class="sx-b${d.length ? ' q' : ''}">${esc(b.name || b.code)}${d.length ? ` · הצעה <bdi dir="ltr">${esc([...new Set(d)].join(', '))}</bdi>` : ''}</span>`; }).join('')}</span>`; };
   const endIds = [...new Set([...S.values()].map(s => s.end_client_id).filter(x => x && !ids.includes(x)))];
   if (endIds.some(x => !names[x])) { const { data: en } = await sb.from('clients').select('id,name').in('id', endIds); (en || []).forEach(x => { names[x.id] = x.name; }); }
   // היסטוריה: דוחות ביקור + החתמות של כל העבודות — ציר זמן אחד (נציג: רק העבודות עצמן)
@@ -222,7 +229,7 @@ export async function renderClient(el, id, sec0 = '') {
   const siteRow = s => { const B = s.buildings || [], dn = B.filter(b => (b.specs?.[0] || b.specs)?.status === 'done').length, touched = B.some(b => ((b.specs?.[0] || b.specs)?.status || 'new') !== 'new');
     const en = s.end_client_id && s.end_client_id !== id ? names[s.end_client_id] : '', own = s.client_id && s.client_id !== id ? names[s.client_id] : '';
     const nu = s.lat ? navUrls(s.lat, s.lng, s.address || s.name) : null, np = s.projects.length, ro = s._ro || !s.slug && !s.address && !s.lat;
-    return `<div class="lrow cl-site"${ro ? '' : ` data-site="${s.id}" role="button" tabindex="0"`}><span class="grow"><b>${esc(s.name)}</b>${own || en || s.address || np ? `<small>${[own, en ? 'מקבל שירות: ' + en : '', city(s.address), np ? works(np) : ''].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span>
+    return `<div class="lrow cl-site"${ro ? '' : ` data-site="${s.id}" role="button" tabindex="0"`}><span class="grow"><b>${esc(s.name)}</b>${own || en || s.address || np ? `<small>${[own, en ? 'מקבל שירות: ' + en : '', city(s.address), np ? works(np) : ''].filter(Boolean).map(esc).join(' · ')}</small>` : ''}${bLine(s)}</span>
       ${s.slug && touched ? (siteOk() ? `<a class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}" href="#/site/${esc(s.slug)}" data-stop>אפיון ${dn}/${B.length}</a>` : `<span class="pill ${dn === B.length ? 'ok' : dn ? 'warn' : ''}">אפיון ${dn}/${B.length}</span>`) : ''}${nu ? `<a class="ct-ib" href="${nu.waze}" target="_blank" rel="noopener" aria-label="ניווט ל${esc(s.name)}" data-stop>${icon('pin', 18)}</a>` : ''}${ro ? '' : `<span class="chev">${icon('chev', 18)}</span>`}</div>`; };
   const liveP = P.filter(p => p.monday_group !== ARCH), archP = P.filter(p => p.monday_group === ARCH);
   const kpis = (() => { const k = [[isGroup ? 0 : ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length > 1 ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })();
@@ -269,7 +276,7 @@ export async function renderClient(el, id, sec0 = '') {
   if (isPartner()) import('../lib/agreements.js').then(m => m.whitespaceFold($('#cws'), id)).catch(() => {});   // 210: הזדמנויות בקבוצה
   if (hasSales()) import('./leadinfo.js').then(m => m.clientInfo($('#cinfo', el), id)).catch(() => {});
   if (hasSales()) clientTimeline($('#ctl', el), c, ids);   // 407: "כל המידע" (הצעות, אפיונים, פרויקטים, לידים, קבצים)
-  if (secOk('money')) billing($('#cbill'), id, re);
+  if (secOk('money')) billing($('#cbill'), id, re, ids);
 }
 
 // 15/12 (call-log): ציר זמן אחד לכל הלידים והאתרים של הלקוח, ומעליו מצב הקשר. "תיעוד שיחה" = על ליד של הלקוח או "כללי"
@@ -344,7 +351,7 @@ function mergeSheet(c, all) {
 }
 
 // חלק "כסף": פרטי החיוב של הלקוח (client_billing, can_see_money בלבד). 255: האפליקציה הבעלים, השמירה דרך client_billing_save
-async function billing(box, id, onSaved) {
+async function billing(box, id, onSaved, ids = [id]) {
   if (!box) return;
   const { data: b, error } = await sb.from('client_billing').select('client_id,acct_contact,invoice_email,pay_terms,submit_method,vendor_portal,po_required,vendor_no,address,card_contact,setup_status,source,updated_at').eq('client_id', id).maybeSingle();
   if (error) { box.innerHTML = '<div class="empty-line">פרטי החיוב לא נטענו</div>'; return; }
@@ -353,8 +360,9 @@ async function billing(box, id, onSaved) {
   const rows = [...BILL.map(([k, l, t]) => ln(l, r[k] ? (t === 'email' ? `<bdi dir="ltr">${esc(r[k])}</bdi>` : esc(r[k])) : '')),
     ln('חובת הזמנת רכש', r.po_required == null ? '' : r.po_required ? 'כן' : 'לא'),
     ln('איש קשר בתיק', [cc.name && esc(cc.name), cc.phone && `<bdi dir="ltr">${esc(cc.phone)}</bdi>`, cc.email && `<bdi dir="ltr">${esc(cc.email)}</bdi>`].filter(Boolean).join(' · '))].filter(Boolean);
-  box.innerHTML = `<section class="stack"><div class="sh-row"><h3 class="sh grow">פרטי חיוב</h3>${r.source === 'monday' ? '<small class="muted">מתיק הלקוח במאנדי</small>' : ''}<button class="chip sm" id="cbe" type="button">עריכה</button></div>
+  box.innerHTML = `<section class="stack" id="caw" hidden></section><section class="stack"><div class="sh-row"><h3 class="sh grow">פרטי חיוב</h3>${r.source === 'monday' ? '<small class="muted">מתיק הלקוח במאנדי</small>' : ''}<button class="chip sm" id="cbe" type="button">עריכה</button></div>
     ${rows.length ? `<div class="menu">${rows.join('')}</div>` : '<div class="empty-line">עוד אין פרטי חיוב</div>'}</section>`;
+  awaiting($('#caw', box), ids);
   $('#cbe', box).onclick = () => sheet(`<h3>פרטי חיוב</h3>
     ${BILL.map(([k, l, t]) => `<label class="field">${esc(l)}<input data-bk="${k}" value="${esc(r[k] || '')}"${t === 'email' ? ' type="email" inputmode="email" dir="ltr"' : ''} autocomplete="off"></label>`).join('')}
     <div class="field"><span>חובת הזמנת רכש</span><div class="chips" id="bpo">${[['', 'לא ידוע'], ['true', 'כן'], ['false', 'לא']].map(([v, l]) => `<button type="button" class="chip" data-po="${v}" aria-pressed="${String(r.po_required ?? '') === v}">${l}</button>`).join('')}</div></div>
@@ -368,4 +376,15 @@ async function billing(box, id, onSaved) {
       if (e) return toast(errText(e, 'לא נשמר'), 2600, 'error');
       close(); toast('נשמר', 1200, 'success'); onSaved && onSaved(); };
   });
+}
+
+// 438: "ממתין לתשלום" בתיק הלקוח — חשבונית נשלחה, עוד לא שולם (fin_awaiting_payment, שותפים). אין = הקטע מוסתר. שרת בלי 438 = מוסתר
+async function awaiting(box, ids) {
+  if (!box) return;
+  const { data, error } = await sb.rpc('fin_awaiting_payment', { p_clients: ids }).then(r => r, e => ({ error: e }));
+  if (error || !data || !box.isConnected || !(data.rows || []).length) return;
+  const n = v => `<bdi dir="ltr">${v}</bdi>`, ils = v => n('₪' + Math.round(+v).toLocaleString('he-IL'));
+  box.hidden = false;
+  box.innerHTML = `<div class="sh-row"><h3 class="sh grow">ממתין לתשלום</h3><span class="count">${data.rows.length}</span>${data.sum ? `<small class="muted">${ils(data.sum)}</small>` : ''}</div>
+    <div class="list">${data.rows.map(r => `<a class="lrow" href="${r.opp ? '#/opp/' + r.opp : '#/p/' + r.project}"><span class="grow"><b>${esc(r.n || 'עבודה')}</b><small>חשבונית נשלחה ${dm(r.on)} · ${n(r.days)} ימים${r.a != null ? ' · ' + ils(r.a) : ''}</small></span><span class="pill warn">ממתין לתשלום</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div>`;
 }

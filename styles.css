@@ -3122,6 +3122,12 @@ body.ws .app:has(> .sx){padding-left:max(24px,calc((100% - 1320px) / 2 + 24px));
 .sx-ln a{color:inherit;text-decoration:none}
 .sx-lnb{width:100%;background:transparent;border-inline:0;border-bottom:0;text-align:start;font:inherit;cursor:pointer}
 .sx-dv{font-size:.86rem;white-space:nowrap}
+/* 439: לקוח → אתר → מבנים. שורת מבנים מתחת לאתר; מבנה שיש עליו הצעה מודגש. הצעה: אילו מבנים היא מכסה */
+.sx-bl{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.sx-b{font-size:.74rem;line-height:1.3;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.sx-b.q{color:inherit;border-color:var(--accent-text)}.sx-ln small.sx-qb{color:inherit}
+/* 438: חשבונית ללקוח (כן / לא, תאריך, שולם) */
+.sx-inv .sx-yn{display:flex;gap:6px}.sx-inv .sx-yn .chip{min-width:56px;min-height:40px;justify-content:center}.sx-inv input[type=date]{min-height:40px;font:inherit;inline-size:auto;flex:0 0 auto;max-inline-size:55%}.sx-inv label.sx-ln .grow{white-space:nowrap}
+.cl-bl{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .sx-ib{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;flex:none;color:var(--ink)}
 .sx-wide{width:100%;margin:6px 0 8px}
 .sx-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:6px 0 10px}
