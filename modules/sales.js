@@ -2884,7 +2884,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${(o.docs_missing || []).length ? `<div class="sx-blk"><h5>מסמכים חסרים</h5>${o.docs_missing.map(d => `<div class="sx-ln"><span class="grow">${esc(d)}</span>${tag('חסר', 'warn')}</div>`).join('')}</div>` : ''}
       ${dates.length ? `<div class="sx-blk"><h5>מועדים</h5>${dates.map(([l, v]) => `<div class="sx-ln"><span class="grow">${l}</span><span class="sx-dv">${v}</span></div>`).join('')}</div>` : ''}
       ${lead ? `<div class="sx-blk" id="oquotes"><h5 class="sx-h5r"><span class="grow">הצעות מחיר</span>${ro ? '' : isRep() ? '<button class="chip sm" id="oest">פוטנציאל</button>' : '<button class="chip sm" id="oest">פוטנציאל</button><button class="chip sm" id="oq">+ הצעה</button>'}</h5>
-        ${(qs || []).length ? qs.map(x => `<${isRep() ? 'div class="sx-ln"' : `button class="sx-ln sx-lnb" data-q="${x.id}"`}><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span>${qPill(x)}</${isRep() ? 'div' : 'button'}>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>` : ''}
+        ${(qs || []).length ? qs.map(x => `<${isRep() ? `button class="sx-ln sx-lnb" data-qo="${x.id}"` : `button class="sx-ln sx-lnb" data-q="${x.id}"`}><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small></span>${qPill(x)}</button>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>` : ''}
     </div>
     ${o.url || o.evidence || o.deadline_text || o.why_us || o.disqualifiers || srcRows.length ? `<details class="fold sx-src2"${o.source === 'scan' || !lead ? ' open' : ''}><summary><span class="sh">מקור וראיה</span>${o.verified_at ? `<small class="muted">אומת ${dm(day10(o.verified_at))}</small>` : ''}</summary><div class="card stack tight">
       ${o.url ? `<a class="small" href="${safeHref(o.url)}" target="_blank" rel="noopener" dir="ltr">${esc(o.url.replace(/^https?:\/\//, '').slice(0, 60))}</a>` : ''}
@@ -2992,6 +2992,12 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   // 439: מבני האתר של הליד (או כל המבנים באתרים שבכרטיס) לבחירה בגיליון ההצעה
   const qCtx = x => ({ B: [...BLD.values()].filter(b => !o.site_id || b.site?.id === o.site_id).sort(bSort), sel: x ? QB.get(x.id) || [] : [] });
   $('#oq', el) && ($('#oq', el).onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : quoteSheet(o, null, re, qCtx(null))));
+  // נציג: לחיצה על הצעה = הקובץ (PDF במורנינג או החוברת המעוצבת), בלי עריכה
+  $$('[data-qo]', el).forEach(b => b.onclick = async () => { const x = qs.find(z => z.id === b.dataset.qo); if (!x) return;
+    if (/^https:\/\//i.test(x.url || '')) return void window.open(x.url, '_blank', 'noopener');
+    const u = await (await import('../lib/timeline.js')).quoteLink({ qid: x.id, path: x.file_path || '' });
+    if (!u) return toast('אין קובץ מצורף להצעה הזו', 2400);
+    sheet(`<h3>${esc(x.doc_no ? 'הצעה ' + x.doc_no : 'הצעה')}</h3><a class="btn primary wide" href="${esc(u)}" target="_blank" rel="noopener">לפתוח את ההצעה</a><div class="row-btns sx-btns"><button class="btn ghost" data-close>סגירה</button></div>`); });
   $$('[data-q]', el).forEach(b => b.onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : quoteSheet(o, qs.find(x => x.id === b.dataset.q), re, qCtx(qs.find(x => x.id === b.dataset.q)))));
   // 438: חשבונית נשלחה ללקוח
   const invSet = async (p, msg) => { if (!navigator.onLine) return toast('דורש קליטה', 2400, 'error');
