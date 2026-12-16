@@ -115,11 +115,33 @@ export async function renderMgmt(el) {
   const head = `<header class="hhead"><div class="grow"><div class="eyebrow">יום ${HE_DOW[now.getDay()]}, ${now.toLocaleDateString('he-IL', { day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}</div><h1>${greet(now.getHours())}, ${esc(first(me.full_name))}</h1></div>
     <a class="avatar" href="#/menu" aria-label="החשבון שלי">${esc(initials(me.full_name))}</a></header>`;
   let cached = null; try { cached = JSON.parse(localStorage.getItem(CK()) || 'null'); } catch { /* */ }
+  // כרטיס הכסף נטען לבד: שאר המסך לא מחכה לו. עותק שמור מוצג עם "נכון ל-", כשל = "לנסות שוב". st: load / ok / fail / none
+  const M = { v: cached?.cash || null, st: seesMoney() ? 'load' : 'none' }; let last = null;
+  const when = t => { const f = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+    return `<bdi dir="ltr" class="num">${new Date(t).toLocaleString('he-IL', { hour: '2-digit', minute: '2-digit', ...(f(t) === f(Date.now()) ? {} : { day: 'numeric', month: 'numeric' }), timeZone: 'Asia/Jerusalem' })}</bdi>`; };
+  const paintCash = () => {
+    const s = el.isConnected && el.querySelector('.mg-cash'); if (!s) return;
+    const at = M.v?.as_of && M.st !== 'ok' ? 'נכון ל-' + when(M.v.as_of) : '', re = M.st === 'fail' ? '<button type="button" class="btn ghost sm" data-cashre>לנסות שוב</button>' : '';
+    const h = M.st === 'none' ? '' : M.v ? homeCard(M.v) : M.st === 'load' ? '<i class="skb" aria-hidden="true"></i>' : '';
+    s.innerHTML = h + (M.st === 'fail' ? `<p class="mg-stale" role="status"><span>${M.v ? 'הכסף לא התעדכן' + (at ? ' · ' + at : '') : 'הכסף לא נטען'}</span>${re}</p>` : h && at ? `<p class="mg-stale">${at}</p>` : '');
+    s.hidden = !s.innerHTML;
+    const b = s.querySelector('[data-cashre]'); if (b) b.onclick = () => { haptic('tap'); loadCash(); };
+  };
+  const keep = () => { if (last) try { localStorage.setItem(CK(), JSON.stringify(M.v ? { ...last, cash: M.v } : last)); } catch { /* */ } };
+  const loadCash = async () => {
+    M.st = 'load'; paintCash();
+    const { data: c, error: e } = await sb.rpc('cash_home').then(r => r, x => ({ error: x }));
+    if (c?.state) { M.v = c; M.st = 'ok'; keep(); }
+    else if (!e || e.code === 'PGRST202' || e.code === '42501') { M.v = null; M.st = 'none'; }   // לא קיים בשרת / אין הרשאה: בלי כרטיס
+    else { M.st = 'fail'; noteErr(e, 'cash_home'); }
+    paintCash();
+  };
   const paint = (d, stale) => {
     if (!el.isConnected) return;
     state.waitN = (d.decisions || []).length; dispatchEvent(new CustomEvent('edrone:wait', { detail: state.waitN }));   // התג באפליקציה ובסרגל = מספר ההחלטות
-    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}${d.cash ? homeCard(d.cash) : ''}<section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
+    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<div class="mg-cash" hidden></div><section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
+    paintCash();
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
     // 393: בקשות אפיון שממתינות לאישור — שורה מתחת להחלטות (לא נספרת במספר שמגיע מהשרת)
     const sr = document.createElement('div'); sr.hidden = true; el.querySelector('.mg-dec')?.append(sr);
@@ -135,17 +157,16 @@ export async function renderMgmt(el) {
   };
   if (cached) paint(cached, false); else el.innerHTML = `${head}${skeleton('home')}`;
   // 8 שבועות במקביל. נכשל / עוד לא בשרת (לפני 366) = בשקט, נשאר "השבוע מול שבוע שעבר"
-  const [{ data, error }, tr, ch] = await Promise.all([sb.rpc('mgmt_overview').then(r => r, e => ({ error: e })), sb.rpc('mgmt_trend').then(r => r, e => ({ error: e })),
-    seesMoney() ? sb.rpc('cash_home').then(r => r, e => ({ error: e })) : Promise.resolve({})]);   // כ-cash: כרטיס הכסף. לא קיים / נכשל = בלי כרטיס, בשקט
+  if (M.st === 'load') loadCash();
+  const [{ data, error }, tr] = await Promise.all([sb.rpc('mgmt_overview').then(r => r, e => ({ error: e })), sb.rpc('mgmt_trend').then(r => r, e => ({ error: e }))]);
   if (data && !tr.error && Array.isArray(tr.data)) data.trend = tr.data;
-  if (data && !ch.error && ch.data?.state) data.cash = ch.data;
   if (error || !data) {
     if (error) noteErr(error, 'mgmt');
     if (cached) return paint(cached, true);
     el.innerHTML = `${head}<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${navigator.onLine ? 'מסך ההנהלה לא נטען' : 'אין קליטה כרגע'}</b><button class="btn primary" data-retry>${icon('sync', 18)} לנסות שוב</button><a class="oops-home" href="#/ops">לבית התפעול</a></div>`;
     return;
   }
-  try { localStorage.setItem(CK(), JSON.stringify(data)); } catch { /* */ }
+  last = data; keep();
   paint(data, false);
 }
 

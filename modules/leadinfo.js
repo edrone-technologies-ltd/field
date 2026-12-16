@@ -62,6 +62,7 @@ function surveySheet(s) {
 
 // אפיון מלא לקריאה בלבד. שרת בלי spec_view / שגיאה: הסיכום מ-lead_info (surveySheet) כמו קודם
 const yn = v => v === true ? 'יש' : v === false ? 'אין' : '';
+export const openSurvey = s => surveyFull(s);   // ציר הזמן (lib/timeline.js)
 async function surveyFull(s) {
   if (!s?.spec) return surveySheet(s);
   const { data: v, error } = await sb.rpc('spec_view', { p_spec: s.spec });

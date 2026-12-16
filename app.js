@@ -26,10 +26,10 @@ const TABS = [
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
 const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
+const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp']);
+const WITH_NAV = new Set(['logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -101,6 +101,7 @@ function renderMenu() {
       ['#/kb', 'book', 'מרכז ידע', 'הדרכות וסרטוני תפעול'],
       // rc181 (ADR 0014): תיק לקוח = כרטיס משותף לכל הענפים, לא פריט של מכירות או של ניהול. נציג: הלקוחות שלו
       (isManager() || hasSales()) && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח: אנשים, אתרים ועבודות'],
+      hasSales() && ['#/fill', 'check', 'השלמת מידע', 'מה חסר, למלא במקום'],   // 410
       can('specs') && ['#/specs', 'clipboard', 'אפיונים', 'סיורים לפי אתר ומבנה'],
       // ימי שטח שבוצעו: בתיק הפרויקט (לשונית הימים). המסך #/reports נשאר, בלי אריח
       can('equipment') && ['#/equipment', 'drone', 'ציוד', 'רחפנים ותקלות'],
@@ -121,11 +122,12 @@ function renderMenu() {
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
       state.profile.role === 'admin' && ['#/onboarding/launch', 'activity', 'השקה', 'מי נכנס, התקין והפעיל התראות'],
       state.profile.role === 'admin' && ['#/admin/reports', 'bug', 'דיווחי תקלות', 'מה דווח מהאפליקציה'],
+      isPartner() && ['#/lists', 'settings', 'רשימות', 'מקורות, סיבות, שירותים ונוסחים'],   // 410
       can('admin') && ['#/admin', 'shield', 'הרשאות', 'צוות ותפקידים'],
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
+  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי'], ['#/fill', 'check', 'השלמת מידע', 'מה חסר בלידים שלי']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
   const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
   let more = [], moreT = 'ניהול ועוד';
@@ -449,6 +451,8 @@ async function routeInner() {
       return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today', h[2] || null);   // #/sales/team/<משתמש>
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
+    case 'fill': if (!hasSales()) return deny(); return (await import('./modules/datafill.js')).renderFill(app, h[1] || '');   // 410: שותף — הכל; נציג — הלידים שלו
+    case 'lists': if (!isPartner()) return deny(); return (await import('./modules/lists.js')).renderLists(app, h[1] || '');
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);
     case 'client': return (await import('./modules/clients.js')).renderClient(app, h[1], h[2] || '');   // #/client/<id>/<חלק> (rc181)
     case 'activity': return (await import('./modules/activity.js')).renderActivity(app, h[1] || '');

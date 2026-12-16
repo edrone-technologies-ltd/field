@@ -167,8 +167,11 @@ export async function renderClient(el, id, sec0 = '') {
   // לקוח שאוחד לאתר: לא נמחק — הפניה לאתר ולחברה שלו
   if (c.archived_at) {
     const { data: ms } = c.merged_site_id ? await sb.from('sites').select('id,slug,name,client_id').eq('id', c.merged_site_id).maybeSingle() : { data: null };
+    // 432: לקוח שאוחד ללקוח אחר → לתיק המאוחד (עמודה נפרדת: לפני המיגרציה השאילתה נכשלת בשקט, והכרטיס לא נשבר)
+    const mc = c.merged_site_id ? null : (await sb.from('clients').select('merged_client_id').eq('id', id).maybeSingle()).data?.merged_client_id;
     el.innerHTML = `<header class="phead">${backBtn(back0)}<h1 class="grow">${esc(c.name)}</h1></header><div class="card stack tight"><b>${esc(c.archived_reason || 'בארכיון')}</b>
-      ${ms ? `<div class="row-btns">${ms.client_id ? `<a class="btn" href="#/client/${ms.client_id}">לחברה של האתר</a>` : ''}${ms.slug && siteOk() ? `<a class="btn ghost" href="#/site/${esc(ms.slug)}">לאתר</a>` : ''}</div>` : ''}</div>`;
+      ${ms ? `<div class="row-btns">${ms.client_id ? `<a class="btn" href="#/client/${ms.client_id}">לחברה של האתר</a>` : ''}${ms.slug && siteOk() ? `<a class="btn ghost" href="#/site/${esc(ms.slug)}">לאתר</a>` : ''}</div>` : ''}
+      ${mc ? `<div class="row-btns"><a class="btn" href="#/client/${esc(mc)}">לתיק המאוחד</a></div>` : ''}</div>`;
     return;
   }
   const M = isManager(), repOnly = !M && !isPartner();   // נציג: עבודות דרך client_jobs (projects פתוח לו רק לפי שיבוץ)
@@ -225,7 +228,7 @@ export async function renderClient(el, id, sec0 = '') {
   const kpis = (() => { const k = [[isGroup ? 0 : ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length > 1 ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })();
   const tabs = SECTIONS.filter(([k]) => secOk(k));
   const pane = (k, html) => `<div class="stack lg cl-pane" data-pane="${k}"${k === sec ? '' : ' hidden'}>${html}</div>`;
-  el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : back0)}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button>' : ''}</header>
+  el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : back0)}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button><button class="chip sm" id="cmore" type="button" aria-label="עוד פעולות">⋯</button>' : ''}</header>
     <div class="stack lg">
       <div id="cbg"></div>
       ${kpis}
@@ -233,7 +236,7 @@ export async function renderClient(el, id, sec0 = '') {
       ${pane('general', `${crumbs || facts.length > 1 ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div></div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
         ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
           ${kids.length ? `<div class="list">${kids.map(k => { const ns = (sites || []).filter(s => s.client_id === k.id).length; return `<a class="lrow" href="#/client/${k.id}"><span class="grow"><b>${esc(k.name)}</b><small>${[kindName(k.kind), ns ? n1(ns, 'אתר אחד', 'אתרים') : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }).join('')}</div>` : '<div class="empty-line">עוד אין חברות</div>'}</section>` : ''}
-        <div id="cws"></div>${hasSales() ? '<div id="cinfo"></div>' : ''}
+        ${hasSales() ? '<section class="stack cl-tl" id="ctl"><div class="skel"></div></section>' : ''}<div id="cws"></div>${hasSales() ? '<div id="cinfo"></div>' : ''}
         ${(sib || []).length ? `<section class="stack"><h3 class="sh">עוד בקבוצת ${esc(c.grp)} (ממאנדי)</h3><div class="list">${sib.map(x => `<a class="lrow" href="#/client/${x.id}"><span class="grow">${esc(x.name)}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}`)}
       ${pane('people', '<div id="cctc"></div>')}
       ${pane('sites', S.size ? `<div class="list cl-sites">${[...S.values()].map(siteRow).join('')}</div>` : '<div class="empty-line">עוד אין אתרים</div>')}
@@ -250,6 +253,9 @@ export async function renderClient(el, id, sec0 = '') {
     $$('[data-sec]', el).forEach(x => x.setAttribute('aria-selected', x === b)); $$('[data-pane]', el).forEach(x => { x.hidden = x.dataset.pane !== k; });
     replaceHash(clientHref(id, k === 'general' ? '' : k), false); });
   $('#cedit') && ($('#cedit').onclick = () => clientSheet(c, A, re));
+  // 432: "⋯" — איחוד לקוח כפול (שותפים)
+  $('#cmore') && ($('#cmore').onclick = () => sheet(`<h3>${esc(c.name)}</h3><div class="sx-stlist"><button type="button" class="lrow" id="cmrg"><span class="grow"><b>לאחד עם לקוח אחר</b></span><span class="chev">${icon('chev', 18)}</span></button></div>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button></div>`, (sh, close) => { $('#cmrg', sh).onclick = () => { close(); mergeSheet(c, A); }; }));
   import('../lib/bgnote.js').then(m => m.bgNote($('#cbg', el), c)).catch(() => {});   // v183: רקע על הלקוח בראש התיק (עריכה במקום)
   $('#ckid') && ($('#ckid').onclick = () => addChildSheet(c, A, re));
   $$('[data-site]', el).forEach(b => { b.onclick = e => { if (!e.target.closest('[data-stop]')) siteSheet(S.get(b.dataset.site), names, re); }; b.onkeydown = e => { if (e.key === 'Enter') b.onclick(e); }; });
@@ -261,8 +267,80 @@ export async function renderClient(el, id, sec0 = '') {
   import('../lib/contacts.js').then(m => m.renderContacts($('#cctc'), { clientId: id, clientIds: [...ids, ...(grp ? [grp.id] : []), ...endIds], siteIds, names: { ...names, ...sn }, org: c.name, tags }));
   if (secOk('deals')) import('./sales.js').then(async m => { await m.clientOpps($('#copps'), ids, names, siteIds); const b = $('#copps'); if (b && !b.innerHTML.trim()) b.innerHTML = '<div class="empty-line">אין עסקאות</div>'; });
   if (isPartner()) import('../lib/agreements.js').then(m => m.whitespaceFold($('#cws'), id)).catch(() => {});   // 210: הזדמנויות בקבוצה
-  if (hasSales()) import('./leadinfo.js').then(m => m.clientInfo($('#cinfo', el), id)).catch(() => {});   // 407: "כל המידע" (הצעות, אפיונים, פרויקטים, לידים, קבצים)
+  if (hasSales()) import('./leadinfo.js').then(m => m.clientInfo($('#cinfo', el), id)).catch(() => {});
+  if (hasSales()) clientTimeline($('#ctl', el), c, ids);   // 407: "כל המידע" (הצעות, אפיונים, פרויקטים, לידים, קבצים)
   if (secOk('money')) billing($('#cbill'), id, re);
+}
+
+// 15/12 (call-log): ציר זמן אחד לכל הלידים והאתרים של הלקוח, ומעליו מצב הקשר. "תיעוד שיחה" = על ליד של הלקוח או "כללי"
+async function clientTimeline(box, c, ids) {
+  if (!box) return;
+  const [CL, TL] = await Promise.all([import('./calllog.js'), import('../lib/timeline.js')]);
+  CL.setClientCtx({ id: c.id, name: c.name });
+  const draw = async () => {
+    let D; try { D = await TL.loadTimeline({ client: c.id }); } catch { if (box.isConnected) box.innerHTML = '<div class="empty-line">ההיסטוריה לא נטענה</div>'; return; }
+    const { data: K } = await sb.from('contacts').select('id,name').in('client_id', ids).limit(300);
+    if (!box.isConnected) return;
+    const T = TL.build(D, { names: Object.fromEntries((K || []).map(k => [k.id, k.name.split(' ')[0]])) });
+    const head = `<div class="sh-row"><h3 class="sh grow">היסטוריה עם הלקוח</h3><button type="button" class="chip sm" id="ctlog">${icon('plus', 14)} תיעוד שיחה</button></div>${TL.stateBlock(T)}`;
+    TL.render(box, T, { head, empty: 'עוד אין שיחות, הצעות או עבודות', canDone: () => false });
+    $('#ctlog', box).onclick = () => CL.callSheet({ client: c.id, client_name: c.name, title: c.name }, { done: draw });
+  };
+  const on = e => { if (!box.isConnected) return removeEventListener('edrone:calllog', on); if (e.detail?.client === c.id || !e.detail?.opp) draw(); };
+  addEventListener('edrone:calllog', on);
+  draw();
+}
+
+// 432: איחוד לקוח כפול ("Gt center נתיבות" → "GT Center"). בוחרים את הלקוח השני ואיזה מהשניים נשאר; מוצג מה יעבור (ספירות מהשרת)
+// ומה חוסם, ורק אז "לאחד" + אישור. הלקוח שמתאחד לא נמחק: ארכיון "אוחד ל: …". client_merge_preview / client_merge — שותפים, דורש קליטה
+const MERGE_L = [['opps', 'עסקאות', 'עסקה אחת'], ['projects', 'פרויקטים', 'פרויקט אחד'], ['sites', 'אתרים', 'אתר אחד'], ['contacts', 'אנשי קשר', 'איש קשר אחד'], ['tasks', 'משימות', 'משימה אחת'],
+  ['companies', 'חברות', 'חברה אחת'], ['agreements', 'הסכמי שירות', 'הסכם שירות אחד'], ['billing', 'פרטי חיוב', 'פרטי חיוב'], ['quotes', 'הצעות מורנינג', 'הצעת מורנינג אחת'], ['aliases', 'שמות בבנק', 'שם אחד בבנק']];
+const LEFT_L = [['fin_docs', 'מסמכי מורנינג', 'מסמך מורנינג אחד'], ['bank_lines', 'שורות בנק', 'שורת בנק אחת'], ['forecast_lines', 'שורות תזרים', 'שורת תזרים אחת'], ['payment_terms', 'תנאי תשלום', 'תנאי תשלום'],
+  ['stock_moves', 'תנועות מלאי', 'תנועת מלאי אחת'], ['purchase_events', 'אירועי רכש', 'אירוע רכש אחד']];
+const mcount = (o, L) => L.filter(([k]) => o?.[k]).map(([k, pl, one]) => o[k] === 1 && one !== pl ? one : `${o[k]} ${pl}`);
+const mfold = s => String(s || '').toLowerCase().replace(/["'״׳`.,\-]/g, ' ').replace(/\s+/g, ' ').trim();
+function mergeSheet(c, all) {
+  const me0 = mfold(c.name).split(' ').filter(w => w.length > 1);
+  const sim = x => { const w = mfold(x.name).split(' '); return me0.filter(t => w.includes(t)).length; };
+  const L = (all || []).filter(x => x.id !== c.id).map(x => ({ ...x, s: sim(x) })).sort((a, b) => b.s - a.s || a.name.localeCompare(b.name, 'he'));
+  const ck = globalThis.crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+  let pk = null, keep = 'other', pv = null, seq = 0, armed = false;   // אישור בשתי לחיצות באותו חלון (חלון אישור נפרד היה מחליף את הבחירה)
+  sheet(`<h3>לאחד עם לקוח אחר</h3><div class="sx-subh">${esc(c.name)}</div>
+    <input type="search" class="search" id="mgq" placeholder="חיפוש לקוח" autocomplete="off" aria-label="חיפוש לקוח"><div class="list sx-dupl" id="mgl"></div>
+    <div id="mgk"></div><div id="mgp"></div>
+    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="mgok" disabled>לאחד</button></div>`, (sh, close) => {
+    const dir = () => keep === 'other' ? { from: c, into: pk } : { from: pk, into: c };
+    const paint = () => { const ok = $('#mgok', sh), d = pk && dir();
+      ok.disabled = !(pv && pv.ok); ok.textContent = d ? (armed ? `כן, לאחד ל${d.into.name}` : `לאחד ל${d.into.name}`) : 'לאחד';
+      ok.classList.toggle('danger', armed); ok.classList.toggle('primary', !armed);
+      $('#mgk', sh).innerHTML = pk ? `<div class="field"><span>מי נשאר</span><div class="chips" id="mgkk">${[['other', pk.name], ['this', c.name]].map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === keep}">${esc(l)}</button>`).join('')}</div></div>` : '';
+      $$('#mgkk [data-k]', sh).forEach(b => b.onclick = () => { keep = b.dataset.k; load(); });
+      const P = $('#mgp', sh);
+      if (!pk) { P.innerHTML = ''; return; }
+      if (!pv) { P.innerHTML = '<div class="skel"></div>'; return; }
+      if (pv.err) { P.innerHTML = `<div class="sx-un" role="alert">${icon('alert', 14)}<span>${esc(pv.err)}</span></div>`; return; }
+      const mv = mcount(pv.move, MERGE_L), lf = mcount(pv.left, LEFT_L);
+      P.innerHTML = pv.problem ? `<div class="sx-un" role="alert">${icon('alert', 14)}<span>${esc(pv.problem)}</span></div>`
+        : `<div class="card stack tight"><div><b>יעבור ל${esc(d.into.name)}:</b> ${mv.length ? esc(mv.join(' · ')) : 'אין הפניות'}</div>
+          ${armed ? `<div class="sx-un" role="alert">${icon('alert', 14)}<span>${esc(d.from.name)} יעבור לארכיון. אין ביטול מהמסך</span></div>` : `<div class="muted small">${esc(d.from.name)} יעבור לארכיון (לא נמחק)</div>`}${lf.length ? `<div class="muted small">נשאר כהיסטוריה על ${esc(d.from.name)}: ${esc(lf.join(' · '))}</div>` : ''}</div>`; };
+    const load = async () => { pv = null; armed = false; paint(); const my = ++seq, d = dir();
+      const { data, error } = await sb.rpc('client_merge_preview', { p_from: d.from.id, p_into: d.into.id });
+      if (my !== seq) return;
+      pv = error ? { err: errText(error, 'לא נטען') } : data; paint(); };
+    const draw = () => { const qq = mfold($('#mgq', sh).value); const hits = L.filter(x => !qq || mfold(x.name).includes(qq)).slice(0, 40);
+      $('#mgl', sh).innerHTML = hits.map(x => { const on = pk?.id === x.id; return `<button type="button" class="lrow${on ? ' sx-on' : ''}" data-c="${x.id}" aria-pressed="${on}"><span class="grow"><b>${esc(x.name)}</b>${x.kind && x.kind !== 'company' ? `<small>${esc(kindName(x.kind))}</small>` : ''}</span>${on ? icon('check', 18) : ''}</button>`; }).join('') || '<div class="empty-line">לא נמצא לקוח בשם הזה</div>';
+      $$('[data-c]', sh).forEach(b => b.onclick = () => { pk = L.find(x => x.id === b.dataset.c); draw(); load(); }); };
+    $('#mgq', sh).oninput = draw; draw(); paint();
+    $('#mgok', sh).onclick = async e => {
+      if (!pk || !pv?.ok) return;
+      if (!navigator.onLine) return toast('דורש קליטה', 2400, 'error');
+      const d = dir();
+      if (!armed) { armed = true; paint(); return; }
+      e.target.disabled = true;
+      const { data, error } = await sb.rpc('client_merge', { p_from: d.from.id, p_into: d.into.id, p_ck: ck });
+      if (error || !data?.ok) { e.target.disabled = false; return toast(errText(error, 'לא אוחד'), 3000, 'error'); }
+      close(); toast(`אוחד ל${d.into.name}`, 2000, 'success'); location.hash = '#/client/' + d.into.id; };
+  });
 }
 
 // חלק "כסף": פרטי החיוב של הלקוח (client_billing, can_see_money בלבד). 255: האפליקציה הבעלים, השמירה דרך client_billing_save

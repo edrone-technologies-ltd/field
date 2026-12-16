@@ -3823,6 +3823,8 @@ body:has(.btn.primary.nstep) :is(#crshare,.pjrep>.btn.primary){background:transp
 .mg-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-inline-end:12px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card2);color:var(--ink);font-weight:700;font-size:var(--t-meta);text-decoration:none}
 .mg-wk p{margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 8px}
 .mg-stale{color:var(--muted);font-size:var(--t-meta);margin:0}
+.mg-cash{display:flex;flex-direction:column;gap:6px} .mg-cash[hidden]{display:none} .mg-cash .cs-home{margin-bottom:0} .mg-cash>.skb{height:110px;border-radius:var(--r-lg)}
+.mg-cash .mg-stale{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
 .mg-brs .sh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .mg-brs .sh .mic{width:28px;height:28px;border-radius:8px}
 @media (min-width:1100px){
@@ -4860,3 +4862,419 @@ a.sx-tmv{color:inherit;text-decoration:none;min-block-size:64px}
 .sx-fs.on .sx-fbar{display:none}
 .sx-fsel{padding:0 12px}
 .sx-v2 .sx-up{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+
+/* ======================================================================
+   מכירות v2 (14/12) · עיצוב: שורת ליד + פעולות מהירות, בחירה מרובה, העברה, כפתורי כרטיס, תמונת מכירות, סרגל סינון
+   הכל תחת .sx. טוקנים קיימים בלבד. ליים = הפעולה האחת במסך (ראשית בכרטיס / "העבר ל…" בבחירה / "העבר" בגיליון). לא בגרפים.
+   להדביק אחרי הבלוק הקיים של .sx-lr (שורה ~4861) כדי לגבור על הכללים הקודמים באותה ספציפיות.
+   ====================================================================== */
+.sx{
+  --sx-qa:40px;                                  /* כפתור פעולה מהירה בשורה */
+  --sx-tb:72px;                                  /* גובה סרגל הלשוניות התחתון (בלי safe-area) */
+  --sx-sel:color-mix(in srgb,var(--ink) 7%,var(--card));   /* רקע שורה נבחרת: ניטרלי, לא ליים */
+  --sx-c-open:var(--blue); --sx-c-won:var(--green); --sx-c-lost:var(--faint); --sx-c-time:var(--cyan); --sx-c-unk:var(--track);
+}
+
+/* ---------- 1. שורת ליד ---------- */
+/* מבנה: div.sx-lr > [label.sx-lck] + div.sx-lr-g (a.sx-lr-a = השם, קישור מתוח לכל השורה) + div.sx-qa. כפתור בתוך <a> אסור, לכן הקישור הוא אח */
+.sx .sx-lrs{gap:0}
+.sx .sx-lr{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main qa";column-gap:10px;align-items:center;
+  padding:12px 16px;padding-inline-end:10px;min-block-size:72px;position:relative;
+  border-block-end:1px solid var(--line);border-inline-start:0;box-shadow:none;background:transparent;transition:background .12s}
+.sx .sx-lr:last-child{border-block-end:0}
+.sx .sx-lr-g{grid-area:main;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:3px;column-gap:8px;min-inline-size:0;color:var(--ink)}
+.sx .sx-lr-a{color:var(--ink);text-decoration:none;outline:0}
+.sx .sx-lr-a::after{content:"";position:absolute;inset:0;z-index:0}                 /* כל השורה לחיצה */
+.sx .sx-lr-a:focus-visible::after{outline:2px solid var(--ink);outline-offset:-2px;border-radius:inherit}
+.sx .sx-lrn{grid-column:1;grid-row:1;font:600 1rem/1.3 var(--f-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx .sx-lrw{grid-column:2;grid-row:1;align-self:center;font:500 .8rem var(--f-body);font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.sx .sx-lrw.bad{color:var(--red);font-weight:600}
+.sx .sx-lrw.warn{color:var(--amber)}
+.sx .sx-lrl{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:6px;min-inline-size:0;font-size:.86rem;color:var(--ink)}
+.sx .sx-lrl .sx-tag{flex:none;font-size:.7rem}
+.sx .sx-lrl .t{min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx .sx-lrl .t.none{color:var(--faint)}                                              /* "אין צעד הבא" שקט, לא אדום (האדום כבר ב"ימים בלי מגע") */
+.sx .sx-lrm{grid-column:1/-1;grid-row:3;display:flex;gap:6px;align-items:center;min-inline-size:0;font-size:.76rem;color:var(--faint);white-space:nowrap;overflow:hidden}
+.sx .sx-lrm>span{overflow:hidden;text-overflow:ellipsis}
+.sx .sx-lrm .sx-av{inline-size:18px;block-size:18px;font-size:.56rem;border:0}
+@media (hover:hover){.sx .sx-lr:hover{background:var(--surface-2)}}
+.sx .sx-lr:active{background:var(--surface-2)}
+.sx .sx-lr.sel{background:var(--sx-sel)}                                            /* פתוח בחלונית (מחשב) */
+.sx .sx-lr.sel::before{content:"";position:absolute;inset-block:8px;inset-inline-start:0;inline-size:3px;border-radius:0 3px 3px 0;background:var(--ink)}
+
+/* פעולות מהירות */
+.sx .sx-qa{grid-area:qa;min-inline-size:var(--sx-qa);position:relative;z-index:1;display:flex;flex-direction:column;gap:4px}
+.sx .sx-qk{inline-size:var(--sx-qa);block-size:var(--sx-qa);display:grid;place-items:center;border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--muted);cursor:pointer;text-decoration:none;position:relative;transition:background .12s,color .12s,transform .08s}
+.sx .sx-qk::before{content:"";position:absolute;inset:-2px}                         /* אזור לחיצה 44px */
+.sx .sx-qk svg{inline-size:20px;block-size:20px}
+.sx .sx-qk.call{color:var(--ink);background:var(--surface-2)}                        /* החיוג = הפעולה השכיחה, מקבל משטח */
+.sx .sx-qk:hover{background:var(--surface-2);color:var(--ink)}
+.sx .sx-qk:active{transform:scale(.94);background:var(--track)}
+.sx .sx-qk:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.sx .sx-qk[aria-disabled="true"],.sx .sx-qk:disabled{color:var(--faint);opacity:.45;cursor:not-allowed;background:transparent}
+.sx .sx-qk .lbl{display:none}
+/* טלפון (מגע): שניים בטור — חיוג + "⋯" (וואטסאפ · צעד הבא · העבר בגיליון קטן). וואטסאפ/צעד/העבר מוסתרים */
+.sx .sx-qk.wa,.sx .sx-qk.nx,.sx .sx-qk.tr,.sx .sx-qk.msg{display:none}
+/* מחשב (body.ws, עכבר): ארבעה בשורה, מופיעים בריחוף/פוקוס, צפים מעל קצה השורה (לא גוזלים רוחב מהשם) */
+@media (hover:hover){  body.ws .sx .sx-lr{grid-template-columns:minmax(0,1fr) 0;column-gap:0;padding-inline-end:16px}
+  body.ws .sx .sx-qa{flex-direction:row;gap:2px;position:absolute;inset-inline-end:8px;inset-block-start:50%;transform:translateY(-50%);
+    padding:4px;border-radius:var(--r-sm);background:var(--surface-2);box-shadow:var(--sh-float);opacity:0;pointer-events:none;transition:opacity .12s}
+  body.ws .sx .sx-lr:hover .sx-qa,body.ws .sx .sx-lr:focus-within .sx-qa{opacity:1;pointer-events:auto}
+  body.ws .sx .sx-lr:hover .sx-lrw,body.ws .sx .sx-lr:focus-within .sx-lrw{visibility:hidden}
+  body.ws .sx .sx-qk{--sx-qa:36px}
+  body.ws .sx .sx-qk.call{background:transparent;color:var(--muted)}
+  body.ws .sx .sx-qk.wa,body.ws .sx .sx-qk.nx,body.ws .sx .sx-qk.tr,body.ws .sx .sx-qk.msg{display:grid}
+  body.ws .sx .sx-qk.dots{display:none}
+  body.ws .sx .sx-qk:hover{background:var(--card)}
+}
+/* טולטיפ קצר לאייקון במחשב (data-tip="חיוג") */
+@media (hover:hover){body.ws .sx .sx-qk[data-tip]:hover::after{content:attr(data-tip);position:absolute;inset-block-end:calc(100% + 6px);inset-inline-start:50%;translate:50% 0;
+  padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:.72rem;font-weight:600;white-space:nowrap;pointer-events:none}}
+[dir="ltr"] .sx .sx-qk[data-tip]:hover::after{translate:-50% 0}
+
+/* לא ניתן להעברה (זכייה/הפסד/סגור/כפילות/נכס תחת אב): נראה רגיל, אבל ההעברה כבויה + סיבה בשורת המטא */
+.sx .sx-ntr{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--muted)}
+.sx .sx-ntr svg{inline-size:12px;block-size:12px}
+
+/* בחירה מרובה: .sx-lrs.sx-bulk על הרשימה. עמודת תיבה מובילה, הפעולות המהירות נעלמות, לחיצה על שורה = בחירה */
+.sx .sx-lck{display:none}
+.sx .sx-bulk .sx-lr,body.ws .sx .sx-bulk .sx-lr{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"ck main";padding-inline-start:6px;column-gap:6px}
+.sx .sx-bulk .sx-qa{display:none}
+.sx .sx-bulk .sx-lck{grid-area:ck;display:grid;place-items:center;inline-size:44px;block-size:44px;position:relative;z-index:1;cursor:pointer}
+.sx .sx-lck input{position:absolute;opacity:0;inset:0;margin:0;cursor:inherit}
+.sx .sx-lck i{inline-size:22px;block-size:22px;border-radius:7px;border:2px solid var(--faint);display:grid;place-items:center;color:transparent;transition:all .12s}
+.sx .sx-lck i svg{inline-size:14px;block-size:14px;stroke-width:3}
+.sx .sx-lck input:checked+i{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.sx .sx-lck input:focus-visible+i{outline:2px solid var(--ink);outline-offset:2px}
+.sx .sx-bulk .sx-lr.on{background:var(--sx-sel)}
+.sx .sx-bulk .sx-lr.nt .sx-lck{cursor:not-allowed}
+.sx .sx-bulk .sx-lr.nt .sx-lck i{border-style:dashed;border-color:var(--line)}
+.sx .sx-bulk .sx-lr.nt .sx-lr-g{opacity:.5}
+.sx .sx-bulk .sx-lr.nt .sx-lrm .sx-ntr{color:var(--ink);opacity:1}
+/* כותרת קבוצה עם "בחר" */
+.sx .sx-sh .sx-selbtn{margin-inline-start:auto;margin-block:-12px;min-block-size:44px;padding-inline:12px;border:0;background:none;color:var(--muted);font:600 .86rem var(--f-body);cursor:pointer;border-radius:var(--r-sm)}
+.sx .sx-sh .sx-selbtn:hover{color:var(--ink);background:var(--surface-2)}
+.sx .sx-sh .sx-selbtn[aria-pressed="true"]{color:var(--ink)}
+
+/* ---------- 2. סרגל בחירה מרובה ---------- */
+.sx .sx-bb{position:fixed;z-index:9;inset-inline:12px;inset-block-end:calc(var(--sx-tb) + var(--safe-b) + 8px);
+  display:flex;align-items:center;gap:8px;padding:8px;padding-inline-start:16px;border-radius:var(--r-lg);
+  background:var(--surface);color:var(--ink);box-shadow:var(--sh-float),0 0 0 1px var(--line);animation:sxUp .18s ease-out}
+.sx .sx-bb[hidden]{display:none}
+body:not(.ws):has(.sx .sx-bb:not([hidden])):not(:has(#sheet:not([hidden]))) .rpfab{translate:0 -72px}   /* כפתור הדיווח מעל הסרגל, לא עליו */
+.sx .sx-bb .n{font:600 1rem var(--f-display);white-space:nowrap}
+.sx .sx-bb .n b{font-family:var(--f-mono);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+.sx .sx-bb .skip{font-size:.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-inline-size:0;flex:1}
+.sx .sx-bb .go{flex:none;min-block-size:44px;padding-inline:16px;border:0;border-radius:var(--r-sm);background:var(--accent);color:var(--accent-on);
+  font:600 .95rem var(--f-display);display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.sx .sx-bb .go:disabled{background:var(--surface-2);color:var(--faint);cursor:not-allowed}
+.sx .sx-bb .go:active{transform:scale(.97)}
+.sx .sx-bb .x{flex:none;inline-size:44px;block-size:44px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.sx .sx-bb .x:hover{color:var(--ink);background:var(--surface-2)}
+@keyframes sxUp{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+/* מחשב: לא צף — דבוק לראש עמודת הרשימה */
+body.ws .sx .sx-bb{position:sticky;inset-block-start:0;inset-inline:auto;inset-block-end:auto;margin-block-end:8px;animation:none}
+/* כשיש סרגל צף בטלפון: מקום בתחתית הרשימה */
+.sx .sx-lcol:has(.sx-bb:not([hidden])){padding-block-end:76px}
+body.ws .sx .sx-lcol:has(.sx-bb:not([hidden])){padding-block-end:0}
+
+/* ---------- 3. גיליון העברה (בתוך #sheet, עטוף ב-.sx) ---------- */
+.sx .sx-cred{display:flex;gap:8px;align-items:flex-start;margin-block:10px 4px;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface-2);font-size:.88rem;color:var(--muted);line-height:1.45}
+.sx .sx-cred svg{flex:none;margin-block-start:2px;color:var(--muted)}
+.sx .sx-cred b{color:var(--ink);font-weight:600}
+.sx .sx-trg{font:600 .76rem var(--f-body);color:var(--faint);letter-spacing:.02em;margin:16px 4px 6px}
+.sx .sx-trl{display:flex;flex-direction:column;gap:6px}
+.sx .sx-tro{display:grid;grid-template-columns:44px minmax(0,1fr) auto 24px;align-items:center;gap:12px;inline-size:100%;min-block-size:64px;padding:10px 14px;
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);color:var(--ink);font:inherit;text-align:start;cursor:pointer;transition:border-color .12s,background .12s}
+.sx .sx-tro .sx-av{inline-size:44px;block-size:44px;font-size:1rem;border:0;background:var(--surface-2)}
+.sx .sx-tro .nm b{display:block;font:600 1rem/1.25 var(--f-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sx .sx-tro .nm small{display:block;font-size:.78rem;color:var(--muted);margin-block-start:2px}
+.sx .sx-tro .ld{display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-inline-size:56px}
+.sx .sx-tro .ld .sx-n{font-size:.86rem;font-weight:600;color:var(--ink)}
+.sx .sx-tro .ld .sx-n small{color:var(--faint);font-weight:400}
+.sx .sx-tro .ld i{display:block;inline-size:56px;block-size:4px;border-radius:99px;background:var(--track);overflow:hidden}
+.sx .sx-tro .ld i b{display:block;block-size:100%;inline-size:var(--p,0%);background:var(--muted);border-radius:inherit}
+.sx .sx-tro.full .ld .sx-n,.sx .sx-tro.full .ld .sx-n small{color:var(--amber)}      /* במכסה ומעלה: ענבר (מידע), לא אדום */
+.sx .sx-tro.full .ld i b{background:var(--amber)}
+.sx .sx-tro .rd{inline-size:22px;block-size:22px;border-radius:50%;border:2px solid var(--line);justify-self:end;display:grid;place-items:center}
+.sx .sx-tro:hover{border-color:color-mix(in srgb,var(--ink) 30%,var(--line))}
+.sx .sx-tro:active{background:var(--surface-2)}
+.sx .sx-tro[aria-checked="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sx .sx-tro[aria-checked="true"] .rd{border-color:var(--ink);background:var(--ink);box-shadow:inset 0 0 0 4px var(--card)}
+.sx .sx-tro:disabled,.sx .sx-tro[aria-disabled="true"]{cursor:default;background:transparent;border-style:dashed;opacity:.6}
+.sx .sx-tro:disabled .rd,.sx .sx-tro[aria-disabled="true"] .rd{visibility:hidden}
+.sx .sx-tro .cur{font-size:.72rem;font-weight:600;color:var(--muted)}
+.sx .sx-trgo{position:sticky;inset-block-end:0;margin-block-start:16px;padding-block:10px calc(10px + var(--safe-b));background:linear-gradient(transparent,var(--card) 30%)}
+.sx .sx-trgo .btn{inline-size:100%;min-block-size:52px;border-radius:var(--r-md);font:600 1rem var(--f-display)}
+
+/* ---------- 4. כפתורי הכרטיס (.sx-acts) ---------- */
+/* היררכיה: ראשי = שורה מלאה, 52px, ליים. משני = רשת 3 שווים, 48px, משטח טונאלי, אייקון מעל/ליד תווית. "עוד" = אייקון ⋯ בלבד */
+.sx .sx-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 48px;gap:8px;margin-block-start:14px}
+.sx .sx-acts>.sx-opt{min-block-size:56px;border-radius:var(--r-sm);display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  padding:8px;white-space:nowrap;font:600 .9rem var(--f-body);line-height:1.15}
+.sx .sx-acts>.sx-opt svg{inline-size:18px;block-size:18px;flex:none}
+.sx .sx-acts>.sx-opt.go{grid-column:1/-1;flex-direction:row;gap:8px;min-block-size:52px;border-radius:var(--r-md);font:600 1rem var(--f-display);white-space:normal;padding-inline:16px;
+  background:var(--accent);color:var(--accent-on);border-color:var(--accent)}
+.sx .sx-acts>.sx-opt.go svg{inline-size:20px;block-size:20px}
+.sx .sx-acts>.sx-opt.sec{background:var(--surface-2);border-color:transparent;color:var(--ink)}
+.sx .sx-acts>.sx-opt.sec:hover{background:var(--track)}
+.sx .sx-acts>.sx-opt.sec[aria-disabled="true"]{color:var(--faint);background:transparent;border:1px dashed var(--line)}
+.sx .sx-acts>.sx-mo{grid-column:4;flex-direction:row;inline-size:48px;min-inline-size:48px;padding:0;border:0;background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.sx .sx-acts>.sx-mo:hover{color:var(--ink);background:var(--surface-2)}
+.sx .sx-acts>.sx-opt:active{transform:scale(.97)}
+.sx .sx-acts>.sx-opt:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* פחות משלושה משניים: הרשת מתכווצת בלי חורים */
+.sx .sx-acts[data-sec="2"]{grid-template-columns:repeat(2,minmax(0,1fr)) 48px} .sx .sx-acts[data-sec="2"]>.sx-mo{grid-column:3}
+.sx .sx-acts[data-sec="1"]{grid-template-columns:minmax(0,1fr) 48px} .sx .sx-acts[data-sec="1"]>.sx-mo{grid-column:2}
+.sx .sx-acts[data-sec="0"]{grid-template-columns:minmax(0,1fr) 48px} .sx .sx-acts[data-sec="0"]>.sx-opt.go{grid-column:1} .sx .sx-acts[data-sec="0"]>.sx-mo{grid-column:2;block-size:52px}
+.sx .sx-acts>a.sx-opt{text-decoration:none}
+/* חלונית במחשב: הכל בשורה אחת, 44px */
+body.ws .sx .sx-acts{display:flex;flex-wrap:wrap}
+body.ws .sx .sx-acts>.sx-opt{min-block-size:44px;flex:0 0 auto;flex-direction:row;gap:6px;padding-inline:14px}
+body.ws .sx .sx-acts>.sx-opt.go{flex:1 1 130px;max-inline-size:320px;min-block-size:44px;font-size:.95rem}
+body.ws .sx .sx-acts>.sx-mo{inline-size:44px;min-inline-size:44px;padding:0}
+
+/* ---------- 5. תמונת מכירות (#/sales/stats) ---------- */
+.sx .sx-an{display:flex;flex-direction:column;gap:12px;max-inline-size:1100px;min-inline-size:0}
+/* סרגל מסננים משותף: דבוק למעלה */
+.sx .sx-anf{position:sticky;inset-block-start:0;z-index:4;display:flex;align-items:center;gap:8px;overflow-x:auto;scrollbar-width:none;
+  margin-inline:-16px;padding:8px 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.sx .sx-anf::-webkit-scrollbar{display:none}
+body.ws .sx .sx-anf{margin-inline:0;padding-inline:0}
+.sx .sx-seg{flex:none;display:inline-flex;padding:2px;gap:2px;border-radius:var(--r-pill);background:var(--surface-2)}
+.sx .sx-seg button{flex:none;min-block-size:44px;min-inline-size:48px;padding-inline:14px;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);
+  font:600 .88rem var(--f-body);white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .12s,color .12s}
+.sx .sx-seg button:hover{color:var(--ink)}
+.sx .sx-seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 1px var(--hair)}
+.sx .sx-seg button .sx-n{font-size:.74rem;font-weight:500;color:var(--faint)}
+.sx .sx-seg button[aria-pressed="true"] .sx-n{color:var(--muted)}
+.sx .sx-seg button.alert .sx-n{color:var(--red);font-weight:700}
+.sx .sx-seg button.alert[aria-pressed="true"]{color:var(--red)}
+/* KPI */
+.sx .sx-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:760px){.sx .sx-kpis{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}
+.sx .sx-kpi{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:var(--r-md);background:var(--card);box-shadow:var(--sh-card);
+  color:inherit;text-decoration:none;min-inline-size:0;position:relative;transition:background .12s}
+.sx .sx-kpi small{font-size:.76rem;color:var(--muted);font-weight:500}
+.sx .sx-kpi b{font:600 1.9rem/1.05 var(--f-display);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;text-align:start;letter-spacing:-.02em}
+.sx .sx-kpi b .u{font-size:.55em;font-weight:500;color:var(--muted);margin-inline-start:2px}
+.sx .sx-kpi .d{font:500 .74rem var(--f-mono);direction:ltr;unicode-bidi:isolate;color:var(--muted);text-align:start}
+.sx .sx-kpi .d.up{color:var(--green)}
+.sx .sx-kpi .viz{position:absolute;inset-inline-end:12px;inset-block-end:12px;opacity:.9}
+@media (max-width:420px){.sx .sx-kpi .viz{display:none}}
+a.sx-kpi:hover{background:var(--surface-2)}
+/* רשת הלוחות */
+.sx .sx-ang{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@media (min-width:760px){.sx .sx-ang{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1100px){.sx .sx-ang{grid-template-columns:repeat(6,minmax(0,1fr))} .sx .sx-ang>.sx-pnl{grid-column:span 2} .sx .sx-ang>.sx-pnl.w3{grid-column:span 3} .sx .sx-ang>.sx-pnl.w4{grid-column:span 4}}
+@media (min-width:760px) and (max-width:1099px){.sx .sx-ang>.sx-pnl.w3,.sx .sx-ang>.sx-pnl.w4{grid-column:1/-1}}
+.sx .sx-pnl{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:var(--r-lg);background:var(--card);box-shadow:var(--sh-card);min-inline-size:0}
+.sx .sx-pnl>header{display:flex;align-items:baseline;gap:8px}
+.sx .sx-pnl h4{font:600 1.02rem var(--f-display);margin:0}
+.sx .sx-pnl h4+small,.sx .sx-pnl>header small{font-size:.78rem;color:var(--muted)}
+.sx .sx-pnl>header .grow{flex:1}
+.sx .sx-pnl .ft{font-size:.72rem;color:var(--faint);margin-block-start:auto}
+.sx .sx-pnl .nil{color:var(--faint);font-size:.86rem;padding:12px 0;text-align:center}
+/* מקרא (רק לגרף רב-סדרתי) */
+.sx .sx-lg2{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.76rem;color:var(--muted)}
+.sx .sx-lg2 span{display:inline-flex;align-items:center;gap:5px}
+.sx .sx-lg2 i{inline-size:10px;block-size:3px;border-radius:2px;background:currentColor}
+.sx .sx-lg2 .o i{background:var(--sx-c-open)} .sx .sx-lg2 .w i{background:var(--sx-c-won)} .sx .sx-lg2 .l i{background:var(--sx-c-lost)}
+
+/* עמודה אופקית לחיצה (אזור/שירות/מקור/נציג/סיבת הפסד/זמן בשלב). אותו רכיב לכולם */
+.sx .sx-hb{display:flex;flex-direction:column}
+.sx .sx-hbr{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) auto 14px;align-items:center;gap:10px;inline-size:100%;min-block-size:44px;
+  padding:0 8px;margin-inline:-8px;border:0;border-radius:var(--r-xs);background:transparent;color:var(--ink);font:inherit;text-align:start;cursor:pointer;
+  box-sizing:content-box;transition:background .12s}
+.sx .sx-hbr .k{font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-inline-size:0}
+.sx .sx-hbr .tk{block-size:12px;border-radius:4px;background:var(--surface-2);overflow:hidden;position:relative}
+.sx .sx-hbr .tk b{position:absolute;inset-block:0;inset-inline-start:0;inset-inline-end:auto;inline-size:var(--p,0%);min-inline-size:3px;border-radius:4px;background:var(--c,var(--sx-c-open));transition:inline-size .4s ease}
+.sx .sx-hbr .v{font:600 .82rem var(--f-mono);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;min-inline-size:2.5ch;text-align:end}
+.sx .sx-hbr .v small{font-weight:400;color:var(--faint);margin-inline-start:4px}
+.sx .sx-hbr .go{display:grid;color:var(--faint);opacity:.55;transition:opacity .12s,translate .12s}
+.sx .sx-hbr:hover{background:var(--surface-2)}
+.sx .sx-hbr:hover .tk{background:var(--card)}
+.sx .sx-hbr:hover .go{opacity:1;color:var(--ink);translate:-2px 0}
+[dir="ltr"] .sx .sx-hbr:hover .go{translate:2px 0}
+.sx .sx-hbr:active{background:var(--track)}
+.sx .sx-hbr:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.sx .sx-hbr[aria-pressed="true"]{background:var(--sx-sel)}
+.sx .sx-hbr[aria-pressed="true"] .k{font-weight:600}
+.sx .sx-hbr.unk .k{color:var(--muted)} .sx .sx-hbr.unk .tk b{--c:var(--sx-c-unk)}
+.sx .sx-hb.lost .tk b{--c:var(--muted)}
+.sx .sx-hb.time .tk b{--c:var(--sx-c-time)}
+.sx .sx-hb.time .sx-hbr.stuck .tk b{--c:var(--red)}                                  /* כאן נתקעים = בעיה אמיתית */
+.sx .sx-hb.time .sx-hbr.stuck .v{color:var(--red)}
+.sx .sx-gapr{display:flex;align-items:center;gap:10px;min-block-size:44px;padding-inline:12px;border-radius:var(--r-md,12px);background:var(--surface-2);color:var(--ink);font-size:.86rem;text-decoration:none}
+.sx .sx-gapr .k{flex:1;min-inline-size:0} .sx .sx-gapr b{font-weight:600} .sx .sx-gapr .go{display:grid;color:var(--faint)}
+.sx .sx-gapr:hover{background:var(--track)} .sx .sx-gapr:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.sx .sx-note{font-size:.82rem;color:var(--muted)}
+/* מסך "מצב" (lib/statusview.js): שורת תוצאות, מתג פילוח, כרטיס ברוחב מלא */
+.sx .sx-kpi.bad b{color:var(--red)}
+.sx .sx-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.sx .sx-fig{display:flex;flex-direction:column;gap:2px;min-block-size:44px;padding:8px;margin-inline:-8px 0;border-radius:var(--r-sm);color:var(--ink);text-decoration:none;min-inline-size:0}
+.sx .sx-fig:hover{background:var(--surface-2)} .sx .sx-fig:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.sx .sx-fig>b{font:600 1.5rem/1.05 var(--f-display);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;text-align:right} .sx .sx-fig>b i{font-style:normal;font-size:.6em;color:var(--muted)}
+.sx .sx-fig>span{font-size:.8rem;color:var(--ink)} .sx .sx-fig small{display:block;font-size:.72rem;color:var(--muted)}
+.sx .sx-by .sx-seg{display:flex} .sx .sx-by .sx-seg button{flex:1;justify-content:center;min-inline-size:0;padding-inline:8px}
+@media (min-width:760px){.sx .sx-ang>.sx-pnl.w6{grid-column:1/-1}}
+@media (min-width:1100px){.sx .sx-figs{max-inline-size:560px}}
+.sx .sx-hbmore{align-self:flex-start;min-block-size:44px;padding-inline:0;border:0;background:none;color:var(--muted);font:600 .82rem var(--f-body);cursor:pointer}
+
+/* משפך: שלבים + המרה בין שלבים */
+.sx .sx-fnl{display:flex;flex-direction:column}
+.sx .sx-fnr{display:grid;grid-template-columns:minmax(64px,30%) minmax(0,1fr) auto 14px;align-items:center;gap:10px;inline-size:100%;min-block-size:48px;padding:0 8px;margin-inline:-8px;
+  box-sizing:content-box;border:0;border-radius:var(--r-xs);background:transparent;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
+.sx .sx-fnr .k{font-size:.88rem;font-weight:500}
+.sx .sx-fnr .tk{block-size:28px;position:relative}
+.sx .sx-fnr .tk b{position:absolute;inset-block:0;inset-inline-start:0;inset-inline-end:auto;inline-size:var(--p,0%);min-inline-size:4px;border-radius:6px;background:var(--sx-c-open);opacity:calc(1 - var(--i,0) * .12)}
+.sx .sx-fnr.won .tk b{background:var(--sx-c-won);opacity:1}
+.sx .sx-fnr .v{font:600 .95rem var(--f-mono);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;min-inline-size:3ch;text-align:end}
+.sx .sx-fnr .go{color:var(--faint);opacity:.55}
+.sx .sx-fnr:hover{background:var(--surface-2)} .sx .sx-fnr:hover .go{opacity:1;color:var(--ink)}
+.sx .sx-fnr:active{background:var(--track)}
+.sx .sx-fnr:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.sx .sx-fnc{display:flex;align-items:center;gap:6px;block-size:22px;padding-inline-start:calc(30% + 10px);font:500 .72rem var(--f-mono);color:var(--faint)}
+.sx .sx-fnc svg{inline-size:12px;block-size:12px}
+.sx .sx-fnc .sx-n{color:var(--muted)}
+.sx .sx-fnc.drop .sx-n{color:var(--amber);font-weight:700}                             /* הנפילה הגדולה ביותר בלבד */
+
+/* מגמה חודשית: SVG רב-סדרתי. ציר זמן משמאל לימין גם ב-RTL (כמו viz.js) */
+.sx .sx-trend{inline-size:100%;block-size:auto;display:block;overflow:visible}
+.sx .sx-trend .ln{fill:none;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.sx .sx-trend .ln.o{stroke:var(--sx-c-open)} .sx .sx-trend .ln.w{stroke:var(--sx-c-won)} .sx .sx-trend .ln.l{stroke:var(--sx-c-lost);stroke-dasharray:4 4}
+.sx .sx-trend .pt{stroke:var(--card);stroke-width:2} .sx .sx-trend .pt.o{fill:var(--sx-c-open)} .sx .sx-trend .pt.w{fill:var(--sx-c-won)} .sx .sx-trend .pt.l{fill:var(--sx-c-lost)}
+.sx .sx-trend .base{stroke:var(--line);stroke-width:1}
+.sx .sx-trend .xl{font:500 10px var(--f-mono);fill:var(--faint)}
+.sx .sx-trend .xl.cur{fill:var(--ink);font-weight:700}
+.sx .sx-trend .vl{font:600 10px var(--f-mono);fill:var(--muted)}
+.sx .sx-trend .hit{fill:transparent;cursor:pointer}
+.sx .sx-trend .hit:hover,.sx .sx-trend .hit:focus-visible{fill:var(--surface-2);outline:0}
+.sx .sx-trend .hit[aria-pressed="true"]{fill:var(--sx-sel)}
+.sx .sx-trtip{display:flex;gap:12px;font:500 .78rem var(--f-mono);color:var(--muted);min-block-size:20px}
+.sx .sx-trtip b{color:var(--ink)}
+
+/* ---------- 6. סרגל סינון הלידים ---------- */
+/* שלוש שורות קבועות בטלפון במקום 6: חיפוש · מצב (מקטעים, גלילה) · 5 מסננים (גלילה). לא נשבר לשורות */
+.sx .sx-lf{gap:8px}
+.sx .sx-lf .search{min-block-size:44px}
+.sx .sx-lf .sx-lfs,.sx .sx-lf .sx-lg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
+.sx .sx-lf .sx-lfs::-webkit-scrollbar,.sx .sx-lf .sx-lg::-webkit-scrollbar{display:none}
+/* המצב כמקטעים (אותו .sx-seg כמו בתמונת מכירות). לשמור את סדר ה-DOM: מצב לפני המסננים */
+.sx .sx-lf .sx-lg.sx-seg{display:flex;margin-inline:0;padding-inline:2px;max-inline-size:100%;align-self:flex-start}
+/* מסנן בחירה: 40px נראה + אזור לחיצה 44 */
+.sx .sx-fsel{min-block-size:40px;padding:0 12px;gap:4px;font-size:.86rem;background:transparent;border-color:var(--line);position:relative}
+.sx .sx-fsel::after{content:"";position:absolute;inset:-2px 0}
+.sx .sx-fsel svg{inline-size:12px;block-size:12px}
+.sx .sx-fsel.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sx .sx-fclr{min-block-size:40px;font-size:.84rem;font-weight:600}
+/* מחשב: חיפוש + 5 מסננים בשורה אחת, מצב מתחת כמקטעים מחוברים */
+@media (min-width:1100px){
+  .sx .sx-lf{display:grid;grid-template-columns:minmax(240px,1fr) auto;grid-template-areas:"q f" "g g";align-items:center;column-gap:12px}
+  .sx .sx-lf .search{grid-area:q} .sx .sx-lf .sx-lfs{grid-area:f;margin:0;padding:0;overflow:visible}
+  .sx .sx-lf .sx-lg.sx-seg{grid-area:g;justify-self:start;margin:0;padding:2px}
+}
+/* סיכום מעל הרשימה: שורה אחת, בלי לשבור */
+.sx .sx-lsum:empty{display:none}
+/* תוספות אחרי צילום */
+.sx .sx-kpi .d.bad{color:var(--red);font-weight:600}                                  /* "4 תקועים" באריח פתוחים */
+.sx .sx-pnl .sx-trend{min-block-size:160px}
+@media (min-width:1100px){.sx .sx-pnl.w3 .sx-trend{min-block-size:260px}}
+
+/* גיליון הפעולות של שורה ("⋯"): אייקון לפני המילה */
+.sx-mi{flex:none;inline-size:36px;block-size:36px;border-radius:var(--r-sm);display:grid;place-items:center;background:var(--surface-2);color:var(--ink)}
+.sx-stlist a.lrow{color:inherit;text-decoration:none}
+.sx .sx-qk.dots svg,.sx .sx-mo svg{stroke-width:3.2}
+.sx .sx-fst{line-height:1}
+/* כרטיס ליד בחלונית הצד (מחשב): ארבעת הכפתורים בשורה אחת */
+@container sxcard (max-width:520px){body.ws .sx .sx-acts>.sx-opt{padding-inline:10px} body.ws .sx .sx-acts>.sx-opt.go{flex-basis:100%;max-inline-size:none}}
+body.ws .sx .sx-hero{container:sxcard / inline-size}
+/* טלפון: כל שורות הלידים באותו גובה. 1) שם 2) הצעד הבא, בשורה שלו 3) שלב · מי · אזור · שירות, ומתי בקצה.
+   הכפתורים (חיוג, "⋯") זה לצד זה מול שתי השורות הראשונות, לא מוסיפים גובה. ההעברה נכנסת לשורה 3 (שם האחראי) */
+body:not(.ws) .sx .sx-lrs:not(.sx-bulk) .sx-lr{display:block;padding:9px 16px 8px;min-block-size:0}
+body:not(.ws) .sx .sx-lr-g{grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:22px 20px 24px;column-gap:8px;row-gap:1px;align-items:center}
+body:not(.ws) .sx .sx-lrn,body:not(.ws) .sx .sx-lrl .t{grid-column:1/-1;padding-inline-end:0}
+body:not(.ws) .sx .q1 .sx-lrn,body:not(.ws) .sx .q1 .sx-lrl .t{margin-inline-end:44px}
+body:not(.ws) .sx .q2 .sx-lrn,body:not(.ws) .sx .q2 .sx-lrl .t{margin-inline-end:88px}
+body:not(.ws) .sx .sx-bulk .sx-lrn,body:not(.ws) .sx .sx-bulk .sx-lrl .t{margin-inline-end:0}
+body:not(.ws) .sx .sx-lrn{grid-row:1}
+body:not(.ws) .sx .sx-lrl{display:contents}
+body:not(.ws) .sx .sx-lrl .t{grid-row:2;font-size:.86rem;line-height:20px}
+body:not(.ws) .sx .sx-lrl .sx-tag{grid-row:3;grid-column:1}
+body:not(.ws) .sx .sx-lrm{grid-row:3;grid-column:2}
+body:not(.ws) .sx .sx-lrw{grid-row:3;grid-column:3;font-size:.78rem}
+body:not(.ws) .sx .sx-lr-g>span:empty{display:none}
+body:not(.ws) .sx .sx-qa{position:absolute;inset-block-start:7px;inset-inline-end:8px;flex-direction:row}
+/* סרגל המצב בטלפון: מספר מעל שם, כל ששת המצבים במסך אחד בלי גלילה */
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg{inline-size:100%;overflow:visible;border-radius:var(--r-md);gap:0;justify-content:space-between}
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg button{flex:1 1 auto;min-inline-size:44px;min-block-size:48px;padding:4px 5px;border-radius:calc(var(--r-md) - 2px);display:flex;flex-direction:column-reverse;align-items:center;justify-content:center;gap:1px;font-size:.74rem;line-height:1.2;white-space:nowrap}
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg button .sx-n{font-size:1rem;font-weight:600;color:inherit}
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg button.alert .sx-n{color:var(--red)}
+body:not(.ws) .sx .sx-lrl .snc,body.ws .sx .sx-lrm.ph{display:none}
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg button.alert{border:0;box-shadow:none}
+body:not(.ws) .sx .sx-lf .sx-lg.sx-seg button.alert[aria-pressed="true"]{box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 1px var(--hair)}
+/* תמונת מכירות: שורות הגרף הן קישורים לרשימה; מקרא "גדול · קטן" */
+.sx a.sx-hbr,.sx a.sx-fnr{text-decoration:none}
+.sx .sx-fnr .go{display:grid}
+.sx .sx-pnl>header{justify-content:space-between}
+.sx .sx-kpi .d{direction:rtl;font-family:var(--f-body);min-block-size:1.2em}
+.sx .sx-lgd{display:inline-flex;align-items:center;gap:6px;font-size:.74rem;color:var(--faint)} .sx .sx-lgd i{inline-size:3px;block-size:3px;border-radius:50%;background:currentColor}
+/* סדר המספרים = סדר המקרא (ימין לשמאל): הגדול ואז הקטן. רוחב קבוע = העמודות מתחילות ונגמרות באותו מקום */
+.sx .sx-hbr .v{display:grid;grid-template-columns:3ch 3.6ch;gap:4px;align-items:baseline;direction:rtl;text-align:start} .sx .sx-hbr .v small{margin:0;direction:ltr;unicode-bidi:isolate;text-align:right;font-size:.76rem}
+.sx .sx-hb.wide .sx-hbr .v{grid-template-columns:auto;min-inline-size:5.5ch} .sx .sx-hb.wide .sx-hbr .v small:empty{display:none}
+.sx .sx-trtip{flex-wrap:wrap;align-items:center;gap:4px 8px;font-family:var(--f-body);min-block-size:44px}
+.sx .sx-trtip>b{min-inline-size:4.5em}
+.sx .sx-tpl{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;padding-inline:10px;border-radius:var(--r-pill);color:var(--ink);text-decoration:none;font-weight:600}
+.sx a.sx-tpl{background:var(--surface-2)} .sx a.sx-tpl:hover{background:var(--track)} .sx .sx-tpl.z{color:var(--faint);font-weight:500}
+.sx .sx-tpl i{inline-size:8px;block-size:8px;border-radius:50%} .sx .sx-tpl.o i{background:var(--sx-c-open)} .sx .sx-tpl.w i{background:var(--sx-c-won)} .sx .sx-tpl.l i{background:var(--sx-c-lost)}
+.sx .sx-tpl.nod{font-weight:500;color:var(--muted)}
+.sx .sx-drl{border-color:var(--ink)} .sx .sx-drl svg{transform:none}
+.sx .sx-lrm .p:not(:empty)~.p:not(:empty)::before{content:" · "}
+/* האחראי בשורה = כפתור ההעברה. שטח הלחיצה 44 בלי להגביה את השורה */
+.sx .sx-ow{position:relative;z-index:1;flex:none;display:inline-flex;align-items:center;gap:4px;block-size:22px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--ink);font:600 .74rem/1 var(--f-body);cursor:pointer;vertical-align:middle}
+.sx .sx-ow svg{inline-size:12px;block-size:12px;color:var(--muted)}
+.sx .sx-ow::before{content:"";position:absolute;inset:-11px -4px}
+.sx .sx-ow:hover{background:var(--surface-2);border-color:var(--faint)} .sx .sx-ow:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.sx .sx-lrm .sx-ow+.p:not(:empty)::before,.sx .sx-lrm .sx-ow+.p:empty+.p:not(:empty)::before{content:"";margin-inline-start:6px}
+.sx .sx-lrm:has(.p),.sx .sx-lrm>span:has(>.p){overflow:visible;min-inline-size:0} .sx .sx-lrm>span:has(>.p){display:flex;align-items:center}   /* שטח הלחיצה של האחראי יוצא מהשורה; הטקסט נחתך בפריט */
+.sx .sx-lrm .p:not(.sx-ow){white-space:pre;overflow:hidden;text-overflow:ellipsis;min-inline-size:0} .sx .sx-lrm .p:not(:last-child){flex:none}
+.sx .sx-ball{flex:none;min-block-size:44px;padding-inline:10px;border:0;background:none;color:var(--muted);font:600 .86rem var(--f-body);cursor:pointer;white-space:nowrap} .sx .sx-ball:hover{color:var(--ink)}
+body:not(.ws) .sx .sx-bulk .sx-lr{padding:9px 16px 8px 6px;padding-inline:6px 16px;min-block-size:0}
+
+/* 15/12 call-log: גיליון השיחה, ציר הזמן ללקוח, הסיכום האחרון בכרטיס */
+.sx-cl1{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-block-start:14px}
+.sx-cl1>.sx-opt{min-block-size:52px;font-weight:600;white-space:normal}
+#sheet #clsum{min-block-size:88px}
+#sheet #clsum[aria-invalid=true]{border-color:var(--bad)}
+#sheet .sx-pick .chip{min-block-size:44px}
+.sx-lastsum{margin:0 0 10px;padding-block:8px;padding-inline:12px;border-inline-start:3px solid var(--line);color:var(--ink);font-size:.92rem;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sx-lastsum small{display:block;color:var(--muted);font-size:.76rem}
+.sx-miss{inline-size:100%;text-align:start;font:inherit}
+.tlx{display:flex;flex-direction:column}
+.tl-r{display:flex;gap:10px;align-items:flex-start;inline-size:100%;min-block-size:44px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
+.tlx>.tl-r:first-child{border-top:0}
+.tl-r .grow{min-inline-size:0;display:flex;flex-direction:column;gap:2px}
+.tl-r b{font-weight:600;font-size:.9rem}
+.tl-r small{color:var(--muted);font-size:.78rem}
+.tl-t{font-size:.88rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.tl-d{inline-size:40px;flex:none;color:var(--faint);font-size:.76rem;padding-top:2px;font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate;text-align:end}
+.tl-ic{flex:none;color:var(--muted);padding-top:1px}
+.tl-r.quiet{opacity:.65}
+.tl-r.k-job .tl-ic,.tl-r.k-survey .tl-ic{color:var(--ink)}
+.tl-miss{align-self:flex-start;font-size:.74rem;font-weight:600;color:var(--warn,#a86a00);background:var(--warnbg,#fff4dd);border-radius:6px;padding:1px 6px}
+.tl-noise>summary{font-weight:500}
+.tl-state{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.tl-last{margin:0;font-size:.95rem;line-height:1.45;overflow-wrap:anywhere}
+.tl-facts{display:flex;flex-wrap:wrap;gap:8px 18px}
+.tl-facts span{display:flex;flex-direction:column}
+.tl-facts small{color:var(--muted);font-size:.74rem}
+.tl-facts b{font-weight:600;font-size:.86rem}
+.tl-full{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.5}
+.cl-tl .tlx{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:0 14px}
+#sheet .vmic{min-block-size:44px;min-inline-size:44px;justify-content:center;align-items:center}
+#sheet .cl-ta{position:relative}
+#sheet .cl-ta textarea{padding-inline-end:52px}
+#sheet .cl-ta .vmic{position:absolute;inset-inline-end:6px;inset-block-end:6px;margin:0}
+#otl .tlx{padding:0}

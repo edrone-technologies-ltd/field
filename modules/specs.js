@@ -27,6 +27,13 @@ const fmtD = v => v ? `${nf(v)} ${v === 1 ? 'יום' : 'ימים'}` : 'ימים?
 const HEB = 'אבגדהוזחטיכלמנסעפצקרשת';
 export const optLabel = i => `אפשרות ${HEB[i] || i + 1}׳`;   // אפשרויות הצעה: א׳ = ההצעה הבסיסית
 const STAT = { new: ['', 'לא מולא'], draft: ['warn', 'טיוטה'], done: ['ok', 'הושלם'] };
+// 435: אפיון שזוהה כבוצע (ימים / תמונות / הערות) והסוקר עוד לא סימן "הושלם" — הליד כבר עבר ל"אפיון בוצע"; "סיום אפיון" מוריד את הדגל
+const statOf = x => x?.auto_unapproved && x.status !== 'done' ? ['warn', 'בוצע, לא אושר ע״י הסוקר'] : STAT[x?.status || 'new'];
+async function markAuto(data) {
+  const ids = (data?.buildings || []).map(b => b.spec?.id).filter(Boolean); if (!ids.length) return;
+  const { data: A } = await sb.from('spec_survey_auto').select('spec_id').in('spec_id', ids).then(r => r, () => ({ data: [] }));   // לפני 435: אין טבלה = אין דגל
+  const S = new Set((A || []).map(x => x.spec_id)); data.buildings.forEach(b => { if (b.spec) b.spec.auto_unapproved = S.has(b.spec.id); });
+}
 
 // ---------- נתונים (עם מטמון לעבודה בלי קליטה) ----------
 const SITES_SEL = 'id,slug,name,subtitle,cover_path,contact_name,contact_phone,group_word,classification,kind,site_lead_private(lead_group,lead_stage,lead_owner),visit_date,service,merged_into,monday_spec_item_id,lat,lng,buildings(id,specs(status,days_expected)),projects(status_label,monday_group,closed_summary)';
@@ -50,11 +57,28 @@ const SITE_FULL = SITE_COLS + ',site_lead_private(lead_notes,lead_stage,lead_gro
 const leadPriv = x => { Object.assign(x, { lead_notes: null, lead_stage: null, lead_group: null, lead_owner: null }, [].concat(x.site_lead_private || [])[0] || {}); delete x.site_lead_private; return x; };
 const prepSite = data => { leadPriv(data); data.buildings.sort((a, b) => a.sort - b.sort);
   data.buildings.forEach(b => { b.plan_images.sort((x, y) => x.sort - y.sort); b.spec = b.specs?.[0] || b.specs || null; }); return data; };
+// 434: בטבלה הסכום בטקסט החופשי שמור מוסווה ([סכום]). לשותף בלבד: המקור, לשדות שעדיין תואמים (text_private_for). שרת בלי 434: נשאר כמו שהוא
+async function origFor(sites) {
+  if (!isPartner() || !sites.length) return;
+  const put = async (tbl, list) => {
+    for (let i = 0; i < list.length; i += 200) {
+      const part = list.slice(i, i + 200);
+      const { data, error } = await sb.rpc('text_private_for', { p_tbl: tbl, p_ids: part.map(x => x.id) });
+      if (error) return;
+      const m = new Map((data || []).map(r => [r.row_id, r.patch]));
+      part.forEach(x => { if (m.has(x.id)) Object.assign(x, m.get(x.id)); });
+    }
+  };
+  try {
+    await put('sites', sites);
+    await put('specs', sites.flatMap(s => s.buildings.map(b => b.spec).filter(Boolean)));
+  } catch { /* בלי קליטה / שרת ישן: הטקסט המוסווה */ }
+}
 async function fetchSite(slug) {
   try {
     const { data, error } = await sb.from('sites').select(SITE_FULL).eq(/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(slug) ? 'id' : 'slug', slug).single();   // קישור לפי מזהה (שולחן ניהול, Ctrl+K) עובד גם הוא
     if (error) throw error;
-    prepSite(data); await cache.set('site:' + slug, data); return data;
+    prepSite(data); await origFor([data]); await markAuto(data); await cache.set('site:' + slug, data); return data;
   } catch { return await cache.get('site:' + slug); }
 }
 // עבודה בלי קליטה: פרטי הלידים שלפני סיור נשמרים בטלפון מראש (שאילתה אחת, אותו מטמון של fetchSite)
@@ -63,7 +87,8 @@ async function prefetchSites(slugs) {
   try {
     const { data, error } = await sb.from('sites').select(SITE_FULL).in('slug', slugs);
     if (error) throw error;
-    for (const x of data || []) await cache.set('site:' + x.slug, prepSite(x));
+    const list = (data || []).map(prepSite); await origFor(list);
+    for (const x of list) await cache.set('site:' + x.slug, x);
   } catch { /* בלי קליטה — נשאר מה שיש */ }
 }
 
@@ -463,7 +488,7 @@ export async function renderSite(el, slug, tab = 'b') {
   const groups = [...new Set(s.buildings.map(b => b.group_label || ''))];
   body.innerHTML = groups.map(g => `${g ? `<h3 class="sh">${esc(s.group_word)} ${esc(g)}</h3>` : ''}<div class="list">${
     s.buildings.filter(b => (b.group_label || '') === g).map(b => {
-      const [c, t] = STAT[b.spec?.status || 'new'];
+      const [c, t] = statOf(b.spec);
       const meta = [b.facade_area_m2 ? nf(b.facade_area_m2) + ' מ״ר' : null, b.floors ? nf(b.floors) + ' קומות' : null, b.spec?.days_expected ? nf(b.spec.days_expected) + ' ימים' : null].filter(Boolean).join(' · ');
       const th = b.plan_images[0] && thumbs[b.plan_images[0].storage_path];
       return `<button class="item" data-b="${b.id}">${th ? `<img src="${esc(th)}" alt="">` : ''}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.subtitle ? b.subtitle + ' · ' : '')}${meta}</small></span><span class="pill ${c}">${t}</span></button>`;
@@ -539,7 +564,7 @@ export async function renderBuilding(el, slug, bid) {
   if (editable && WASH && form.material == null && !/פנלים|סולאר/.test(svc)) form.material = MAT_DEF;   // נשמר עם השינוי הראשון / סיום — פתיחה בלבד לא הופכת לטיוטה
   const plans = await signedUrls('plans', b.plan_images.map(p => p.storage_path));
   const chips = (k, opts) => `<div class="chips">${opts.map(o => `<button type="button" class="chip" data-g="${k}" data-v="${esc(o)}" aria-pressed="${form[k] === o}">${esc(o)}</button>`).join('')}</div>`;
-  const [sc, st] = STAT[spec.status];
+  const [sc, st] = statOf(spec);
   // חזיתות לספירת ימים: גיליונות "חזית …" מהתכנית; אם אין — 4 כיווני מצפן. הכיוון נגזר מהשם (לתכנון לפי השמש)
   const dirOf = t => FACES.find(f => String(t || '').includes(f)) || null;
   const imgs = b.plan_images.filter(p => /חזית/.test(p.title || ''));
@@ -933,7 +958,7 @@ export async function renderBuilding(el, slug, bid) {
     patch.surveyor_id = spec.surveyor_id || state.user.id;
     await enqueue({ kind: 'update', table: 'specs', rowId: spec.id, patch });
     Object.assign(spec, patch); b.spec = spec; if (patch.floors != null) b.floors = patch.floors; await cache.set('site:' + slug, s);
-    dirty = false; const [c2, t2] = STAT[patch.status]; const p = $('#stp'); if (p) { p.className = 'pill ' + c2; p.textContent = t2; }
+    dirty = false; const [c2, t2] = statOf(spec); const p = $('#stp'); if (p) { p.className = 'pill ' + c2; p.textContent = t2; }
     if (!quiet) toast(navigator.onLine ? (done ? 'האפיון הושלם ונשמר' : 'נשמר') : 'נשמר בטלפון · יישלח כשתחזור קליטה');
   }
   if (editable) {

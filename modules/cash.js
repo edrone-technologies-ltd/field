@@ -77,7 +77,7 @@ export function shell(el, tab, ctx) {
   return el.querySelector('#csb');
 }
 const oops = (t, retry = true) => `<div class="oops" role="alert"><span class="oops-ic">${icon(navigator.onLine ? 'alert' : 'sync', 28)}</span><b>${t}</b>${retry ? `<button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button>` : ''}</div>`;
-const staleNote = at => `<p class="cs-stale">אין חיבור · המספרים נכונים ל-<bdi dir="ltr" class="num">${new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>`;
+const staleNote = (at, retry = false) => `<p class="cs-stale">${navigator.onLine ? 'לא התעדכן' : 'אין חיבור'} · המספרים נכונים ל-<bdi dir="ltr" class="num">${new Date(at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi>${retry && navigator.onLine ? ` <button type="button" class="btn ghost sm" data-retry>${icon('sync', 16)} לנסות שוב</button>` : ''}</p>`;
 
 export async function renderCash(el, sub = '', arg = '') {
   if (!isPartner()) { replaceHash('#/', true); return; }   // לא שותף: בית, בלי הודעה
@@ -100,8 +100,9 @@ async function renderFlow(el) {
   // 387: ארבעה פרמטרים (קצב רגיל, "אם ישלם"). שרת לפני 387: החתימה הישנה, בלי השכבות
   const view1 = () => sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe, p_at_risk: S.ar, p_run_rate: S.rr })
     .then(r => missing(r.error) ? sb.rpc('cash_view', { p_scenario: S.sc, p_pipeline: S.pipe }) : r).then(r => r, e => ({ error: e }));
-  // 400: עומס רגעי בשרת (statement timeout, 57014) — ניסיון שני אחד לבד, לפני כרטיס "לא נטען"
-  const view = () => view1().then(r => r.error?.code === '57014' ? view1() : r);
+  // ניסיון שני לבד רק כשהבקשה לא הגיעה לשרת (תקלת רשת). השרת עצר מרוב זמן (57014) = מיד "לא נטען" + "לנסות שוב": ניסיון שקט מכפיל עומס ומשאיר שלד 16 שניות
+  const netErr = e => navigator.onLine && e && !e.code && /failed to fetch|load failed|networkerror/i.test(e.message || '');
+  const view = () => view1().then(r => netErr(r.error) ? view1() : r);
   const [{ data, error }, ac] = await Promise.all([view(),
     sb.rpc('cash_accounts').then(r => r, e => ({ error: e })),   // לפני 381: בלי חשבונות, בשקט
     sb.rpc('cash_reco_states').then(r => { if (!r.error) { P.setServer(r.data); wr('reco', r.data); } }, () => {}),   // לפני 382: סימונים בטלפון בלבד
@@ -111,7 +112,7 @@ async function renderFlow(el) {
   if (error || !C.okView(data) && data?.state !== 'no_bank') {
     if (gone(error)) { replaceHash('#/', true); return; }
     if (error) noteErr(error, 'cash');
-    if (S.v) { paint(el, b, S.v, true); return; }
+    if (S.v) { paint(el, b, S.v, true); b.querySelector('.cs-stale [data-retry]')?.addEventListener('click', () => renderFlow(el)); return; }
     b.innerHTML = oops(missing(error) ? 'התזרים עוד לא פעיל בשרת' : navigator.onLine ? 'התזרים לא נטען' : 'אין קליטה כרגע', !missing(error));
     b.querySelector('[data-retry]')?.addEventListener('click', () => renderFlow(el));
     return;
@@ -288,7 +289,7 @@ function paint(el, b, v, stale = false) {
       <button type="button" class="cs-wk-nav next" data-dd="-1" aria-label="יום קודם" ${di === 0 ? 'disabled' : ''}>${icon('chev', 18)}</button></div>
     ${stepNote(v, dd.d, acct)}<div class="cs-lns">${dl.map(l => lineRow(l, acct, AC, today)).join('') || '<p class="muted cs-none">אין תנועות ביום הזה</p>'}</div>
     <div class="cs-add"><button type="button" class="btn sm ghost" data-add="out">+ תשלום</button><button type="button" class="btn sm ghost" data-add="in">+ תקבול</button></div></div>`;
-  b.innerHTML = `${stale ? staleNote(v._at || v.as_of) : ''}${wi}<div class="cs-grid cs-g3 mood-${mood}"><section class="cs-stage" aria-label="תזרים">${hero}${chart}${storyH}</section><div class="cs-a">${chips}${recH}${whyP}</div><div class="cs-c">${day}</div><div class="cs-l">${risk}${debts}</div></div>`;
+  b.innerHTML = `${stale ? staleNote(v._at || v.as_of, true) : ''}${wi}<div class="cs-grid cs-g3 mood-${mood}"><section class="cs-stage" aria-label="תזרים">${hero}${chart}${storyH}</section><div class="cs-a">${chips}${recH}${whyP}</div><div class="cs-c">${day}</div><div class="cs-l">${risk}${debts}</div></div>`;
   const hz = $('#cshz', b);
   const draw = () => { if (!hz.isConnected) return;
     const W = Math.max(260, hz.clientWidth), H = innerWidth >= 1024 ? 360 : 300;

@@ -1,6 +1,6 @@
 // Service worker: האפליקציה נפתחת גם בלי קליטה, ותמונות שכבר נצפו זמינות מהטלפון.
-const VERSION = 'edrone-field-v190';
-const SHELL = ['./', 'index.html', 'tour/ops.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'mark.png', 'mark.svg', 'favicon-32.png', 'apple-touch-icon.png', 'fonts/heebo-hebrew.woff2', 'fonts/heebo-latin.woff2', 'fonts/mono-latin.woff2', 'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2', 'img/empty.webp', 'img/login.webp', 'img/welcome.webp', 'lib/agreements.js', 'lib/audit.js', 'lib/avail.js', 'lib/bgnote.js', 'lib/branches.js', 'lib/bulk.js', 'lib/capture.js', 'lib/cash.js', 'lib/cashnotes.js', 'lib/cashplan.js', 'lib/clientmsg.js', 'lib/contacts.js', 'lib/core.js', 'lib/daytype.js', 'lib/facade.js', 'lib/fleet.js', 'lib/gates.js', 'lib/handoff.js', 'lib/issue.js', 'lib/km.js', 'lib/labor.js', 'lib/mic.js', 'lib/movewarn.js', 'lib/night.js', 'lib/oppev.js', 'lib/oppmoney.js', 'lib/pay.js', 'lib/photo.js', 'lib/qr.js', 'lib/quick.js', 'lib/readiness.js', 'lib/reasons.js', 'lib/report.js', 'lib/service.js', 'lib/share.js', 'lib/store.js', 'lib/sun.js', 'lib/track.js', 'lib/trials.js', 'lib/viewer.js', 'lib/views.js', 'lib/viz.js', 'lib/ws.js', 'lib/wx.js', 'modules/activity.js', 'modules/admin.js', 'modules/agenda.js', 'modules/appreports.js', 'modules/attendance.js', 'modules/attention.js', 'modules/board.js', 'modules/calc2.js', 'modules/cash.js', 'modules/cashbank.js', 'modules/cashexplore.js', 'modules/chat.js', 'modules/clientreport.js', 'modules/clients.js', 'modules/closereq.js', 'modules/compliance.js', 'modules/costs.js', 'modules/dayadmin.js', 'modules/decks.js', 'modules/defects.js', 'modules/desk.js', 'modules/dispatch.js', 'modules/eq.js', 'modules/equipment.js', 'modules/expenses.js', 'modules/files.js', 'modules/formreq.js', 'modules/home.js', 'modules/inbox.js', 'modules/knowledge.js', 'modules/leadinfo.js', 'modules/live.js', 'modules/login.js', 'modules/logs.js', 'modules/maint.js', 'modules/master.js', 'modules/mgmt.js', 'modules/news.js', 'modules/onboarding.js', 'modules/ops.js', 'modules/pcost.js', 'modules/pfiles.js', 'modules/plan.js', 'modules/prestart.js', 'modules/projects.js', 'modules/purchase.js', 'modules/repairs.js', 'modules/reports.js', 'modules/sales-health.js', 'modules/sales.js', 'modules/scope.js', 'modules/signoff.js', 'modules/specs.js', 'modules/staff.js', 'modules/survey-req.js', 'modules/tasks.js', 'modules/today.js', 'modules/tour.js', 'modules/visits.js', 'modules/weather.js', 'modules/welcome.js', 'modules/wizard.js', 'modules/zones.js'];
+const VERSION = 'edrone-field-v191';
+const SHELL = ['./', 'index.html', 'tour/ops.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'mark.png', 'mark.svg', 'favicon-32.png', 'apple-touch-icon.png', 'fonts/heebo-hebrew.woff2', 'fonts/heebo-latin.woff2', 'fonts/mono-latin.woff2', 'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2', 'img/empty.webp', 'img/login.webp', 'img/welcome.webp', 'lib/agreements.js', 'lib/audit.js', 'lib/avail.js', 'lib/bgnote.js', 'lib/branches.js', 'lib/bulk.js', 'lib/capture.js', 'lib/cash.js', 'lib/cashnotes.js', 'lib/cashplan.js', 'lib/clientmsg.js', 'lib/contacts.js', 'lib/core.js', 'lib/daytype.js', 'lib/facade.js', 'lib/fillui.js', 'lib/fleet.js', 'lib/gates.js', 'lib/handoff.js', 'lib/issue.js', 'lib/km.js', 'lib/labor.js', 'lib/lists.js', 'lib/mic.js', 'lib/movewarn.js', 'lib/night.js', 'lib/oppev.js', 'lib/oppmoney.js', 'lib/pay.js', 'lib/photo.js', 'lib/qr.js', 'lib/quick.js', 'lib/readiness.js', 'lib/reasons.js', 'lib/report.js', 'lib/salesfacts.js', 'lib/service.js', 'lib/share.js', 'lib/statusview.js', 'lib/store.js', 'lib/sun.js', 'lib/timeline.js', 'lib/track.js', 'lib/trials.js', 'lib/viewer.js', 'lib/views.js', 'lib/viz.js', 'lib/ws.js', 'lib/wx.js', 'modules/activity.js', 'modules/admin.js', 'modules/agenda.js', 'modules/appreports.js', 'modules/attendance.js', 'modules/attention.js', 'modules/board.js', 'modules/calc2.js', 'modules/calllog.js', 'modules/cash.js', 'modules/cashbank.js', 'modules/cashexplore.js', 'modules/chat.js', 'modules/clientreport.js', 'modules/clients.js', 'modules/closereq.js', 'modules/compliance.js', 'modules/costs.js', 'modules/datafill.js', 'modules/dayadmin.js', 'modules/decks.js', 'modules/defects.js', 'modules/desk.js', 'modules/dispatch.js', 'modules/eq.js', 'modules/equipment.js', 'modules/expenses.js', 'modules/files.js', 'modules/formreq.js', 'modules/home.js', 'modules/inbox.js', 'modules/knowledge.js', 'modules/leadinfo.js', 'modules/lists.js', 'modules/live.js', 'modules/login.js', 'modules/logs.js', 'modules/maint.js', 'modules/master.js', 'modules/mgmt.js', 'modules/news.js', 'modules/onboarding.js', 'modules/ops.js', 'modules/pcost.js', 'modules/pfiles.js', 'modules/plan.js', 'modules/prestart.js', 'modules/projects.js', 'modules/purchase.js', 'modules/repairs.js', 'modules/reports.js', 'modules/sales-health.js', 'modules/sales-stats.js', 'modules/sales.js', 'modules/scope.js', 'modules/signoff.js', 'modules/specs.js', 'modules/staff.js', 'modules/survey-req.js', 'modules/tasks.js', 'modules/today.js', 'modules/tour.js', 'modules/visits.js', 'modules/weather.js', 'modules/welcome.js', 'modules/wizard.js', 'modules/zones.js'];
 
 // קבצי הגרסה נשמרים בהתקנה ישירות מהשרת, כך שכל הגרסה עקבית: cache: 'reload' עוקף את מטמון הדפדפן, ו-?v=גרסה עוקף את ה-CDN של GitHub,
 // שבדקות הראשונות אחרי פרסום יכול להגיש קובץ ישן (v144: core.js ישן נשמר בטלפון, ומסכים חדשים לא נפתחו עד הגרסה הבאה)
@@ -167,6 +167,12 @@ async function swAuth(d, A, force) {
   return self.navigator?.locks?.request ? navigator.locks.request('lock:edrone-field-auth', refresh) : refresh();
 }
 // זמן הפעולה בטלפון (db/244) — כמו rpcArgs ב-lib/core.js
+// השרת ענה 200 אבל לא ביצע: {ok:false, missing:[{label}]} או {ok:false, confirm, last}. עד 15/12 זה נחשב "נשלח" והפריט נמחק מהתור בלי הודעה
+// (opp_act, opp_log_activity, handoff_fix_save, day_km, drone_log_summary). עכשיו: סירוב מפורש, כמו PT409. מוצג עם הסיבה, לא חוסם את הבאים, לא נשלח שוב לבד
+// אותה פונקציה ב-lib/core.js
+const refusal = d => !d || typeof d !== 'object' || d.ok !== false ? null
+  : d.confirm === 'below_last' ? `הק״מ נמוך מהקריאה האחרונה (${d.last})`
+  : (Array.isArray(d.missing) ? d.missing.map(x => x?.label || '').filter(Boolean).join(' · ') : '') || 'השרת לא קיבל את השינוי';
 const rpcArgs = it => ['set_day_hours', 'confirm_day', 'day_end_shifts'].includes(it.fn) && it.args && it.args.t == null && it.at ? { ...it.args, t: new Date(it.at).toISOString() } : it.args;
 const qKeys = it => [it.qk || (it.kind === 'update' ? `${it.table}:${it.rowId}` : it.kind === 'insert' ? `${it.table}:${it.row?.id}` : it.kind === 'photo' ? `photos:${it.photoId}` : it.kind === 'rpc' ? `rpc:${it.fn}:${it.args?.d || ''}` : `file:${it.path}`), it.meta?.issue_id && `issues:${it.meta.issue_id}`].filter(Boolean);
 async function replay() {
@@ -174,7 +180,7 @@ async function replay() {
   try {
     const A = await itx(d, 'cache', 'readonly', st => st.get('sw-auth')); if (!A?.s) return;
     let s = await swAuth(d, A); if (!s?.access_token) return;
-    const me = s.user?.id; let sent = 0;
+    const me = s.user?.id; let sent = 0, held = 0;
     const H = () => ({ apikey: A.anon, authorization: 'Bearer ' + s.access_token });
     const go = async (url, init, size = 0, again = true) => {
       const ac = new AbortController(), t = setTimeout(() => ac.abort(), 30000 + size / 3);
@@ -223,6 +229,7 @@ async function replay() {
       .sort((a, b) => a.at - b.at || (a.n || 0) - (b.n || 0)).sort((a, b) => (a.kind === 'photo') - (b.kind === 'photo'));
     const failed = new Set(), keep = it => itx(d, 'outbox', 'readwrite', st => st.put({ ...it, error: 'אין קליטה' })).catch(() => {});
     for (const it of all) {
+      if (it.stuck && it.perm) continue;   // השרת סירב: מחכה למשתמש, ולא חוסם את הבאים (כמו drain ב-core.js)
       if (it.soft) continue;   // דיווח על בעיה (lib/report.js) — רק האפליקציה שולחת; לא עוצר את שאר התור
       if (qKeys(it).some(k => failed.has(k))) continue;
       if (it.stuck || it.tries) { failed.add(qKeys(it)[0]); continue; }   // נכשל בעבר — האפליקציה מטפלת (ומה שאחריו על אותה רשומה מחכה)
@@ -233,7 +240,9 @@ async function replay() {
       else if (it.kind === 'delete') { const q = Object.entries(it.match || {}).map(([k, v]) => `${encodeURIComponent(k)}=eq.${encodeURIComponent(v)}`).join('&'); if (!q) break;
         // 0 שורות = כבר נמחקה, או שאין הרשאה (RLS מחזיר 0 בשקט) — משאירים לאפליקציה שתבדוק
         const r = await go(`${A.url}/rest/v1/${it.table}?${q}`, { method: 'DELETE', headers: { prefer: 'return=representation' } }); if (!r.ok || !(await r.json()).length) break; }
-      else if (it.kind === 'rpc') { const r = await go(`${A.url}/rest/v1/rpc/${it.fn}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rpcArgs(it) || {}) }); if (!r.ok) break; }
+      else if (it.kind === 'rpc') { const r = await go(`${A.url}/rest/v1/rpc/${it.fn}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rpcArgs(it) || {}) }); if (!r.ok) break;
+        const b = r.status === 204 ? null : await r.json().catch(() => null), no = refusal(b);   // 200 עם {ok:false}: הפריט נשאר, עם הסיבה
+        if (no) { await itx(d, 'outbox', 'readwrite', st => st.put({ ...it, tries: (it.tries || 0) + 1, perm: true, error: no, confirm: b.confirm || undefined, stuck: `${no} · נשמר בטלפון, לא נשלח` })); held++; continue; } }
       else if (it.kind === 'file') { try { await upload(it.path, it.blob, it.type || 'application/octet-stream', it); } catch (err) { if (err instanceof NetErr) { await keep(it); throw err; } break; } }
       else if (it.kind === 'photo') {
         try { await upload(it.path, it.blob, it.blob?.type || 'image/jpeg', it);
@@ -243,6 +252,6 @@ async function replay() {
       } else break;
       await itx(d, 'outbox', 'readwrite', st => st.delete(it.id)); sent++;
     }
-    if (sent) (await clients.matchAll({ includeUncontrolled: true })).forEach(c => c.postMessage({ t: 'sent', n: sent }));
+    if (sent || held) (await clients.matchAll({ includeUncontrolled: true })).forEach(c => c.postMessage({ t: 'sent', n: sent }));
   } finally { d.close(); }
 }

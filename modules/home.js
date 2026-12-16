@@ -56,7 +56,9 @@ async function surveyAsks() {
   const { data: T, error } = await sb.from('tasks').select('id,site_id,due,sites(slug,name)').like('auto_key', 'survey:%').not('status', 'in', '(done,dropped)').limit(50);
   if (error) return null;
   const ids = [...new Set((T || []).map(t => t.site_id).filter(Boolean))];
-  const { data: B } = ids.length ? await sb.from('site_briefs').select('site_id,body,at').in('site_id', ids).order('at', { ascending: false }) : { data: [] };
+  // 433: תדריכים מסוננים מהשרת (סכום רק לשותף). שרת לפני 433: קריאה ישירה כמו קודם
+  let { data: B, error: eB } = ids.length ? await sb.rpc('site_briefs_for', { p_sites: ids }) : { data: [] };
+  if (eB && /site_briefs_for|does not exist|schema cache/.test(eB.message || '')) ({ data: B } = await sb.from('site_briefs').select('site_id,body,at').in('site_id', ids).order('at', { ascending: false }));
   return (T || []).filter(t => t.sites?.slug).map(t => {
     const lines = (B || []).filter(b => b.site_id === t.site_id).flatMap(b => String(b.body || '').split('\n'));
     const info = SV_LBL.map(([k, l]) => { const x = lines.find(y => y.startsWith(k + ':')); return x ? `${l}: ${x.slice(k.length + 1).trim()}` : ''; }).filter(Boolean).join(' · ');

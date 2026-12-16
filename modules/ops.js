@@ -112,7 +112,7 @@ export async function renderOps(el) {
   // לא בוצע בלי יום חלופי (מיד): למגש / יום חלופי / "לא צריך"
   for (const x of tray || []) issues.push({ tone: 'warn', ic: 'calendar', ds: [x.day], t: `${x.legacy ? 'בוטל' : 'לא בוצע'} בלי יום חלופי · ${shortName(x.project || '')}`,
     s: `${dm(x.day)} · ${x.label}${x.suggest ? ' · פנוי ' + dm(x.suggest) : ''}`,
-    act: () => x.legacy ? RD.notDoneSheet({ id: x.id, day: x.day, project: x.project }, () => renderOps(el)) : RD.replaceSheet({ id: x.id, day: x.day, project: x.project, label: x.label, suggest: x.suggest }, () => renderOps(el)) });
+    act: () => x.legacy ? RD.notDoneSheet({ id: x.id, day: x.day, project: x.project }, () => renderOps(el)) : RD.replaceSheet({ id: x.id, day: x.day, project: x.project, reason: x.reason, label: x.label, suggest: x.suggest }, () => renderOps(el)) });
   // תקלה קריטית מהשטח: הקשה = גיליון עם "טופל" (ומה נעשה) או מעבר ליום עצמו
   const KIND = { equipment: 'ציוד', site: 'אתר', safety: 'בטיחות', near_miss: 'כמעט תאונה', other: 'תקלה' };
   // חריג בבדיקה לפני עבודה: הצוות באתר ומחכה — ראשון ברשימה, והקשה = "כשיר לעבוד" / "השבתה"

@@ -17,7 +17,7 @@ const M = {
   repeat: ['לקוחות חוזרים', '%', false, 'עוד אין לקוח עם יותר מעבודה אחת', 'לקוחות שזכינו בהם'],
   missing: ['חסרים פרטים', '', true, 'לא חסר כלום', 'שאלה אחת לכל שורה'],
   closed_30: ['הצעות פתוחות מעל 30 יום', '', true, '', ''],
-  stuck: ['לידים תקועים', '', true, 'אין לידים תקועים', 'בלי פעולה מעבר לזמן של השלב'],
+  stuck: ['מעל הזמן בשלב', '', true, 'אף ליד לא עבר את הזמן', 'בלי פעולה מעבר לזמן של השלב'],
   no_next: ['בלי צעד הבא', '', true, 'לכל ליד יש צעד הבא', 'מה הצעד הבא?'],
   no_contact: ['בלי איש קשר', '', true, 'לכל ליד יש איש קשר', 'מי איש הקשר?'],
   no_hp: ['לקוחות בלי ח"פ', '', true, 'לכל הלקוחות יש ח"פ', 'מה הח"פ?'],
@@ -50,7 +50,7 @@ export async function healthView(box) {
   const D = data, mx = Object.fromEntries((D.metrics || []).map(m => [m.k, m]));
   // 219: כמה עם סכום = n פחות הרשימה (מספר מדויק ל"X מתוך N")
   if (mx.amount?.n != null) mx.amount.x = { ...(mx.amount.x || {}), w: Math.max(0, mx.amount.n - (D.lists?.amount || []).length) };
-  if (H.sel && !mx[H.sel] && !['morning', 'forecast', 'fields', 'loss', 'moves'].includes(H.sel)) H.sel = null;
+  if (H.sel && !mx[H.sel] && !['morning', 'forecast', 'fields', 'moves'].includes(H.sel)) H.sel = null;
   if (H.sel === 'moves' && !MV0?.ok && !(MV0?.weeks > 0)) H.sel = null;
   const tile = k => { const m = mx[k], [t, u] = M[k], v = m?.v;
     const d = v == null || m.prev == null ? null : v - m.prev;
@@ -75,10 +75,10 @@ export async function healthView(box) {
     ${fcStrip()}${mvStrip()}
     <div class="hl-g" role="group" aria-label="מדדים">${ORDER.map(tile).join('')}</div>
     <details class="fold hl-x"${ORDER2.includes(H.sel) ? ' open' : ''}><summary><span class="sh">עוד מדדים</span></summary><div class="hl-g">${ORDER2.map(tile).join('')}</div></details>
-    <div class="hl-more"><button type="button" class="chip sm" data-k="fields" aria-pressed="${H.sel === 'fields'}">שדות · שיעור מילוי</button><button type="button" class="chip sm" data-k="loss" aria-pressed="${H.sel === 'loss'}">סיבות הפסד · רבעון</button></div>
+    <div class="hl-more"><button type="button" class="chip sm" data-k="fields" aria-pressed="${H.sel === 'fields'}">שדות · שיעור מילוי</button><a class="chip sm" href="#/sales/stats/p=3">סיבות הפסד</a></div>
     <section class="hl-dr" id="hldr" aria-live="polite"></section></div>`;
   const draw = () => {
-    $$('.hl-t, .hl-fc, .hl-more .chip, .hl-mvq .chip', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === H.sel)));
+    $$('.hl-t, .hl-fc, .hl-more button.chip, .hl-mvq .chip', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === H.sel)));
     const el = $('#hldr', box);
     if (!H.sel) { el.innerHTML = P.length ? `<p class="hl-hint">${nb(P.length)} הצעות ממורנינג מחכות לאישור · <button type="button" class="hl-a" data-go="morning">לראות</button></p>` : ''; bindGo(); return; }
     // סבב הפישוט: הצעות ממורנינג לאישור — רשימה משלהן (מהשבב ב"היום"), לא בתחתית "חסרים"
@@ -87,7 +87,6 @@ export async function healthView(box) {
       bindMorning(el); bindRefresh(el, box); return; }
     if (H.sel === 'forecast') return drawForecast(el);
     if (H.sel === 'fields') return drawFields(el);
-    if (H.sel === 'loss') return drawLoss(el);
     if (H.sel === 'moves') return drawMoves(el);
     const k = H.sel, L = D.lists?.[k] || [], [t, , , empty, sub] = M[k];
     const ok = s => `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>${s}</b></span></div>`;
@@ -154,15 +153,6 @@ export async function healthView(box) {
   };
   // סבב A: סיבות הפסד ברבעון — ספירה לפי lost_code (208). מי נכנס: ליד שעבר ל"הפסד" ברבעון (opp_stage_log, 207) ועדיין שם.
   // בלי 207: לפי stage_at. "לא סווג" = נסגר לפני 208 / בלי סיבה מהרשימה. קריאה בלבד, דרך ה-RLS (שותפים רואים הכל)
-  const drawLoss = async el => {
-    el.innerHTML = `<p class="hl-hint">טוען…</p>`;
-    let R; try { R = await lossQ(FC); } catch (e) { el.innerHTML = `<p class="hl-hint">${esc(errText(e, 'לא נטען'))}</p>`; return; }
-    if (H.sel !== 'loss' || !el.isConnected) return;
-    const max = Math.max(1, ...R.rows.map(x => x.n));
-    el.innerHTML = `<div class="hl-dh"><h3>סיבות הפסד · רבעון ${nb(R.q + '/' + R.year)}</h3><small>${R.n ? `${nb(R.n)} לידים נסגרו ללא עסקה מ-${dm(R.from)}` : `מ-${dm(R.from)}`}</small></div>
-      ${R.n ? `<div class="hl-lsr">${R.rows.map(x => `<div class="hl-ls${x.code ? '' : ' un'}"><span class="hl-lsl">${esc(x.label)}</span><span class="hl-lsb"><i style="inline-size:${Math.round(x.n / max * 100)}%"></i></span><b>${nb(x.n)}</b></div>`).join('')}</div>`
-        : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הפסדים ברבעון</b></span></div>`}`;
-  };
   // 218: מה זז השבוע — סיכומים מול הצילום הקודם וקבוצות (קבוצה ריקה לא מוצגת). מתג "מאז הצילום" = הצילום האחרון מול עכשיו
   const drawMoves = async el => {
     const live = !!H.live || !MV0?.ok;
@@ -259,13 +249,13 @@ export async function healthView(box) {
   const bindMv = () => $$('[data-k="moves"]', box).forEach(b => b.onclick = () => { H.sel = H.sel === 'moves' ? null : 'moves'; if (H.sel) act('sales:moves'); draw(); });
   bindTiles(); bindStrip(); bindMv(); draw();
   if (H.sel) requestAnimationFrame(() => $('#hldr', box)?.scrollIntoView({ block: 'start' }));
-  $$('.hl-more .chip', box).forEach(b => b.onclick = () => { H.sel = H.sel === b.dataset.k ? null : b.dataset.k; draw(); });
+  $$('.hl-more button.chip', box).forEach(b => b.onclick = () => { H.sel = H.sel === b.dataset.k ? null : b.dataset.k; draw(); });
 }
 // n ליד כל אחוז / חציון: "X מתוך N" בהצעה←זכייה, אחרת "מתוך N"
 function nLine(k, m) {
   if (!m || m.n == null || !['win', 'hygiene', 'amount', 'repeat', 'lead_to_quote'].includes(k)) return '';
   const w = k === 'win' ? m.x?.won : k === 'repeat' ? m.x?.rep : k === 'amount' ? m.x?.w : null;
-  return `<small class="hl-n2">${w != null ? `${nb(w)} מתוך ${nb(m.n)}` : `מתוך ${nb(m.n)}`}${k === 'win' && m.x?.a_all ? ` · ${nb(ils(m.x.a_won))}` : ''}</small>`;
+  return `<small class="hl-n2">${w != null ? `${nb(w)} מתוך ${nb(m.n)}${k === 'win' ? ' הצעות ב-90 יום' : ''}` : `מתוך ${nb(m.n)}`}${k === 'win' && m.x?.a_all ? ` · ${nb(ils(m.x.a_won))}` : ''}</small>`;
 }
 
 // שורה ברשימה: שם + פרט אחד, ובמדדי "חסר" — שאלה אחת עם תשובה בשורה
@@ -370,7 +360,7 @@ export async function verdictLine(box) {
   if (error) VD = null;
   if (error || !data || !box.isConnected) return;
   const mx = Object.fromEntries((data.metrics || []).map(m => [m.k, m]));
-  const parts = [['stuck', 'תקועים', 'תקוע'], ['no_next', 'בלי צעד הבא', 'בלי צעד הבא']].map(([k, pl, one]) => [k, +mx[k]?.v || 0, pl, one]).filter(x => x[1] > 0);
+  const parts = [['stuck', 'מעל הזמן בשלב', 'מעל הזמן בשלב'], ['no_next', 'בלי צעד הבא', 'בלי צעד הבא']].map(([k, pl, one]) => [k, +mx[k]?.v || 0, pl, one]).filter(x => x[1] > 0);
   const n = parts.reduce((a, x) => a + x[1], 0), red = (data.metrics || []).some(m => m.tone === 'red');
   const fc = FC?.cats?.commit?.sum ? `צפי: ${CAT.commit} ${nb(ils(FC.cats.commit.sum))}` : '';
   box.innerHTML = `<a class="sx-vd" href="#/sales/health" data-vd="${parts[0]?.[0] || ''}"><i class="sx-dot ${!n ? 'ok' : red ? 'bad' : 'warn'}"></i>
@@ -408,22 +398,6 @@ let LRC = null;
 const lossLabels = async () => { if (LRC) return LRC; const { data } = await sb.from('opp_loss_reasons').select('code,label'); return (LRC = Object.fromEntries((data || []).map(x => [x.code, x.label]))); };
 
 // ---------- עזר ----------
-// רבעון: מצפי הרבעון (sales_forecast) אם נטען, אחרת הרבעון הקלנדרי הנוכחי
-async function lossQ(FC) {
-  const now = new Date(), q = FC?.q || Math.floor(now.getMonth() / 3) + 1, year = FC?.year || now.getFullYear();
-  const from = FC?.from || `${year}-${String((q - 1) * 3 + 1).padStart(2, '0')}-01`, since = new Date(from + 'T00:00:00').toISOString();
-  const [lg, rs] = await Promise.all([sb.from('opp_stage_log').select('opp_id').eq('to_stage', 'lost').in('source', ['app', 'server']).gte('at', since).limit(2000),
-    sb.from('opp_loss_reasons').select('code,label,sort')]);
-  let O;
-  if (!lg.error) { const ids = [...new Set((lg.data || []).map(x => x.opp_id))];
-    O = []; for (let i = 0; i < ids.length; i += 150) { const { data, error } = await sb.from('opportunities').select('id,lost_code').eq('type', 'lead').eq('stage', 'lost').in('id', ids.slice(i, i + 150)); if (error) throw error; O.push(...(data || [])); } }
-  else { const { data, error } = await sb.from('opportunities').select('id,lost_code').eq('type', 'lead').eq('stage', 'lost').gte('stage_at', since).limit(2000); if (error) throw error; O = data || []; }
-  const L = new Map((rs.data || []).map(x => [x.code, x])), C = new Map();
-  for (const o of O) { const k = L.has(o.lost_code) ? o.lost_code : ''; C.set(k, (C.get(k) || 0) + 1); }
-  const rows = [...C].map(([code, n]) => ({ code, n, label: code ? L.get(code).label : 'לא סווג', sort: code ? L.get(code).sort ?? 0 : 999 }))
-    .sort((a, b) => (!a.code) - (!b.code) || b.n - a.n || a.sort - b.sort);
-  return { q, year, from, n: O.length, rows };
-}
 async function call(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 const miss = r => (r?.missing || []).map(m => m.label).join(' · ') || 'לא נשמר';
 
@@ -455,13 +429,6 @@ function css() {
 .hl-mr{padding-block:9px}.hl-mr b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hl-mr .grow{min-inline-size:0}
 .hl-mra{flex:none;font-family:var(--f-mono);font-size:.88rem;font-weight:700;direction:ltr;unicode-bidi:isolate}
 .hl-mra.up{color:var(--ok)}.hl-mra.down{color:var(--warn)}
-.hl-lsr{display:flex;flex-direction:column;gap:6px}
-.hl-ls{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:.88rem}
-.hl-lsl{min-inline-size:0;overflow-wrap:anywhere}
-.hl-lsb{block-size:8px;border-radius:99px;background:var(--line);overflow:hidden;display:flex}
-.hl-lsb i{display:block;block-size:100%;border-radius:99px;background:var(--muted)}
-.hl-ls b{font-family:var(--f-mono);min-inline-size:2ch;text-align:end}
-.hl-ls.un{color:var(--muted)} .hl-ls.un .hl-lsb i{background:var(--faint,var(--line))}
 .hl-cats{display:flex;gap:6px;flex-wrap:wrap}
 .hl-cats .chip{min-height:44px}
 .hl-fls{display:flex;flex-direction:column;gap:6px}

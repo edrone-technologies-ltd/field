@@ -7,6 +7,9 @@ import { sb, $, $$, esc, icon, toast, sheet, dm, backBtn, haptic, thumbUrls, isR
 import { errText } from '../lib/audit.js';
 
 const ST = { requested: ['ממתין לאישור', 'warn'], counter: ['הוצע מועד אחר', 'warn'], approved: ['נקבע', 'ok'], rejected: ['לא אושר', 'bad'], cancelled: ['הוחלף', ''] };
+// 435: בקשה שנסגרה כי האפיון כבר בוצע (survey_auto_apply: cancelled + reason) — לא "הוחלף"
+const AUTO_R = ['אפיון זוהה אוטומטית', 'האפיון הושלם'];
+const stOf = r => r.status === 'cancelled' && AUTO_R.includes(r.reason) ? ['אפיון בוצע', 'ok'] : ST[r.status] || [r.status, ''];
 const SPEC = { done: ['אפיון הושלם', 'ok'], draft: ['בטיוטה', 'warn'], new: ['טרם אופיין', ''] };
 const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const pill = ([t, k]) => `<span class="pill ${k}">${esc(t)}</span>`;
@@ -33,7 +36,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
   const reqLn = r => {
     if (!r) return '';
     const base = `<div class="sx-ln sv-req"><span class="grow"><b>${esc(r.status === 'counter' ? 'הוצע: ' + slot(r.counter_date, r.counter_time) : r.status === 'approved' ? slot(r.booked_date, r.booked_time) : slot(r.req_date, r.req_time))}</b>
-      <small>${esc([r.status === 'counter' ? 'ביקשת ' + slot(r.req_date, r.req_time) : '', r.status === 'approved' && r.surveyor ? 'סוקר: ' + r.surveyor : '', r.reason, r.decided_by && r.status !== 'requested' ? first(r.decided_by) : ''].filter(Boolean).join(' · '))}</small></span>${pill(ST[r.status] || [r.status, ''])}</div>`;
+      <small>${esc([r.status === 'counter' ? 'ביקשת ' + slot(r.req_date, r.req_time) : '', r.status === 'approved' && r.surveyor ? 'סוקר: ' + r.surveyor : '', r.reason, r.decided_by && r.status !== 'requested' ? first(r.decided_by) : ''].filter(Boolean).join(' · '))}</small></span>${pill(stOf(r))}</div>`;
     const acts = r.status === 'counter' && r.mine && canReq
       ? `<div class="row-btns sv-acts"><button class="btn sm" type="button" data-sv="accept" data-id="${esc(r.id)}">${icon('check', 16)} מתאים לי</button><button class="btn ghost sm" type="button" data-sv="req">מועד אחר</button></div>` : '';
     return base + acts;
@@ -45,7 +48,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
     const ops = x.site_ops && typeof x.site_ops === 'object' ? Object.entries(x.site_ops).map(([k, v]) => [{ water: 'מים', power: 'חשמל', access: 'גישה', launch: 'המראה', permits: 'תיאומים', hazards: 'סיכונים', air: 'מרחב אווירי' }[k] || k, typeof v === 'object' ? Object.values(v || {}).filter(z => typeof z === 'string' && z).join(' · ') : String(v ?? '')]).filter(([, v]) => v) : [];
     const fd = Array.isArray(x.facade_days) ? x.facade_days : [];
     return `<div class="sv-kv">${kv.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(String(v))}</b></div>`).join('')}</div>
-      ${(t => t ? `<div class="small pre sv-note">${esc(t)}</div>` : '')(hideMoneyText(x.notes))}${(t => t ? `<div class="small pre sv-note">${esc(t)}</div>` : '')(hideMoneyText(x.highlights))}
+      ${(t => t ? `<div class="small pre sv-note">${esc(t)}</div>` : '')(D?.redacted ? x.notes : hideMoneyText(x.notes))}${(t => t ? `<div class="small pre sv-note">${esc(t)}</div>` : '')(D?.redacted ? x.highlights : hideMoneyText(x.highlights))}
       ${fd.length ? `<details class="sx-tlm"><summary>${fd.length} חזיתות</summary>${fd.map(f => `<div class="sx-ln"><span class="grow"><b>${esc(f.dir || f.t || 'חזית')}</b><small>${esc(f.n || '')}</small></span><span class="sx-dv">${esc(String(f.d ?? ''))}</span></div>`).join('')}</details>` : ''}
       ${ops.length ? `<details class="sx-tlm"><summary>לוגיסטיקה באתר</summary>${ops.map(([k, v]) => `<div class="sx-ln"><span class="grow">${esc(k)}</span><span class="small">${esc(v)}</span></div>`).join('')}</details>` : ''}
       ${(x.photos || []).length ? `<div class="sv-ph" data-ph="${esc(x.id)}">${x.photos.slice(0, 12).map(p => `<button type="button" class="sv-th" data-p="${esc(p.path)}" aria-label="תמונה"></button>`).join('')}${x.photos.length > 12 ? `<span class="sv-more">+${x.photos.length - 12}</span>` : ''}</div>` : ''}`; };
@@ -56,7 +59,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
     ${s ? `<div class="sx-ln"><span class="grow"><b>${esc(s.name || '')}</b><small>${esc([s.address, s.scope].filter(Boolean).join(' · '))}</small></span></div>` : !R.length ? '<div class="sx-ln muted small">עוד אין אתר לאפיון</div>' : ''}
     ${B.map((b, i) => `<details class="fold sx-z sv-b"${i === B.findIndex(z => z.spec?.status === 'done') || B.length === 1 ? ' open' : ''}><summary><span class="sh">${esc(b.name || 'מבנה')}</span>${pill(SPEC[b.spec?.status] || [b.spec?.status || 'אין אפיון', ''])}</summary>${spec(b)}</details>`).join('')}
     ${(s?.briefs || []).length ? `<details class="sx-tlm"><summary>הערות לאפיון (${s.briefs.length})</summary>${s.briefs.map(x => `<div class="small pre sv-note"><b>${esc(first(x.by))} · ${esc(dm(String(x.at).slice(0, 10)))}</b> ${esc(x.body)}</div>`).join('')}</details>` : ''}
-    ${R.length > 1 ? `<details class="sx-tlm"><summary>בקשות קודמות</summary>${R.filter(r => r !== last).map(r => `<div class="sx-ln"><span class="grow small">${esc(slot(r.req_date, r.req_time))}${r.reason ? ' · ' + esc(r.reason) : ''}</span>${pill(ST[r.status] || [r.status, ''])}</div>`).join('')}</details>` : ''}
+    ${R.length > 1 ? `<details class="sx-tlm"><summary>בקשות קודמות</summary>${R.filter(r => r !== last).map(r => `<div class="sx-ln"><span class="grow small">${esc(slot(r.req_date, r.req_time))}${r.reason ? ' · ' + esc(r.reason) : ''}</span>${pill(stOf(r))}</div>`).join('')}</details>` : ''}
     ${Q.length ? `<h5 class="sv-qh">הצעות מחיר</h5>${Q.map(q => `<div class="sx-ln"><span class="grow"><b class="num">${q.amount_net != null ? '₪' + Math.round(q.amount_net).toLocaleString('he-IL') : 'בלי סכום'}</b><small>${esc([q.doc_no ? 'הצעה ' + q.doc_no : '', q.sent_at ? 'נשלחה ' + dm(String(q.sent_at).slice(0, 10)) : '', q.valid_until ? 'בתוקף עד ' + dm(q.valid_until) : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('')}` : ''}
   </section>`;
 
