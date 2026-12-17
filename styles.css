@@ -5347,3 +5347,70 @@ body.ws .sx-v3 .sx-act2>.sx-opt{padding-inline:16px}
 .sx-prog>i>b{display:block;block-size:100%;border-radius:inherit;background:var(--accent)}
 .sx-qba.nx{gap:6px}
 .sx-qba.nx bdi{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+/* תזרים · לוח שנה (17/12): משבצת ליום בצבע לפי היתרה בסוף היום מול הקו. cc- = cash calendar */
+.cc-top{display:flex;align-items:flex-start;gap:12px}
+.cc-top-c{justify-content:flex-end;margin-bottom:-6px}
+.cc-sum{flex:1;margin:0;font-family:var(--f-display);font-size:1.16rem;line-height:1.5;font-weight:500}
+.cc-sum b{font-weight:600} .cc-sum .bad{color:var(--red)}
+.cc-view{flex:none} .cc-view button{min-height:36px;min-width:52px}
+.cc-on .cs-stage{gap:10px}
+.cc-on .cs-meta{margin:-4px 0 0}
+.cc-leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.76rem;color:var(--muted);line-height:1.3}
+.cc-leg span{display:inline-flex;align-items:center;gap:6px}
+.cc-leg small{font-size:inherit;color:var(--faint)}
+.cc-sw{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none}
+.cc-sw2{margin-inline-start:-4px}
+.cc-sw.now{box-shadow:inset 0 0 0 2px var(--accent)}
+.cc-dot{display:inline-block;width:8px;height:8px;border-radius:50%}
+.cc-dot.in{background:var(--green)} .cc-dot.out{background:var(--ink);opacity:.75}
+.cc-mons{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px 24px;margin-top:4px}
+.cc-mon h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 8px;font-family:var(--f-display);font-size:1.04rem;font-weight:600}
+.cc-mon h3 small{font-family:var(--f-body);font-weight:400;font-size:.8rem;color:var(--muted)}
+.cc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cc-dw{font-size:.7rem;color:var(--faint);text-align:center;padding-bottom:2px} .cc-dw.we{opacity:.6}
+.cc-d{position:relative;aspect-ratio:1/1;min-height:44px;border:0;border-radius:10px;padding:4px 6px;display:flex;align-items:flex-start;justify-content:flex-start;
+  background:var(--surface);color:var(--ink);font:500 .78rem var(--f-mono);cursor:pointer;transition:background .3s,box-shadow .15s;-webkit-tap-highlight-color:transparent}
+.cc-d .num{direction:ltr;unicode-bidi:isolate}
+.cc-d.we .num{opacity:.6}
+.cc-d.z-ok,.cc-sw.z-ok{background:color-mix(in srgb,var(--green) 17%,var(--surface))} .cc-d.z-mid,.cc-sw.z-mid{background:color-mix(in srgb,var(--amber) 22%,var(--surface))}
+.cc-d.z-bad.l1,.cc-sw.z-bad.l1{background:color-mix(in srgb,var(--red) 22%,var(--surface))}
+.cc-d.z-bad.l2{background:color-mix(in srgb,var(--red) 36%,var(--surface))}
+.cc-d.z-bad.l3{background:color-mix(in srgb,var(--red) 58%,var(--surface));color:#fff}
+.cc-d.z-bad.l4,.cc-sw.z-bad.l4{background:color-mix(in srgb,var(--red) 82%,var(--surface));color:#fff}
+.cc-d.past{background:transparent;box-shadow:inset 0 0 0 1px var(--hair);color:var(--faint)}
+.cc-d.off{background:transparent;color:var(--faint);opacity:.4;cursor:default}
+.cc-d.now{box-shadow:inset 0 0 0 2px var(--accent)}
+.cc-d.sel{box-shadow:inset 0 0 0 2px var(--ink)}
+.cc-d.low{box-shadow:inset 0 0 0 2.5px var(--ink)} .cc-d.low.lneg{box-shadow:inset 0 0 0 2.5px var(--red)}
+.cc-d.now.low{box-shadow:inset 0 0 0 2px var(--accent),inset 0 0 0 4px var(--red)}
+.cc-d:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.cc-flag{position:absolute;top:-8px;left:50%;transform:translateX(-50%);z-index:1;font:600 .6rem/1.5 var(--f-body);background:var(--ink);color:var(--surface);border-radius:999px;padding:0 6px;white-space:nowrap;pointer-events:none}
+.cc-d.low.lneg .cc-flag{background:var(--red);color:#fff}
+.cc-dots{position:absolute;inset-inline:6px;bottom:5px;display:flex;gap:3px;justify-content:flex-start}
+.cc-dots i{width:6px;height:6px;border-radius:50%}
+.cc-dots i.in{background:var(--green)} .cc-dots i.out{background:currentColor;opacity:.8}
+.cc-d.z-bad.l3 .cc-dots i.in,.cc-d.z-bad.l4 .cc-dots i.in{background:#B8F5CF}
+.cc-wif{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.cc-wif .cs-chipsw span,.cc-wif .cs-fchip{min-height:44px;padding:0 14px;font-size:.86rem}
+.cc-ar{border:1px solid var(--hair)!important;background:var(--surface)!important;color:var(--muted)!important}
+.cc-ar[aria-pressed="true"]{background:var(--ink)!important;color:var(--surface)!important;border-color:var(--ink)!important}
+.cc-cmp{margin:0;font-size:.88rem} .cc-cmp .bad{color:var(--red)} .cc-cmp .up{color:var(--green)}
+/* גיליון היום */
+.cc-big{display:block;font:700 2rem/1.15 var(--f-display);direction:ltr;unicode-bidi:isolate;text-align:end;margin-top:6px}
+.cc-big.z-ok{color:var(--green)} .cc-big.z-mid{color:var(--amber)} .cc-big.z-bad{color:var(--red)} .cc-big.z-past{color:var(--ink)}
+.cc-st{margin:2px 0 10px;color:var(--muted);font-size:.92rem}
+.cc-evs{display:flex;flex-direction:column;border-top:1px solid var(--hair)}
+.cc-ev{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 2px;border:0;border-bottom:1px solid var(--hair);background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer;width:100%}
+.cc-ev:last-child{border-bottom:0}
+.cc-ev b{display:block;font-weight:600;font-size:.94rem;line-height:1.3} .cc-ev small{display:block;font-size:.76rem;color:var(--muted);margin-top:2px}
+.cc-ev.in .cs-amt{color:var(--green)}
+.cc-ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--surface-2)}
+.cc-ic svg{fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cc-ic.client svg{stroke:var(--green)}
+.cc-tag{display:inline-block;font-size:.68rem;font-weight:600;padding:0 7px;border-radius:999px;margin-inline-start:6px;vertical-align:1px}
+.cc-tag.maybe{border:1px dashed var(--amber);color:var(--amber)} .cc-tag.moved{background:var(--amber-soft);color:var(--amber)}
+@media (min-width:1024px){
+  .cc-sum{font-size:1.3rem}
+  .cc-mons{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px 28px}
+  .cc-d{min-height:0}
+}

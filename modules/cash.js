@@ -12,6 +12,7 @@ import { ring } from '../lib/viz.js';
 import * as C from '../lib/cash.js';
 import { notesBtn, bindNotes } from '../lib/cashnotes.js';
 import * as P from '../lib/cashplan.js';
+import * as CAL from '../lib/cashcal.js';
 
 const { money, ils, D } = C;
 const TABS = [['', 'תזרים'], ['bank', 'בנק'], ['all', 'הכל']];
@@ -155,7 +156,8 @@ function paint(el, b, v, stale = false) {
   const acct = S.acc ? AC.find(a => a.code === S.acc) : null;
   // קו אדום שהשותף גרר (כמו הסף ב-Float): יתרה בבנק, נשמר בטלפון. ברירת מחדל = הקו של המנוע (סוף המסגרת + כרית)
   const thr = acct ? null : rd('thr'), lim0 = Number(v.credit_limit) || 0;
-  const V = acct ? P.acctView(v, S.A, acct.code, acctOf) : thr != null ? { ...v, weeks: v.weeks.map(w => ({ ...w, floor: thr + lim0 })) } : v;   // חשבון: השורות שלו, "רצפה" = סוף המסגרת
+  const toV = x => acct ? P.acctView(x, S.A, acct.code, acctOf) : thr != null ? { ...x, weeks: x.weeks.map(w => ({ ...w, floor: thr + lim0 })) } : x;
+  const V = toV(v);   // חשבון: השורות שלו, "רצפה" = סוף המסגרת
   const moved = Object.keys(S.moves).length;
   const B = C.model(V, {}), m = moved ? C.model(V, S.moves) : B;   // יומי מהשורות, אותה נוסחה כמו השרת
   const low = m.low, bad = Number(low.above_floor) < 0, lineOf = id => m.lines.find(l => l.id === id) || v.lines.find(l => l.id === id);
@@ -289,9 +291,26 @@ function paint(el, b, v, stale = false) {
       <button type="button" class="cs-wk-nav next" data-dd="-1" aria-label="יום קודם" ${di === 0 ? 'disabled' : ''}>${icon('chev', 18)}</button></div>
     ${stepNote(v, dd.d, acct)}<div class="cs-lns">${dl.map(l => lineRow(l, acct, AC, today)).join('') || '<p class="muted cs-none">אין תנועות ביום הזה</p>'}</div>
     <div class="cs-add"><button type="button" class="btn sm ghost" data-add="out">+ תשלום</button><button type="button" class="btn sm ghost" data-add="in">+ תקבול</button></div></div>`;
-  b.innerHTML = `${stale ? staleNote(v._at || v.as_of, true) : ''}${wi}<div class="cs-grid cs-g3 mood-${mood}"><section class="cs-stage" aria-label="תזרים">${hero}${chart}${storyH}</section><div class="cs-a">${chips}${recH}${whyP}</div><div class="cs-c">${day}</div><div class="cs-l">${risk}${debts}</div></div>`;
+  // --- לוח שנה (17/12): התצוגה הראשית. הגרף נשאר בכפתור "גרף" ---
+  const view = S.view || (S.view = rd('view') || 'cal');
+  const viewSeg = `<div class="seg cc-view" role="group" aria-label="תצוגה"><button type="button" data-view="cal" aria-pressed="${view === 'cal'}">לוח</button><button type="button" data-view="chart" aria-pressed="${view === 'chart'}">גרף</button></div>`;
+  let stage;
+  if (view === 'cal') {
+    const w = CAL.words(acct ? 'acct' : thr != null ? 'mine' : 'red'), cd = CAL.calDays(m, { today, lim });
+    // מה אם: אותם מתגים של המסך (תרחיש, קצב רגיל, הצעות, "אם X ישלם"). ההשוואה מול התצוגה הרגילה מהעותק השמור, באותו חישוב
+    const baseKey = 'expected:0:1:0', bv = S.key !== baseKey ? rd('v:' + baseKey) : null;
+    const bm = bv && C.okView(bv) ? C.model(toV(bv), {}) : null, b0w = bm ? bal(bm.low.liquid) : null;
+    const arChip = ars.map(x => `<button type="button" class="cs-fchip cc-ar" data-ar aria-pressed="${S.ar}">${esc(x.label)}</button>`).join('');
+    const cmp = moved ? `<span class="muted">הכי נמוך: ${money(b0)} ←</span> <b class="${bad ? 'bad' : b1 > b0 ? 'up' : ''}">${money(b1)}</b>`
+      : b0w != null ? `<span class="muted">בלי השינויים הכי נמוך ${money(b0w)}. עכשיו</span> <b class="${bad ? 'bad' : bal(low.liquid) > b0w ? 'up' : ''}">${money(bal(low.liquid))}</b>` : '';
+    stage = `<div class="cc-top"><p class="cc-sum" role="status">${CAL.sentence(cd, m, { today, w })}</p>${viewSeg}</div>
+      <p class="cs-meta">${fr ? `עודכן ${fr}` : ''}${v.bank_as_of ? ` · בנק עד ${D(v.bank_as_of)}` : ''}</p>${!acct ? bankOld(v, today) : ''}
+      ${CAL.legend(cd, w, acct ? null : redBal)}${CAL.months(cd, m, { today, w, sel: S.day })}
+      <div class="cc-wif"><h3 class="sh">מה אם</h3>${seg.replace('</div>', `${arChip}${thrChip}</div>`)}${cmp ? `<p class="cc-cmp" role="status">${cmp}</p>` : ''}</div>`;
+  } else stage = `<div class="cc-top cc-top-c">${viewSeg}</div>${hero}${chart}${storyH}`;
+  b.innerHTML = `${stale ? staleNote(v._at || v.as_of, true) : ''}${wi}<div class="cs-grid cs-g3 mood-${mood}${view === 'cal' ? ' cc-on' : ''}"><section class="cs-stage" aria-label="תזרים">${stage}</section><div class="cs-a">${chips}${recH}${whyP}</div><div class="cs-c">${day}</div><div class="cs-l">${risk}${debts}</div></div>`;
   const hz = $('#cshz', b);
-  const draw = () => { if (!hz.isConnected) return;
+  const draw = () => { if (!hz?.isConnected) return;
     const W = Math.max(260, hz.clientWidth), H = innerWidth >= 1024 ? 360 : 300;
     const g = C.dayChart(m, { W, h: H, lim, ghost: moved ? B.days.map(x => x.liq) : null, snap: sn?.liq, today, range, events,
       redLbl: acct ? 'סוף המסגרת' : `${thr != null ? 'הקו שלי' : 'קו אדום'} ${Math.abs(redBal) >= 1000 ? `${redBal < 0 ? '−' : ''}₪${C.K(redBal)}` : '0'}`, marks: innerWidth < 1024, thr: !acct });
@@ -337,7 +356,9 @@ function paint(el, b, v, stale = false) {
   $('#cslate', b).onchange = e => { S.sc = e.target.checked ? 'pessimistic' : 'expected'; S.moves = {}; haptic('tap'); renderFlow(el); };
   $('#cspipe', b).onchange = e => { S.pipe = e.target.checked; S.moves = {}; renderFlow(el); };
   $('#csrr', b)?.addEventListener('change', e => { S.rr = e.target.checked; S.moves = {}; haptic('tap'); renderFlow(el); });
-  b.querySelector('[data-ar]')?.addEventListener('click', () => { S.ar = !S.ar; S.moves = {}; haptic('tap'); renderFlow(el); });
+  b.querySelectorAll('[data-ar]').forEach(x => x.onclick = () => { S.ar = !S.ar; S.moves = {}; haptic('tap'); renderFlow(el); });
+  b.querySelectorAll('[data-view]').forEach(x => x.onclick = () => { S.view = x.dataset.view; wr('view', S.view); haptic('tap'); again(true); });
+  b.querySelectorAll('[data-cd]').forEach(x => x.onclick = () => { haptic('tap'); S.day = x.dataset.cd; again(true); calDay(m, v, S.day, { today, lim, acct, w: CAL.words(acct ? 'acct' : thr != null ? 'mine' : 'red'), open: openAny }); });
   b.querySelectorAll('[data-debt]').forEach(x => x.onclick = () => debtDate(el, x.dataset.debt, x.dataset.dl, today));
   b.querySelectorAll('[data-dd]').forEach(x => x.onclick = () => { S.day = m.days[Math.max(0, Math.min(m.days.length - 1, di + +x.dataset.dd))].d; again(true); });
   b.querySelector('[data-dtoday]')?.addEventListener('click', () => { S.day = today; again(true); });
@@ -520,6 +541,20 @@ function openBank(L, m, bal, AC) {
       ${row('חשבון', a ? esc(P.accName(a)) : '')}${row(rr ? 'יתרה צפויה בסוף היום' : 'יתרה בסוף היום', i >= 0 ? money(bal(m.days[i].liq)) : '')}</div>
     <p class="muted cs-ro">${rr ? 'הערכה כללית. משתנה לבד כשנכנסות תנועות בנק' : 'כבר קרה בבנק. לא משנים מכאן'}</p></div>`,
     (s, close) => s.querySelectorAll('[data-close]').forEach(x => x.onclick = close));
+}
+// לוח שנה: הגיליון של יום. היתרה מ-model (אותה יתרה כמו בגרף ובפאנל היום), השורות = m.lines של התאריך. שורה נפתחת לכרטיס שלה
+function calDay(m, v, d, { today, lim, acct, w, open }) {
+  const i = m.days.findIndex(x => x.d === d); if (i < 0) return;
+  const x = m.days[i], z = CAL.zone(x, Number(m.weeks[x.wi]?.floor) || 0, lim), ls = m.lines.filter(l => l.date === d).sort((a, c) => c.amount - a.amount);
+  const st = x.d < today ? 'כבר עבר' : z.gap < 0 ? w.below(-z.gap) : w.above(z.gap);
+  drawer(`<div class="cs-card cc-sheet"><div class="cs-np-h"><div class="grow"><h2>${C.dow(d)} ${D(d)}${d === today ? ' · היום' : ''}</h2><small class="muted">בסוף היום</small></div>
+      ${innerWidth >= 1024 ? `<button type="button" class="back" data-close aria-label="סגירה">${icon('x', 18)}</button>` : ''}</div>
+    <b class="cc-big z-${x.d < today ? 'past' : z.z}" data-v="${Math.round(z.bal)}">${ils(z.bal)}</b>
+    <p class="cc-st">${st}${x.in || x.out ? ` · ${[x.in ? `נכנס ${money(x.in)}` : '', x.out ? `יוצא ${money(x.out)}` : ''].filter(Boolean).join(' · ')}` : ''}</p>
+    ${stepNote(v, d, acct)}<div class="cc-evs">${CAL.dayRows(ls) || '<p class="muted cs-none">אין תנועות ביום הזה</p>'}</div></div>`, (s, close) => {
+    s.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    s.querySelectorAll('[data-cl]').forEach(b => b.onclick = () => { haptic('tap'); if (innerWidth >= 1024) close(); open(b.dataset.cl); });
+  });
 }
 async function openCard(el, id, L, add = null, after = null) {
   const AC = accs(), today = S.v?.today || C.todayIL();
