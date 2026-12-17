@@ -1,6 +1,6 @@
 // מודול אפיונים: אתרים ← מבנים ← טופס אפיון למבנה שלם.
 import { sb, state, can, isManager, isPartner, isRep, cache, enqueue, signedUrls, pendingPhotos, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, icon, ask, dm, navButtons, sheet, replaceHash, goUp, thumbUrls , folderGrid, coverArt, coverFor, backBtn, confirmBox, isoDay, dayLabel, heAnd } from '../lib/core.js';
-import { mon } from '../lib/core.js';
+import { mon, seesMoney, hasSales } from '../lib/core.js';
 import { hideMoneyText } from '../lib/core.js';
 import { shrink } from '../lib/store.js';
 import { airBtn } from '../lib/wx.js';
@@ -465,7 +465,7 @@ export async function renderSite(el, slug, tab = 'b') {
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);
   el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header>
-    ${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div>
+    ${s.client_id && (seesMoney() || hasSales()) ? '<div id="sbg"></div>' : ''}${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div>
     ${siteTools(s, { price: true, days: Math.ceil(days - 1e-3) })}
     <div class="kpis"><div class="kpi"><b>${done}/${n}</b><span>מבנים הושלמו</span></div><div class="kpi"><b>${days ? nf(Math.ceil(days - 1e-3)) : '—'}</b><span>ימי עבודה${days % 1 ? ` (${nf(days)} עוגל)` : ''}</span></div>
       ${(a => a ? `<div class="kpi"><b>${nf(a)}</b><span>מ״ר לפי התכנית</span></div>` : `<div class="kpi"><b>${s.buildings.length - done}</b><span>נשארו לאפיון</span></div>`)(s.buildings.reduce((t, b) => t + Number(b.facade_area_m2 || 0), 0))}</div>
@@ -480,6 +480,8 @@ export async function renderSite(el, slug, tab = 'b') {
   if (s.end_client_id) sb.from('clients').select('id,name').eq('id', s.end_client_id).maybeSingle().then(({ data: ec }) => { const x = $('#secl'); if (!x || !ec?.name) return;
     x.innerHTML = `מקבל שירות: ${isManager() ? `<a href="#/client/${ec.id}/sites">${esc(ec.name)}</a>` : esc(ec.name)}`; x.hidden = false; }).catch(() => {});
   siteBrief($('#sbrief'), s);
+  // דיווח 8f7b8f9a: רקע על הלקוח גם בראש האתר — אותו מקור (clients.notes דרך bgnote.js) ואותה הרשאה כמו בכרטיס הפרויקט (לא למנהל תפעול)
+  if ($('#sbg', el) && navigator.onLine) sb.from('clients').select('id,name').eq('id', s.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#sbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#sbg', el), c)).catch(() => {}); }, () => {});
   import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr'), s.id)).catch(() => {});   // 210: מועד הבא / הסכם שירות
   $$('.tabs button', el).forEach(b => b.onclick = () => replaceHash(`#/site/${slug}${b.dataset.t === 'c' ? '/chat' : ''}`));
   const body = $('#tabbody');

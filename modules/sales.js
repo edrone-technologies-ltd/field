@@ -633,14 +633,14 @@ async function todayView(box, area, again) {
 // הנתונים: sales_today (השרת) + מה שהשרת לא מחזיר (מסירה, "הלקוח מאשר", "להשלים למסירה", הצעות בלי מענה). בלי קליטה: מהמטמון
 const QX = 7;   // הצעה שנשלחה ואין החלטה: נכנסת ל"היום" אחרי 7 ימים (אם אין לה צעד הבא עתידי)
 // סבב הפישוט (09/12): "החלטות שלך" (שותף: אישורים, הקצאה ואימות, מורנינג, בנק) בנפרד מ"לפעולה עכשיו" (מה שעושים מול לקוח)
-const DAY_G = [['late', 'באיחור'], ['today', 'היום'], ['wait', 'ממתין לנו'], ['nonext', 'בלי צעד הבא'], ['quotes', 'הצעות בלי מענה']];
+const DAY_G = [['late', 'באיחור'], ['today', 'היום'], ['first', 'חדשים לפנייה ראשונה'], ['wait', 'ממתין לנו'], ['nonext', 'בלי צעד הבא'], ['quotes', 'הצעות בלי מענה']];   // 16/12: ליד חדש בלי צעד הבא = "לפנייה ראשונה", לא כישלון
 const DEC_G = [['approve', 'לאישור שלך'], ['assign', 'לאימות']]   /* 440: אין לידים להקצאה; נשאר אימות פניות */, DEC = new Set(DEC_G.map(x => x[0]));
 const WAIT_K = new Set(['client_ok', 'new_untouched', 'intake_unverified', 'assign']);   // הלקוח ענה / ביקש, או פנייה נכנסת שמחכה לנו
 const APPR_K = new Set(['pilot_await', 'handoff', 'client_ok']);   // החלטה של השותפים
 const ASG_K = new Set(['assign', 'intake_unverified']);   // הקצאה / אימות פנייה = החלטה של המקצה
 const SRV_K = new Set(['intake_unverified', 'assign', 'pilot_await', 'handoff', 'handoff_fix', 'client_ok', 'spec_await_quote']);   // הפעולה הראשית = של השרת, לא חיוג
-const NOSNZ = new Set(['intake_unverified', 'assign', 'handoff', 'handoff_fix', 'client_ok', 'pilot_await']);   // השרת לא דוחה אותן (או שאין מה לדחות)
-const dayG = r => APPR_K.has(r.kind) && isPartner() ? 'approve' : ASG_K.has(r.kind) && isPartner() ? 'assign' : WAIT_K.has(r.kind) ? 'wait' : r.kind === 'no_next' ? 'nonext' : r.kind === 'quote_followup' ? 'quotes'
+const dayG = r => APPR_K.has(r.kind) && isPartner() ? 'approve' : ASG_K.has(r.kind) && isPartner() ? 'assign'
+  : r.kind === 'new_untouched' || (r.kind === 'no_next' && norm({ type: 'lead', stage: r.stage }) === 'new') ? 'first' : WAIT_K.has(r.kind) ? 'wait' : r.kind === 'no_next' ? 'nonext' : r.kind === 'quote_followup' ? 'quotes'
   : r.due_at && day10(r.due_at) < today() ? 'late' : 'today';
 
 const baseOf = o => ({ opp_id: o.id, title: short(o.title), client: o.clients?.name && short(o.clients.name) !== short(o.title) ? o.clients.name : '', type: 'lead', owner_id: o.owner_id,
@@ -724,7 +724,6 @@ async function dayView(box, again) {
       : pr === 'wa' ? `<a class="${cl}" href="${esc(waUrl(r.ph, r.tpl.text))}" target="_blank" rel="noopener" data-out="wa" data-oid="${id}" data-i="0">וואטסאפ</a>`
       : pr === 'tel' ? `<a class="${cl}" href="tel:${esc(local(r.ph))}" data-out="tel" data-oid="${id}" data-i="0">חייג</a>`
       : '';
-    const snz = !NOSNZ.has(r.kind) && !FALLBACK;
     const txt = g === 'nonext' ? '' : g === 'wait' || dec || !r.next_action ? whyOf(r) : r.next_action;
     const late = g === 'late' ? `${-daysTo(r.due_at)} ימים` : '';   // הכותרת כבר אומרת "באיחור"
     const qtx = r.q && g === 'quotes' ? [r.q.sent_at ? esc(sentAgo(r.q.sent_at)) : '', r.q.doc_no ? esc('הצעה ' + r.q.doc_no) : ''].filter(Boolean).join(' · ') : '';
@@ -733,16 +732,18 @@ async function dayView(box, again) {
       <i class="sx-dot ${r.kind === 'new_untouched' && agoN(r.due_at || today()) > STUCK_NEW ? 'bad' : g === 'late' ? 'warn' : g === 'wait' ? 'blue' : dec ? 'warn' : ''}"></i><a class="sx-name" href="#/opp/${id}">${esc(r.title)}</a>${late ? `<span class="sx-when">${esc(late)}</span>` : ''}
       <small class="sx-rt">${AB.has(id) ? AB.get(id) + (qtx || r.qhtml || txt ? '<span class="sx-dsep"> · </span>' : '') : ''}${qtx || r.qhtml || esc(txt || '')}</small>
       ${sz ? `<span class="sx-opw sx-szw" role="group" aria-label="דחה ל"><button type="button" class="sx-opt" data-sz="1">מחר</button><button type="button" class="sx-opt" data-sz="2">עוד יומיים</button><button type="button" class="sx-opt" data-sz="7">שבוע</button><button type="button" class="sx-opt sx-szx" data-szx aria-label="ביטול">${icon('x', 16)}</button></span>`
-        : `<span class="sx-opw">${snz ? '<button type="button" class="sx-opt sx-sz" data-snz>דחה</button>' : ''}${btn}</span>`}</div>`;
+        : `<span class="sx-opw">${btn}</span>`}</div>`;   // 16/12: "דחה" ירד מהשורה (0 שימושים) — בכרטיס, ⋯ ← "דחייה לתאריך"
   };
   const OPEN = dayView.open ||= new Set();
   const sect = (g, title, list) => { if (!list.length) return ''; const cut = !OPEN.has(g) && list.length > 5 ? 5 : list.length;
     return `<section class="sx-sec sx-g-${g}"><div class="sx-sh"><h3>${title}</h3><span class="sx-c">${num(list.length)}</span></div><div class="sx-rows">${list.slice(0, cut).map(r => rowHtml(r, g)).join('')}</div>${cut < list.length ? `<button type="button" class="sx-more" data-more="${g}">עוד ${num(list.length - cut)}</button>` : ''}</section>`; };
   const draw = () => {
     lime = true;
-    const n = rows.filter(r => !strips.has(r.opp_id) && !DEC.has(dayG(r))).length;
     const dh = DEC_G.map(([k, title]) => sect(k, title, G.get(k))).join(''), html = DAY_G.map(([k, title]) => sect(k, title, G.get(k))).join('');
-    $('#sxlist').innerHTML = dh + `<div class="sx-day">${n ? `<b class="sx-n">${n}</b> לפעולה עכשיו` : 'לפעולה עכשיו'}</div>` + (html || `<div class="empty-line sx-empty">${icon('check', 20)} אין מה לעשות עכשיו.</div>`);
+    // 16/12: פס התקדמות "X מתוך Y טופלו היום" (done = מה שנשמר היום בטלפון, מהשורה ומהכרטיס)
+    const DN = doneGet(), dn = DN.size, of = dn + rows.filter(r => !DN.has(r.opp_id) && !strips.has(r.opp_id) && !DEC.has(dayG(r))).length, pct = of ? Math.round(dn * 100 / of) : 0;
+    const prog = of ? `<div class="sx-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${of}" aria-valuenow="${dn}" aria-label="${dn} מתוך ${of} טופלו היום"><div class="sx-progt"><b class="sx-n">${num(dn)}</b><span>מתוך <bdi dir="ltr">${num(of)}</bdi> טופלו היום</span></div><i><b style="inline-size:${pct}%"></b></i></div>` : '';
+    $('#sxlist').innerHTML = dh + (prog || `<div class="sx-day">לפעולה עכשיו</div>`) + (html || `<div class="empty-line sx-empty">${icon('check', 20)} אין מה לעשות עכשיו.</div>`);
     decVis(); allLeads();
     DAYQ = [...DEC_G, ...DAY_G].flatMap(([k]) => G.get(k)).filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title }));   // סבב A: הסדר של "לבא ›"
     bind();
@@ -900,18 +901,21 @@ const calUrl = (c, nx) => { const end = isoDay(new Date(new Date(nx.due + 'T12:0
   const P = new URLSearchParams({ action: 'TEMPLATE', text: `${short(c.title)} · ${hideMoneyText(nx.action)}`, dates: `${gdate(nx.due)}/${gdate(end)}`,
     details: `${location.origin}${location.pathname}#/opp/${c.id}`, ctz: 'Asia/Jerusalem' });
   return 'https://calendar.google.com/calendar/render?' + P.toString(); };
+// "טופלו היום" (פס ההתקדמות ב"היום"): כל שמירה מהכרטיס נספרת, לא רק מהשורה
+const handled = id => { if (!id) return; const d = doneGet(); if (!d.has(id)) { d.add(id); doneSet(d); } };
 function afterSave(c, nx, text) {
+  handled(c.id);
   const meet = nx?.due && MEET_RE.test(nx.action || '') && !NOT_MEET.test(nx.action || '') ? nx : null;
   const i = DAYQ.findIndex(x => x.id === c.id), nxt = !wide() && i >= 0 ? DAYQ.slice(i + 1).find(x => x.id !== c.id) || null : null;
   if (!meet && !nxt) return false;
-  qbar(c, meet, nxt, text); return true;
+  qbar(c, meet, nxt && { ...nxt, pos: DAYQ.indexOf(nxt) + 1, of: DAYQ.length }, text); return true;
 }
 function qbar(c, meet, nxt, text) {
   $('#sxqb')?.remove(); clearTimeout(qbar.t);
   const el = document.createElement('div'); el.id = 'sxqb'; el.className = 'sx-qb'; el.setAttribute('role', 'status');
   el.innerHTML = `<span class="grow"><b>${esc(text || 'נשמר')}</b>${nxt ? `<small>הבא: ${esc(nxt.title)}</small>` : ''}</span>
     ${meet ? `<a class="sx-qba" href="${esc(calUrl(c, meet))}" target="_blank" rel="noopener" data-qcal>הוסף ליומן</a>` : ''}
-    ${nxt ? `<a class="sx-qba nx" href="#/opp/${esc(nxt.id)}" data-qn aria-label="לליד הבא: ${esc(nxt.title)}">לבא ›</a>` : ''}
+    ${nxt ? `<a class="sx-qba nx" href="#/opp/${esc(nxt.id)}" data-qn aria-label="לליד הבא: ${esc(nxt.title)}">הבא${nxt.pos ? ` <bdi dir="ltr">${nxt.pos}/${nxt.of}</bdi>` : ''} ›</a>` : ''}
     <button type="button" class="sx-qbx" aria-label="סגירה">${icon('x', 16)}</button>`;
   document.body.appendChild(el); haptic('success');
   const off = () => { clearTimeout(qbar.t); removeEventListener('hashchange', off); el.remove(); };
@@ -1188,12 +1192,17 @@ function snoozeSheet(c, done) {
   });
 }
 // rc182 (261): השלמת מקור חסר בעסקה ישנה (opp_source_fill: רק כשריק; שינוי מקור קיים — שותף). רשימה סגורה, בחירה אחת = שמירה
+// כרטיס פשוט (16/12): אותה שמירה גם מגיליון "עדכון" (שאלה אחת, לא שורה קבועה בכרטיס)
+async function srcFill(c, v) {
+  const note = v === 'other' ? await ask('מאיפה הגיע?', { placeholder: 'למשל: כנס מהנדסים', ok: 'שמירה' }) : null;   // 403: "אחר" במילים
+  if (v === 'other' && !note?.trim()) return false;
+  const r0 = await rpc('opp_source_fill', { p_opp: c.id, p_source: v, ...(note ? { p_note: note.trim() } : {}) }), res = r0.offline || r0.error ? r0 : r0.data || {};
+  if (!res.ok) { if (res.missing) toast(res.missing[0]?.label || 'לא נשמר', 2800, 'error'); else explain(res, c); return false; }
+  return true;
+}
 function srcSheet(c, after) {
   sheet(`${head('מאיפה הגיע הליד?', c)}${pick('src', LSRC.map(([k, l]) => [k, esc(l)]))}`, (sh, close) => pickBind(sh, 'src', async v => {
-    const note = v === 'other' ? await ask('מאיפה הגיע?', { placeholder: 'למשל: כנס מהנדסים', ok: 'שמירה' }) : null;   // 403: "אחר" במילים
-    if (v === 'other' && !note?.trim()) return;
-    const r0 = await rpc('opp_source_fill', { p_opp: c.id, p_source: v, ...(note ? { p_note: note.trim() } : {}) }), res = r0.offline || r0.error ? r0 : r0.data || {};
-    if (!res.ok) { if (res.missing) return toast(res.missing[0]?.label || 'לא נשמר', 2800, 'error'); return explain(res, c); }
+    if (!await srcFill(c, v)) return;
     close(); haptic('success'); toast('מקור: ' + (LSRC_LBL[v] || v), 1600, 'success'); after?.();
   }));
 }
@@ -1248,7 +1257,7 @@ const OUTCOME = [['no_answer', 'לא ענה'], ['survey', 'רוצים סיור']
 const FU_DAYS = { survey: 1, quote: 2, thinking: 3 };
 const canSurveyC = c => (c.type || 'lead') === 'lead' && !!c.owner_id && ['new', 'contact'].includes(norm(c)) && (isPartner() || (isRep() && c.owner_id === me()));
 // 15/12: שיחה = הגיליון של calllog.js (סיכום כשדיברו, "לא ענה" בלחיצה). פגישה / הערה נשארות כאן
-const callLog = (c, after) => CL.callSheet({ opp: c.id, title: c.title, client: c.row?.client_id || null }, { done: t => after?.(t), lost: lostSheet, meeting: () => logSheet(c, { act: null, after }, 'meeting') });
+const callLog = (c, after, more = {}) => CL.callSheet({ opp: c.id, title: c.title, client: c.row?.client_id || null }, { done: t => after?.(t), lost: lostSheet, meeting: () => logSheet(c, { act: null, after }, 'meeting'), ...more });
 function logSheet(c, { act, after }, kind0 = 'call') {
   if (kind0 === 'call') return callLog(c, after);
   const who = first(c.contact), back = who ? 'לחזור ל' + who : 'לחזור ללקוח';
@@ -2396,7 +2405,7 @@ async function oppFiles(box, id) {
   const meta = f => [ext(f), FKIND[f.kind], dm(String(f.at).slice(0, 10)), f.source === 'monday' ? 'ממאנדי' : ''].filter(Boolean).join(' · ');
   const held = f => isPartner() && f.source === 'monday' && f.kind !== 'quote' && !f.price_cleared_at;   // הצעה לא נחשפת לנציג בכל מקרה
   const CLR = 'אין מחיר · לאשר לנציג', imgHeld = imgs.filter(held);
-  box.innerHTML = `<details class="fold sx-z sx-files"${data.length <= 4 ? ' open' : ''}><summary><span class="sh">קבצים</span><span class="fmeta">${data.length}</span></summary>
+  box.innerHTML = `<details class="fold sx-z sx-files"><summary><span class="sh">קבצים</span><span class="fmeta">${data.length}</span></summary>
     ${imgs.length ? `<div class="sx-fgrid">${imgs.map(f => `<button type="button" class="sx-ft" data-f="${f.id}" aria-label="${esc(f.name)}"><img loading="lazy" alt="" src="${esc(U[f.thumb_path] || '')}"></button>`).join('')}</div>` : ''}
     ${imgHeld.length ? `<div class="sx-fclr"><button type="button" class="chip sm" data-clr="${imgHeld.map(f => f.id).join(',')}">${CLR}</button></div>` : ''}
     ${docs.map(f => `<div class="sx-ln sx-fdr"><button type="button" class="sx-lnb sx-fd" data-f="${f.id}">${icon('file', 18)}<span class="grow"><b>${esc(base(f))}</b><small>${esc(meta(f))}</small></span></button>${held(f) ? `<button type="button" class="chip sm" data-clr="${f.id}">${CLR}</button>` : ''}</div>`).join('')}</details>`;
@@ -2729,8 +2738,6 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const site = (S || [])[0]?.name || o.src?.site_name || o.src?.address || (short(o.title) !== short(org) ? short(o.title) : '');
     const via = { intake: 'נכנס מטופס האתר', scan: 'נכנס מהסריקה', monday: 'יובא ממאנדי', import: 'יובא' }[o.created_via || (o.source === 'monday' || o.source === 'scan' ? o.source : '')];
     const opened = o.created_by && nm(o.created_by) ? `נפתח ע״י ${esc(nm(o.created_by))}` : via || 'נפתח';
-    // סבב הפישוט: בכותרת רק שם, אתר וחריגים (לא ליצור קשר / בבנק). מקור, "נפתח ע״י" ותאריך — בציר הזמן (שורת "נפתח") וב"עוד פרטים"
-    const head1 = `<div class="sx-ttl"><span class="grow"><h1>${esc(short(org))}</h1><div class="sx-meta">${UP ? `<a class="sx-up" href="#/opp/${UP.id}">חלק מ${esc(short(UP.title))}</a>` : ''}${o.is_parent ? `<span>${kids.length ? `${kids.length} נכסים` : 'חברה / בעל נכסים'}</span>` : ''}${site ? `<span>${esc(site)}</span>` : ''}${dnc ? DNC_CHIP() : ''}${o.bank_rep && isPartner() ? tag('בבנק של ' + bankNm, 'warn') : ''}</div></span>${av(o.owner?.full_name, 'lg')}</div>`;
     // 203: צעד הבא אחד = טקסט + תאריך. יש תאריך בלי טקסט → טקסט נגזר (מהתור / מהשלב). אין תאריך → שדה "מה הצעד הבא" בכרטיס
     const myRep = isRep() && lead && !ro && !shut && o.owner_id === me();
     const canNext = !ro && !shut && !(issuer && isRep()) && isOpen(o) && kind !== 'intake_unverified' && (isPartner() || myRep);
@@ -2741,74 +2748,62 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const nextTxt = handoffNow ? 'לפתוח פרויקט בתפעול' : okEv ? 'לאשר זכייה' : ro ? whyTxt : issuer ? `ההצעה אצל ${issuer}` : lostLn || (shut ? whyTxt : o.next_action || (o.next_action_at ? derived : 'אין צעד הבא'));
     const due = handoffNow || okEv || shut || (ro && !holder) ? null : o.next_action_at;
     const askNext = canNext && !o.next_action_at && !handoffNow && !okEv;
-    // 201: נציג באחריותו — "לא ענה, מחר" בלחיצה אחת; אחרי הצעה "הלקוח מאשר" (push למוציא ההצעות, בלי שינוי שלב)
-    const noAns = myRep && isOpen(o) && s !== 'hold';
+    // ---------- כרטיס ליד פשוט (16/12, אביחי: "זורם איתך על המסך מכירות") ----------
+    // ארבעה חלקים: כותרת (שם · אתר · עיר · שלב) · "הצעד הבא" (מה, מתי, מול מי, בוצע) · שורת פעולות (להתקשר בליים; וואטסאפ + עדכון) · 3 שורות היסטוריה ומתחתן עד ~6 שורות מקופלות.
+    // כל השאר ב-⋯ (סיור, הערכת מחיר, מצגת, הדגמה / פיילוט, הודעה לצוות, דחייה, כלי השותפים; "סגירה ללא עסקה" בנפרד, באדום). לא נמחקה פעולה — רק עברה.
+    // אותו כרטיס לנציג ולשותף. כסף: אותם שערים (השרת + isRep). ליד לקריאה בלבד: שורת המנעול, בלי פעולות
     const clientOk = myRep && ['quote_sent', 'discuss'].includes(s);
-    // 203: עד 3 כפתורים גלויים, לפי חשיבות: מסירה / זכייה · הפעולה הראשית של השלב · תיעוד שיחה · סיור / הלקוח מאשר · לא ענה. כל השאר ב"עוד…"
-    const opt = isRep() ? [] : O.filter(x => !['called', 'request_survey', 'no_answer', 'win', 'handoff'].includes(String(x.code)));
-    const P1 = lostLn ? null : opt.find(x => x.primary);   // הפסד שעוד לא הגיע מועד החזרה שלו: בלי "העתק נוסח חזרה" בליים
-    const BT = [handoffNow && ['handoff', 'פתח פרויקט בתפעול', 'go'], okEv && ['win', 'אשר זכייה', 'go'], P1 && !shut && ['op:' + P1.code, P1.label, 'sug'],
-      !ro && ['log', 'תיעוד שיחה', 'sug'],   // 15/12: תיעוד שיחה תמיד לאחראי הליד ולשותף, גם כשההצעה אצל מוציא ההצעות ובליד סגור clientOk ? ['clientok', 'הלקוח מאשר', 'go'] : canSurvey && ['survey', 'סיור אפיון', ''],
-      noAns && ['noans', 'לא ענה, מחר', '']].filter(Boolean);
-    if (!askNext && !lostLn && !inOps && !BT.some(x => x[2] === 'go') && BT[0]) BT[0] = [BT[0][0], BT[0][1], 'go'];   // ליד סגור: בלי ליים   // סבב 1: "מה הלאה?" כבר הליים
-    // "העבר שלב" רק כשאין כבר מעבר שלב בין האפשרויות
+    const opt = isRep() ? [] : O.filter(x => !['called', 'request_survey', 'no_answer', 'win', 'handoff', 'snooze', 'close_lost'].includes(String(x.code)));
+    const P1 = lostLn ? null : opt.find(x => x.primary);
     const moveIn = opt.some(x => String(x.code).startsWith('set_stage'));
-    // v2 (14/12): פעולה ראשית אחת בשורה מלאה; מתחתיה עד 3 משניות עם אייקון — חיוג · וואטסאפ (כשיש טלפון), ואז לפי השלב; השאר ב"⋯"
-    const main = BT.find(x => x[2] === 'go') || null, dial = !ro && !dnc && waNo(ct?.phone) ? ct.phone : '';
-    const LOGB = BT.find(x => x[0] === 'log' && x !== main);   // 15/12: "תיעוד" גלוי ליד החיוג; העברה (נדירה) אחריו, וב"עוד" כשאין מקום
-    const SEC = [dial && ['tel:call', 'חיוג', QI.call], dial && ['tel:wa', 'וואטסאפ', QI.wa], !dial && otherPh && ['dialpick', 'חיוג', QI.call], LOGB && ['log', 'תיעוד', 'chat'], isPartner() && lead && !ro && !xferWhy(o) && ['tr', 'העברה', QI.swap], ...BT.filter(x => x !== main && x !== LOGB).map(([k, l]) => [k, k === 'log' ? 'תיעוד' : l, { log: 'chat', survey: QI.next, clientok: 'check', noans: 'clock', handoff: 'folder', win: 'check' }[k] || 'check'])].filter(Boolean);
-    const sec3 = shut && !dial ? SEC : SEC.slice(0, 3);
-    MORE = [...SEC.slice(sec3.length).map(([k, l]) => [k, l]), ...opt.filter(x => x !== P1).map(x => ['op:' + x.code, x.label]), ...extra.filter(x => x[0] !== 'request_survey').map(([k, l]) => ['op:' + k, l]),
-      ...(isRep() ? [] : [allowed(c).length && !ro && !moveIn && ['move', 'העבר שלב'], canAssign && ['assign', o.owner_id ? 'אחראי ופעולה' : 'הקצאה'],
-        lead && isPartner() && xferWhy(o) && ['tr', 'העברה'], bankChip && (o.bank_rep ? ['pull', 'משוך ל' + bankNm] : ['ret', 'החזר לבנק']), !S?.length && s !== 'lost' && !shut && !boxOpp && ['spec', 'פתח אפיון ידנית'],
+    const dial = !ro && !dnc && waNo(ct?.phone) ? ct.phone : '';
+    const callTo = first(ct?.name) || '';
+    const isNewS = s === 'new';
+    // כותרת: שם, ושורת משנה אחת — אתר · עיר; מתחתיה השלב וכמה זמן בו. האווטאר של האחראי רק כשהליד אצל מישהו אחר
+    const site1 = site || o.sites?.name || '';
+    const city = [o.src?.city, o.region].find(x => typeof x === 'string' && x && !String(site1).includes(x)) || '';
+    const head1 = `<div class="sx-ttl"><span class="grow"><h1>${esc(short(org))}</h1>
+      ${site1 || city ? `<div class="sx-sub1">${[site1, city].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
+      <div class="sx-meta">${SC ? tag(SC.st) : stTag(o)}${SC?.g !== 'closed' && SC?.since ? `<span class="${SC.stuck ? 'bad' : ''}">${SC.since}</span>` : ''}${specMissTag}${UP ? `<a class="sx-up" href="#/opp/${UP.id}">חלק מ${esc(short(UP.title))}</a>` : ''}${o.is_parent ? `<span>${kids.length ? `${kids.length} נכסים` : 'חברה / בעל נכסים'}</span>` : ''}${dnc ? DNC_CHIP() : ''}${o.bank_rep && isPartner() ? tag('בבנק של ' + bankNm, 'warn') : ''}</div></span>${o.owner_id && o.owner_id !== me() ? av(nm(o.owner_id) || o.owner?.full_name, 'lg') : ''}</div>`;
+    // הצעד הבא: מה (גדול), מתי (ענבר באיחור; אדום רק לתקוע), מול מי, ופעולה אחת. ליד חדש בלי צעד = "פנייה ראשונה" מוצעת, בלי אזעקה
+    const tone = handoffNow || okEv ? 'warn' : lostLn ? '' : !due && !shut ? (SC?.stuck ? 'bad' : isNewS ? '' : 'warn') : rt(due);
+    const nbAct = handoffNow ? '<button type="button" class="sx-opt sug sx-nba" data-run="handoff">פתח פרויקט בתפעול</button>'
+      : okEv ? '<button type="button" class="sx-opt sug sx-nba" data-run="win">אשר זכייה</button>'
+      : askNext ? `<button type="button" class="chip sm sx-dnb" id="onxgo">${isNewS ? 'קביעה' : 'מה הלאה?'}</button>`
+      : canNext && due ? '<button type="button" class="chip sm sx-dnb" id="odone">בוצע</button>' : '';
+    const nbTxt = askNext ? (isNewS ? 'פנייה ראשונה' : 'אין צעד הבא') : nextTxt;
+    const nbWhen = askNext ? (isNewS ? `<div class="sx-nbw">צעד מוצע</div>` : '') : due ? `<div class="sx-nbw ${rt(due)}"><i class="sx-dot ${tone}"></i>${num(dm(day10(due)))} · ${nb(esc(rel(due)))}</div>` : '';
+    const whoLn = handoffNow ? '' : ct?.name && !ct.fromSrc ? `<button type="button" class="sx-nbp" id="owho"${ro ? ' disabled' : ''}>${av(ct.name)}<span class="grow"><b>${esc(ct.name)}</b>${ct.role ? `<small>${esc(ct.role)}</small>` : ''}</span>${ro ? '' : icon(PEN, 14)}</button>`
+      : ct?.name ? `<div class="sx-nbp">${av(ct.name)}<span class="grow"><b>${esc(ct.name)}</b><small>מהפרסום, לא אומת</small></span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-nbp sx-who" id="owho">+ איש קשר</button>' : '';
+    const nbox = inOps ? `<div class="sx-hero sx-nb"><div class="sx-lbl">מצב</div>${isRep() ? `<div class="sx-why"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b></div>` : `<a class="sx-why sx-hand" href="#/p/${inOps.id}"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b><span class="chev">${icon('chev', 16)}</span></a>`}${whoLn}</div>`
+      : `<div class="sx-hero sx-nb"><div class="sx-lbl">${lostLn || shut ? 'מצב' : 'הצעד הבא'}</div>
+        <div class="sx-nbr"><span class="grow"><b class="sx-nbt">${esc(nbTxt)}</b>${nbWhen}</span>${nbAct}</div>
+        ${okEv ? `<div class="sx-next">${esc(okWhy(okEv))} · ${num(dm(day10(okEv.at)))}</div>` : ''}${whoLn}<div class="sx-agel" id="oage" hidden></div></div>`;
+    // שורת פעולות: להתקשר (ליים, רוחב מלא) · וואטסאפ + עדכון. בלי טלפון: "עדכון" הוא הראשי
+    const updB = cls => `<button type="button" class="${cls}" data-run="upd">${icon(PEN, 18)}<span>עדכון</span></button>`;
+    const prim = dial ? `<a class="sx-call" ${qkLink('call', dial, o, ct?.name || short(o.title))}>${icon(QI.call, 20)}<span>להתקשר${callTo ? ' ל' + esc(callTo) : ''}</span></a>`
+      : !dnc && otherPh ? `<button type="button" class="sx-call" data-run="dialpick">${icon(QI.call, 20)}<span>להתקשר</span></button>` : updB('sx-call');
+    const sec = [dial && `<a class="sx-opt sx-s2" ${qkLink('wa', dial, o, ct?.name || short(o.title))}>${icon(QI.wa, 18)}<span>וואטסאפ</span></a>`, (dial || otherPh) && !dnc && updB('sx-opt sx-s2')].filter(Boolean);
+    const acts = ro ? `<div class="sx-roln">${icon('M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3', 15)}<span>${esc(roLine)}</span></div>`
+      : `<div class="sx-act1">${prim}${sec.length ? `<div class="sx-act2" data-n="${sec.length}">${sec.join('')}</div>` : ''}</div>`;
+    // ⋯: הפעולות הנדירות. סדר: סיור · הערכת מחיר · מצגת · הדגמה / פיילוט · הודעה לצוות · דחייה · כלי השותפים · סגירה (באדום, בנפרד)
+    // דחייה וסגירה: מהשרת (O) או מהתוספות — לנציג ולשותף, פעם אחת, תמיד ב-⋯ (ה"דחה" בשורת "היום" ירד)
+    const ex = k => extra.find(x => x[0] === k) || (!shut && !(issuer && isRep()) && O.find(x => x.code === k) && [k, O.find(x => x.code === k).label]);
+    MORE = ro ? [] : [canSurvey && ['survey', 'סיור אפיון'], lead && o.site_id && (isPartner() || o.owner_id === me()) && ['calc', 'הערכת מחיר'], lead && !dnc && ['deck', 'שליחת מצגת'],
+      lead && !['won', 'handed', 'lost'].includes(o.stage) && (isPartner() || o.owner_id === me()) && ['trial', isPartner() ? 'פיילוט' : 'בקשת פיילוט'], lead && ['chat', 'הודעה לצוות'],
+      ex('snooze') && ['op:snooze', 'דחייה לתאריך'],
+      ...(isRep() ? [] : [P1 && !shut && ['op:' + P1.code, P1.label], ...opt.filter(x => x !== P1).map(x => ['op:' + x.code, x.label]),
+        allowed(c).length && !moveIn && ['move', 'העבר שלב'], canAssign && ['assign', o.owner_id ? 'אחראי ופעולה' : 'הקצאה'],
+        lead && isPartner() && ['tr', 'העברה'], bankChip && (o.bank_rep ? ['pull', 'משוך ל' + bankNm] : ['ret', 'החזר לבנק']), !S?.length && s !== 'lost' && !shut && !boxOpp && ['spec', 'פתח אפיון ידנית'],
         // 432: ליד שנפתח לבד ושייך לרשת — תחת ליד חברה קיים (שותפים). ליד שכבר תחת ליד חברה: העברה לאחר (תיקון טעות)
         lead && isPartner() && !o.is_parent && !o.dup_of && !['handed', 'lost', 'no_go'].includes(s) && ['attach', o.parent_opp_id ? 'להעביר לליד חברה אחר' : 'להכניס לליד חברה']]),
-      lead && !dnc && !ro && ['deck', 'שלח מצגת']].filter(Boolean);
-    const acts = ro ? `<div class="sx-roln">${icon('M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3', 15)}<span>${esc(roLine)}</span></div>`
-      : main || sec3.length || MORE.length ? `<div class="sx-acts" data-sec="${sec3.length}">${main ? `<button type="button" class="sx-opt go" data-run="${esc(main[0])}">${esc(main[1])}</button>` : ''}${sec3.map(([k, l, ic]) => k.startsWith('tel:')
-        ? `<a class="sx-opt sec" ${qkLink(k.slice(4), dial, o, ct?.name || short(o.title))}>${icon(ic, 18)}<span>${esc(l)}</span></a>` : `<button type="button" class="sx-opt sec" data-run="${esc(k)}">${icon(ic, 18)}<span>${esc(l)}</span></button>`).join('')}${MORE.length ? `<button type="button" class="sx-opt sx-mo" id="omore" aria-label="עוד פעולות">${icon(QI.more, 22)}</button>` : ''}</div>` : '';
-    const tone = handoffNow || okEv ? 'warn' : lostLn ? '' : !due && !shut ? (SC?.stuck ? 'bad' : 'warn') : rt(due);   // rc182: בלי צעד הבא = בולט (ענבר), אדום רק באיחור
-    // סבב 1: אין צעד הבא → "מה הלאה?" (צ'יפים, שתי נגיעות). יש צעד הבא → "בוצע" פותח את "מה הלאה?" (אין "בוצע" בלי הבא)
-    const nxEd = `<div class="sx-why"><i class="sx-dot warn"></i><b class="grow">אין צעד הבא</b><button type="button" class="sx-opt go" id="onxgo">מה הלאה?</button></div>`;
-    // rc182 (261): עסקה פתוחה בלי מקור (נתון ישן) — שורה עדינה, השלמה בלחיצה. לא אדום, לא חוסם
-    const srcMiss = lead && canNext && srcMissing(o) ? `<button type="button" class="sx-next sx-who sx-srcm" id="osrc">חסר מקור · מאיפה הגיע?${icon(PEN, 14)}</button>` : '';
-    const doneB = canNext && due && !handoffNow && !okEv ? '<button type="button" class="chip sm sx-dnb" id="odone">בוצע</button>' : '';
-    const lastTxt = lastEv ? `אחרונה: ${esc(EV_K[lastEv.data?.kind] || EV_K[lastEv.kind] || 'פעולה')} ${num(dm(dIL(lastEv.at)))}${lastEv.who?.full_name ? ` (${esc(first(lastEv.who.full_name))})` : ''}` : 'עוד אין פעולה מתועדת';
-    const stBlk = `<div class="sx-stat"><div class="sx-statl">${tag(SC.st)}${SC.g !== 'closed' && SC.since ? `<span class="${SC.stuck ? 'bad' : ''}">${SC.since}</span>` : ''}${specMissTag}</div>
-      <div class="sx-facts">${o.owner_id ? `אחראי <b>${esc(nm(o.owner_id) || first(o.owner?.full_name) || 'אחר')}</b>` : '<b>בלי אחראי</b>'} · ${lastTxt}</div></div>`;
-    const sumOf = e => TL.dropLabel(e.kind === 'meeting' ? 'פגישה' : 'שיחה', e.body);
-    const lastSum = (ev || []).find(e => (e.kind === 'call' || e.kind === 'meeting') && e.data?.outcome !== 'no_answer' && TL.realSum(sumOf(e)));
-    const lastLn = lastSum ? `<p class="sx-lastsum"><small>${num(dm(dIL(lastSum.at)))}${lastSum.who?.full_name ? ' · ' + esc(first(lastSum.who.full_name)) : ''}</small>${esc(sumOf(lastSum))}</p>` : '';
-    const hero = `<div class="sx-hero">${stBlk}${lastLn}<div class="sx-lbl">${lostLn || shut ? 'מצב' : 'הצעד הבא'}</div>${inOps ? (isRep() ? `<div class="sx-why"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b></div>` : `<a class="sx-why sx-hand" href="#/p/${inOps.id}"><i class="sx-dot ok"></i><b class="grow">${esc(stName(o, 'handed'))} · פרויקט ${esc(inOps.name)}</b><span class="chev">${icon('chev', 16)}</span></a>`) : askNext ? nxEd : `<div class="sx-why"><i class="sx-dot ${tone}"></i><b class="grow">${esc(nextTxt)}</b>${due ? `<span class="sx-when ${rt(due)}">${num(dm(day10(due)))} · ${nb(esc(rel(due)))}</span>` : ''}${doneB}</div>`}
-      ${okEv ? `<div class="sx-next">${esc(okWhy(okEv))} · ${num(dm(day10(okEv.at)))}</div>` : ''}
-      ${handoffNow ? '' : ct?.name && !ct.fromSrc ? `<button type="button" class="sx-next sx-who" id="owho"${ro ? ' disabled' : ''}>מול <b>${esc(ct.name)}${ct.role ? ', ' + esc(ct.role) : ''}</b>${ro ? '' : icon(PEN, 14)}</button>`
-        : ct?.name ? `<div class="sx-next">מול <b>${esc(ct.name)}</b> <span class="sx-unv">מהפרסום, לא אומת</span></div>` : lead && !ro && !hidC.main ? '<button type="button" class="sx-next sx-who" id="owho">+ איש קשר</button>' : ''}
-      <div class="sx-agel" id="oage" hidden></div>${acts}${srcMiss}</div>`;
-    // פס השלבים ו"כדי לעבור ל…" יחד, מתחת לצעד הבא (נציג: בלי פס, רק השורה)
-    const tools = `${isRep() || boxOpp ? '' : track}<div class="sx-gate sx-gate2" id="ogate" hidden></div>`;
-    // ציר זמן: החדש למעלה. שיחה / פגישה / הערה עם סיכום והמשך; הקצאה, שלב, ובסוף "נפתח"
-    const vlab = st => stName(o, ALIAS.lead[st] || st);
-    const evRow = e => { const d = e.data || {}; let lb = EV_K[e.kind] || '', b = e.body || '', nx = '';
-      // 203: בלי חזרות — "יובא ממאנדי" / "נקלט מהסריקה" כבר בשורת "נפתח"; מעבר שלב שלא שינה שלב (from=to) — לא מוצג, גם לשותף
-      if (e.kind === 'import' && /^(יובא ממאנדי|נקלט מהסריקה)$/.test(String(b).trim())) return '';
-      if (e.kind === 'source' || (e.kind === 'followup' && e.done_at) || (e.kind === 'system' && !d.owner_to)) return '';   // 14/12: בלי רעש
-      if (e.kind === 'stage' && (ALIAS.lead[d.from] || d.from) === (ALIAS.lead[d.to] || d.to)) return '';
-      if (['call', 'meeting', 'note'].includes(e.kind) || d.kind) { lb = EV_K[d.kind] || lb; const na = d.next_at || d.next?.due || (e.kind === 'call' ? d.date : ''), nt = d.next_text || d.next?.action || '';
-        if (d.note && !b.includes(d.note)) b = b ? `${b} · ${d.note}` : d.note;
-        if (na) nx = `<small class="sx-evn">המשך ${num(dm(day10(na)))}${nt ? ' · ' + esc(nt) : ''}</small>`; }
-      else if (e.kind === 'assign') b = `${d.to ? (nm(d.to) || String(b).replace(/^אחראי:\s*/, '') || 'אחראי חדש') : 'בלי אחראי'}${d.from ? ' · במקום ' + (nm(d.from) || 'אחר') : ''}${d.server ? ' · אוטומטית' : ''}${d.note ? ' · ' + d.note : ''}`;
-      else if (e.kind === 'credit') { b = creditTxt(d, b, nm); if (!d.insert && !d.credit && !d.origin && d.source) lb = 'מקור הליד'; if (/^בלי קרדיט/.test(b)) lb = ''; }
-      else if (e.kind === 'stage' && isRep()) { b = `${vlab(d.from)} ← ${vlab(d.to)}`; if (vlab(d.from) === vlab(d.to)) return ''; }
-      else b = evTxt(e);
-      if (e.kind === 'system' && d.owner_to) lb = EV_K.assign;
-      b = TL.dropLabel(lb, b);   // בלי התווית פעמיים: "אחראי אחראי: X", "שיחה שיחה עם דני"
-      if (e.kind === 'credit' && isRep()) return '';   // תיקון קרדיט = החלטת שותפים
-      // 225 (ADR 0011): עדכון / תגובה ממאנדי — בתאריך המקורי, עם הכותב המקורי. "כותב: טקסט" → הכותב באווטאר
-      let who = e.who?.full_name || 'מערכת';
-      if (e.kind === 'note' && d.src === 'monday') { const m = String(b).match(/^([^:\n]{2,40}):\s*/); if (m) b = String(b).slice(m[0].length);
-        lb = d.parent_update_id ? 'תגובה ממאנדי' : 'ממאנדי'; who = d.author || MON_HE[m?.[1]] || m?.[1] || 'מאנדי'; }
-      return `<div class="sx-ev k-${esc(e.kind)}${e.kind === 'source' || e.kind === 'import' ? ' muted' : ''}${d.src === 'monday' ? ' k-mon' : ''}"><span class="sx-d">${num(dm(day10(e.at)))}</span><span class="grow small pre">${lb ? `<b>${esc(lb)}</b> ` : ''}${esc(b)}${nx}</span>${e.kind === 'followup' && !e.done_at && !ro ? `<button class="chip sm" data-fud="${e.id}">בוצע</button>` : ''}${av(who)}</div>`; };
-    const tl = `<section class="sx-blk"><h5>ציר זמן</h5><div id="otl"></div></section>`, tl2 = '<div id="omq"></div><div id="oinfo"></div><div id="ofiles"></div><div id="ochat"></div>';
+      ex('close_lost') && ['op:close_lost', ex('close_lost')[1]]].filter(Boolean);
+    const moreB = MORE.length ? `<button type="button" class="sx-mo3" id="omore" aria-label="עוד פעולות">${icon(QI.more, 22)}</button>` : '';
+    // "הבא 3/12": מעבר לליד הבא ברשימת "היום" בלי לחזור (רק בטלפון; במחשב החיצים)
+    const qi = embedded || wide() ? -1 : DAYQ.findIndex(x => x.id === id), qn = qi >= 0 ? DAYQ[qi + 1] : null;
+    const nextB = qn ? `<button type="button" class="sx-nxc" id="onxl" aria-label="לליד הבא: ${esc(qn.title)}">הבא <bdi dir="ltr">${qi + 2}/${DAYQ.length}</bdi>${icon('chev', 16)}</button>` : '';
+    // היסטוריה: 3 שורות, ואז "כל ההיסטוריה (N)" פותח את ציר הזמן הקיים
+    const tl = `<section class="sx-blk sx-hist" id="ohist"><h5>מה היה עד עכשיו</h5><div id="otl"></div><button type="button" class="sx-more sx-hall" id="ohall" hidden></button></section>`;
     const phoneLn = p => p?.phone ? `<a class="sx-tel" href="tel:${esc(telNorm(p.phone))}"${OUTA && OUTA + ' data-out="tel"'}><bdi dir="ltr" class="sx-n">${esc(telNorm(p.phone))}</bdi></a>` : '';
     // 202: אנשי קשר — הראשי והאיש באתר: לחיצה = עריכה, "החלפה" = בחירה מאנשי הלקוח (כל הרמות), "+ איש קשר". נציג: רק בליד שבאחריותו
     const who = (p, slot, label) => p ? `<div class="sx-ln${canC ? ' sx-lnb' : ''}"${canC ? ` data-ce="${slot}" role="button" tabindex="0"` : ''}>${av(p.name)}<span class="grow"><b>${esc(p.name || p.role || '')}</b><small>${esc([label, p.role, CT.layerName(p.layer), p.active === false ? 'לא פעיל' : ''].filter(Boolean).join(' · '))}</small>${phoneLn(p)}</span>${callBtns(p)}${canC ? `<button class="chip sm" data-cp="${slot}" type="button">החלפה</button>` : ''}</div>`
@@ -2819,46 +2814,51 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const famB = !o.is_parent ? '' : `<section class="sx-blk sx-fam"><h5 class="sx-h5r"><span class="grow">נכסים${kids.length ? ' · ' + kids.length : ''}</span>${canFam && kids.length ? '<button type="button" class="chip sm" id="ofnote">עדכון לכולם</button>' : ''}${canFam ? '<button type="button" class="chip sm" id="ofadd">+ נכס</button>' : ''}</h5>${boxOpp ? track : ''}
       ${kids.map(k => `<a class="sx-ln" href="#/opp/${k.id}" data-kst="${esc(norm(k))}"><span class="grow"><b>${esc(short(k.title))}</b><small>${esc([svcList(k).join(' · '), k.next_action_at ? `${dm(day10(k.next_action_at))} ${k.next_action || ''}`.trim() : isOpen(k) ? 'אין צעד הבא' : ''].filter(Boolean).join(' · '))}</small></span>${stTag(k)}<span class="chev">${icon('chev', 16)}</span></a>`).join('')
         || `<div class="sx-ln"><span class="grow muted small">עוד אין נכסים</span>${canFam ? '<button type="button" class="chip sm" id="ofadd0">פירוק לנכסים</button>' : ''}</div>`}</section>`;
-    const z4 = `<details class="fold sx-z"${!o.contact_id && !ct?.fromSrc && canC ? ' open' : ''}><summary><span class="sh">אנשי קשר ואתר</span><span class="fmeta">${esc([ct?.name, site].filter(Boolean).join(' · '))}</span></summary>
+    // שורה 1: לקוח ואנשי קשר (כולל הרקע על הלקוח והמצגות שנשלחו)
+    const zC = `<details class="fold sx-z" id="ozc"${!o.contact_id && !ct?.fromSrc && canC ? ' open' : ''}><summary><span class="sh">לקוח ואנשי קשר</span><span class="fmeta">${esc([ct?.name, o.clients?.name && o.clients.name !== org ? o.clients.name : ''].filter(Boolean).join(' · '))}</span></summary>
+      <div id="obg"></div>
       ${ct?.fromSrc ? `<div class="sx-ln">${av(ct.name)}<span class="grow"><b>${esc(ct.name || ct.role || '')}</b><small>${esc(['מהפרסום · לא אומת', ct.name ? ct.role : ''].filter(Boolean).join(' · '))}</small>${phoneLn(ct)}</span>${callBtns(ct)}${canC && (o.client_id || o.site_id) ? '<button class="chip sm" id="ocsave" type="button">שמירה</button>' : ''}</div>` : ''}
       <div id="oppl">${who(o.contact, 'main', CT.slotName('main'))}
       ${who(live(siteMgr), 'site', CT.slotName('site'))}
       ${isRep() ? '' : who(live(finC), 'finance', finC?.def ? `כספים · ברירת מחדל מ${finC.def === 'group' ? 'הקבוצה' : 'המזמין'}` : CT.slotName('finance'))}
       ${canC ? `<button class="addrow sx-add" type="button" id="ocadd">${icon('plus', 18)} איש קשר</button>` : ''}</div>
       <div class="sx-ln">${av(o.clients?.name || pend)}<span class="grow">${o.clients ? `<a href="#/client/${o.clients.id}/deals"><b>${esc(o.clients.name)}</b></a><small>${parentOrg ? `מזמין · חלק מ<a href="#/client/${parentOrg.id}">${esc(parentOrg.name)}</a>` : 'מזמין'}</small>` : pend ? `<b>${esc(pend)}</b><small>ממתין לקישור ע״י שותף</small>` : '<span class="muted">בלי ארגון</span>'}</span>${ro ? '' : `<button class="chip sm" id="oorg">${o.clients ? 'החלפה' : 'שיוך'}</button>`}</div>
-      ${(S || []).map(st => { const [t2, tn] = specSt(st), n = (st.buildings || []).length;
-        const en = endOf(st);
-        const inner = `<span class="grow"><b>${esc(st.name)}</b><small>${[st.address, n ? `${n} מבנים` : '', st.visit_date ? `סיור ${dm(st.visit_date)}` : ''].filter(Boolean).map(esc).join(' · ')}</small>${bLine(st)}</span>${tag(t2, tn)}`;   // 439: מבנים + הצעות
-        return (isRep() ? `<div class="sx-ln">${inner}</div>` : `<a class="sx-ln" href="#/site/${esc(st.slug)}">${inner}<span class="chev">${icon('chev', 16)}</span></a>`)   // 402: נציג לא נכנס לאתר (האפיון שלו בכרטיס, 393) — שורה, לא קישור שמחזיר למכירות
-          + (en ? `<a class="sx-ln" href="#/client/${en.id}/deals"><span class="grow"><b>${esc(en.name)}</b><small>מקבל השירות באתר</small></span><span class="chev">${icon('chev', 16)}</span></a>` : ''); }).join('')}
-      ${!S?.length && site ? `<div class="sx-ln"><span class="grow"><b>${esc(site)}</b><small>אתר</small></span></div>` : ''}
       ${o.projects ? (isRep() ? `<div class="sx-ln"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span></div>` : `<a class="sx-ln" href="#/p/${o.projects.id}"><span class="grow"><b>${esc(o.projects.name)}</b><small>${esc(projPhase(o.projects).t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>`) : ''}
       <div id="odecks" class="sx-dk"></div></details>`;
+    // שורה 2: אתר ואפיון (אתרים, מבנים, מקבל השירות, האפיון של הנציג, ו"כדי לעבור ל…" — השער רלוונטי רק כאן)
+    const sp0 = (S || [])[0] ? specSt(S[0]) : null;
+    const siteRows = (S || []).map(st => { const [t2, tn] = specSt(st), n = (st.buildings || []).length;
+        const en = endOf(st);
+        const inner = `<span class="grow"><b>${esc(st.name)}</b><small>${[st.address, n ? `${n} מבנים` : '', st.visit_date ? `סיור ${dm(st.visit_date)}` : ''].filter(Boolean).map(esc).join(' · ')}</small>${bLine(st)}</span>${tag(t2, tn)}`;   // 439: מבנים + הצעות
+        return (isRep() ? `<div class="sx-ln">${inner}</div>` : `<a class="sx-ln" href="#/site/${esc(st.slug)}">${inner}<span class="chev">${icon('chev', 16)}</span></a>`)   // 402: נציג לא נכנס לאתר (האפיון שלו בכרטיס, 393)
+          + (en ? `<a class="sx-ln" href="#/client/${en.id}/deals"><span class="grow"><b>${esc(en.name)}</b><small>מקבל השירות באתר</small></span><span class="chev">${icon('chev', 16)}</span></a>` : ''); }).join('');
+    const zS = `<details class="fold sx-z" id="ozs"${S?.length || site1 || isRep() ? '' : ' hidden'}><summary><span class="sh">אתר ואפיון</span><span class="fmeta" id="ozsm">${esc([sp0?.[0], (S || [])[0] && (S[0].buildings || []).length ? `${S[0].buildings.length} מבנים` : ''].filter(Boolean).join(' · '))}</span></summary>
+      ${siteRows}${!S?.length && site1 ? `<div class="sx-ln"><span class="grow"><b>${esc(site1)}</b><small>אתר</small></span></div>` : ''}
+      ${isRep() ? '<div id="osurv"></div>' : ''}<div class="sx-gate sx-gate2" id="ogate" hidden></div></details>`;
     const quotesB = `<div class="sx-blk" id="oquotes"><h5 class="sx-h5r"><span class="grow">הצעות מחיר</span>${ro ? '' : '<button class="chip sm" id="oest">פוטנציאל</button><button class="chip sm" id="oq">+ הצעה</button>'}</h5>
       ${lead && isPartner() && s !== 'lost' && s !== 'handed' ? `<button type="button" class="addrow sx-add" id="omqp">${icon('plus', 18)} קשר מסמך מורנינג</button>` : ''}
       ${(qs || []).length ? qs.map(x => `<button class="sx-ln sx-lnb" data-q="${x.id}"><span class="grow"><b>${x.amount_net != null ? amt(x.amount_net) : 'בלי סכום'}</b><small>${[x.doc_no ? 'הצעה ' + x.doc_no : '', x.sent_at ? 'נשלחה ' + dm(day10(x.sent_at)) : '', x.valid_until ? 'בתוקף עד ' + dm(x.valid_until) : '', x.note].filter(Boolean).map(esc).join(' · ')}</small>${qBTxt(x) ? `<small class="sx-qb">מבנים: ${esc(qBTxt(x))}</small>` : ''}</span>${qPill(x)}</button>`).join('') : '<div class="sx-ln muted small">אין הצעות</div>'}</div>`;
-    // 397: נציג מקבל הערכת מחיר בלבד (calc_v2 מחזיר לו רק מחיר מטרה; האתר חייב להיות של ליד שלו)
     // 438: "חשבונית נשלחה ללקוח: כן / לא" + תאריך. כן = "ממתין לתשלום" עד "שולם". שותפים בלבד (השרת אוכף: invoice_mark_set)
     const im = INV?.m, invB = !INV ? '' : `<section class="sx-blk sx-inv" id="oinv"><h5>חשבונית ללקוח</h5>
       <div class="sx-ln"><span class="grow">חשבונית נשלחה ללקוח</span><span class="chips sx-yn" role="group" aria-label="חשבונית נשלחה ללקוח"><button type="button" class="chip sm" data-inv="1" aria-pressed="${!!im?.sent}">כן</button><button type="button" class="chip sm" data-inv="0" aria-pressed="${!im?.sent}">לא</button></span></div>
       ${im?.sent ? `<label class="sx-ln"><span class="grow">תאריך השליחה</span><input type="date" id="oinvd" value="${esc(im.sent_on || '')}" max="${today()}"></label>
       <div class="sx-ln"><span class="grow">${im.paid_on ? tag('שולם ' + dm(im.paid_on), 'ok') : tag('ממתין לתשלום', 'warn')}</span><button type="button" class="chip sm" id="oinvp">${im.paid_on ? 'לא שולם' : 'שולם'}</button></div>` : ''}</section>`;
-    const z5 = isRep() ? (lead && o.site_id ? `<details class="fold sx-z" id="ocalcf"><summary><span class="sh">הערכת מחיר</span></summary><div id="ocalc"></div></details>` : '') : `<details class="fold sx-z"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
+    // שורה 3 (שותפים): הצעות וכסף. נציג: ההצעות שלו בתוך "אתר ואפיון" (393), הערכת מחיר ב-⋯
+    const z5 = isRep() ? '' : `<details class="fold sx-z"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
+    // שיחה פנימית: שורה רק כשיש הודעות. כתיבה: ⋯ ← "הודעה לצוות"
+    const chatF = `<details class="fold sx-z sx-chatf" id="ochatf" hidden><summary><span class="sh">שיחה פנימית</span><span class="fmeta" id="ochatn"></span></summary><div id="ochat"></div></details>`;
     const srcLn = [o.lead_source ? LSRC_LBL[o.lead_source] || o.lead_source : '', o.origin && ORIGIN_LBL[o.origin] ? ORIGIN_LBL[o.origin] : ''].filter(Boolean).join(' · ');
     const canSvc = lead && !ro && !shut && (isPartner() || (isRep() && o.owner_id === me()));   // 406: עריכת שירותים (השרת: לא ריק, מהקטלוג)
-    const z6 = `<details class="fold sx-z sx-more2"><summary><span class="sh">עוד פרטים</span><span class="fmeta">שירותים · סיווג · מועדים · מקור</span></summary><div id="oclass"></div>
+    const srcMiss = lead && canNext && srcMissing(o);   // מקור חסר: נשאל פעם אחת בגיליון "עדכון"; כאן רק נקודה ענברית על "עוד פרטים"
+    const z6 = `<details class="fold sx-z sx-more2"><summary><span class="sh">עוד פרטים</span>${srcMiss ? '<i class="sx-dot warn" aria-label="חסר מקור"></i>' : ''}<span class="fmeta">${srcMiss ? 'חסר מקור' : 'שירותים · סיווג · מועדים · מקור'}</span></summary>${isPartner() && !boxOpp ? track : ''}<div id="oclass"></div>
       ${lead ? `<div class="sx-ln"><span class="grow">שירותים</span><span class="sx-dv">${esc(svcList(o).join(' · ') || 'אין')}</span>${canSvc ? '<button type="button" class="chip sm" id="osvc">עריכה</button>' : ''}</div>` : ''}
-      ${srcLn ? `<div class="sx-ln"><span class="grow">מקור הליד</span><span class="sx-dv">${esc(srcLn)}</span></div>` : ''}<div class="sx-ln"><span class="grow">${opened}</span><span class="sx-dv">${num(dm(day10(o.created_at)))}</span></div>
+      ${srcLn ? `<div class="sx-ln"><span class="grow">מקור הליד</span><span class="sx-dv">${esc(srcLn)}</span></div>` : srcMiss ? '<div class="sx-ln"><span class="grow">מקור הליד</span><button type="button" class="chip sm" id="osrc">מאיפה הגיע?</button></div>' : ''}<div class="sx-ln"><span class="grow">${opened}</span><span class="sx-dv">${num(dm(day10(o.created_at)))}</span></div>
       ${isRep() ? '' : dates.map(([l, v]) => `<div class="sx-ln"><span class="grow">${l}</span><span class="sx-dv">${v}</span></div>`).join('')}
       ${o.url ? `<div class="sx-ln"><a class="small" href="${safeHref(o.url)}" target="_blank" rel="noopener" dir="ltr">${esc(o.url.replace(/^https?:\/\//, '').slice(0, 60))}</a></div>` : ''}
       ${o.evidence ? `<div class="small pre"><b>ראיה:</b> ${esc(o.evidence)}</div>` : ''}${isRep() ? '' : srcRows.map(([k, l]) => `<div class="small pre"><b>${l}:</b> ${esc(sval(SRC[k]))}</div>`).join('')}</details>`;
-    // 203: השלב מוצג פעם אחת. שותף: מסלול השלבים; תג בכותרת רק למה שהמסלול לא מראה (בהמתנה / נסגר / פיילוט / קבלן משנה). איש מכירות (בלי מסלול): תג
-    const pill = '';   // 14/12: השלב בשורת הסטטוס בראש הכרטיס
-    const pill0 = isRep() ? stTag(o)
-      : s === 'hold' ? tag(stName(o) + (o.recontact_at ? ' עד ' + dm(day10(o.recontact_at)) : ''), 'warn') : s === 'lost' ? ''   // הפסד: השם כבר בשורת "מצב" (בלי אדום, בלי כפילות)
-      : /^pilot_/.test(s) ? stTag(o) : subOf(o) ? tag(subOf(o), '') : '';   // rc188: התווית הקטנה בתוך המצב (ממתין לסיור / אפיון ✓ / מו"מ / בתפעול) מהמסד
-    return `<div class="sx sx-card sx-v2">${embedded ? `<div class="sx-ph">${pill}<span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${pill}</header>`}
-      ${head1}<div id="obg"></div>${boxOpp ? famB : ''}${hero}${invB}${tools}${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${z4}${isRep() ? '<div id="osurv"></div>' : ''}${tl2}${z5}${z6}</div>`;
+    const top = embedded ? `<div class="sx-ph"><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a>${moreB}</div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${nextB}${moreB}</header>`;
+    return `<div class="sx sx-card sx-v2 sx-v3">${top}
+      ${head1}${boxOpp ? famB : ''}${nbox}${acts}${invB}<div id="omq"></div>${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
   };
   if (lead) el.innerHTML = cardV2(); else el.innerHTML = `<div class="sx sx-card">${embedded ? `<div class="sx-ph"><span class="pill ${stTone(o)}">${esc(stName(o))}</span><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span><span class="pill ${stTone(o)}">${esc(stName(o))}</span></header>`}
     <div class="sx-ttl"><span class="grow"><h1>${esc(short(o.title))}</h1><div class="sx-meta">${typeTag(o.type)}${dnc ? DNC_CHIP() : ''}${sub.map(x => `<span>${esc(x)}</span>`).join('')}</div></span>${av(o.owner?.full_name, 'lg')}</div>
@@ -2904,7 +2904,11 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   if (lead && $('#otl', el)) {
     const names = Object.fromEntries([o.contact, siteMgr, finC].filter(Boolean).map(p => [p.id, first(p.name)]));
     const canDone = x => !ro && (x.k === 'call' || x.k === 'meeting') && x.opp === id && (isPartner() || x.by === me());
-    const draw = D => TL.render($('#otl', el), TL.build(D, { names }), { self: id, canDone, complete: CL.completeSheet, onDone: re, empty: 'עוד אין פעולה מתועדת' });
+    // כרטיס פשוט: 3 שורות, ואז "כל ההיסטוריה (N)" פותח את ציר הזמן המלא (פתוח נשאר פתוח גם אחרי הטעינה השנייה)
+    const draw = D => { TL.render($('#otl', el), TL.build(D, { names }), { self: id, canDone, complete: CL.completeSheet, onDone: re, empty: 'עוד אין פעולה מתועדת' });
+      const H = $('#ohist', el), b = $('#ohall', el), n = $$('#otl .tl-r', el).length, m = $$('#otl .tlx>.tl-r', el).length; if (!H || !b) return;
+      H.classList.toggle('clip', m > 3); b.hidden = H.classList.contains('open') || m <= 3; b.textContent = `כל ההיסטוריה (${n})`;
+      b.onclick = () => { H.classList.add('open'); b.hidden = true; }; };
     draw({ ev: (ev || []).map(e => ({ ...e, opp_id: id })), info: {} });
     // הליד הזה: מ-opp_events_read (הבעלים רואה טקסט מלא כמו היום); השאר מציר הלקוח (מסונן לנציג)
     if (navigator.onLine) TL.loadTimeline({ client: o.client_id || null, opp: id }).then(D => { if (el.isConnected && $('#otl', el)) draw({ ...D, ev: [...(D.ev || []).filter(e => e.opp_id !== id), ...(ev || []).map(e => ({ ...e, opp_id: id }))].sort((a, b) => (b.at > a.at) - (b.at < a.at)) }); }).catch(() => {});
@@ -2916,12 +2920,22 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   // 203: כרטיס ליד — עד 3 כפתורים גלויים (data-run), השאר ב"עוד…"
   const specManual = async () => { const { data: sid, error: e } = await sb.rpc('opp_to_spec', { o: id }); if (e) return toast(errText(e, 'לא נפתח'));
     if (sid) await sb.rpc('ensure_spec', { site: sid }).then(() => {}, () => {}); toast('נפתח אפיון', 1400, 'success'); re(); };
+  const clientOkNow = isRep() && lead && !ro && !shut && o.owner_id === me() && ['quote_sent', 'discuss'].includes(s);
+  const srcAsk = lead && !ro && !shut && !(issuer && isRep()) && isOpen(o) && kind !== 'intake_unverified' && (isPartner() || o.owner_id === me()) && srcMissing(o);
   const RUN = k => String(k).startsWith('op:') ? handleOpt(c, String(k).slice(3), h) : ({
     handoff: () => handoff(c, after), win: () => moveStage(c, 'won', after, okPre(okEv)), log: () => callLog(c, after), dialpick: () => CL.dialPick({ title: c.title, client_id: o.client_id, site_id: o.site_id, contact_id: o.contact_id }, id),
     clientok: () => clientOkSheet(c, after), survey: () => surveyReqSheet(c, h), noans: () => h.act('no_answer', {}, 'לא ענה · ננסה מחר'),
     tr: () => xferWhy(o) ? toast(xferWhy(o), 2600) : transferSheet([o], after), move: () => stageSheet(c, after), assign: () => assignSheet(c, h.act), pull: () => bankPull(id, o.bank_rep, bankNm, after), ret: () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after),
     deck: () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }), spec: specManual,
     attach: () => attachSheet(o, re),
+    // כרטיס פשוט: "עדכון" = גיליון השיחה (calllog) עם "שלחתי וואטסאפ", "הלקוח מאשר" (בשלב הצעה, opp_client_ok) ומקור חסר (פעם אחת)
+    upd: () => callLog(c, after, { head: 'מה קרה?', waBtn: lead && !ro, extra: clientOkNow ? [['הלקוח מאשר', () => clientOkSheet(c, after)]] : [],
+      src: srcAsk ? { list: LSRC, save: v => srcFill(c, v).then(ok => ok && toast('מקור: ' + (LSRC_LBL[v] || v), 1600, 'success')) } : null }),
+    calc: () => sheet(`<h3>הערכת מחיר</h3><div class="sx-subh">${esc(c.title)}</div><div id="ocalc"><div class="skel"></div></div><div class="row-btns sx-btns"><button class="btn ghost" data-close>סגירה</button></div>`,
+      async sh => (await import('./calc2.js')).calcCard($('#ocalc', sh), { id: o.site_id }, null)),
+    trial: () => import('../lib/trials.js').then(m => m.requestFromMenu(o, re)),   // 442: בקשה (נציג, נימוק) / פתיחה (שותף)
+    chat: () => { const f = $('#ochatf', el), ta = $('#occ', el); if (!f || !ta) return toast(navigator.onLine ? 'השיחה לקריאה בלבד' : 'השיחה נטענת כשיש קליטה', 2400);
+      f.hidden = false; f.open = true; f.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => ta.focus(), 250); },
   }[k] || (() => {}))();
   $$('[data-run]', el).forEach(b => b.onclick = () => RUN(b.dataset.run));
   // סבב הפישוט: "סגור ללא עסקה" לא ליד כפתור היציאה מהגיליון (שהיה "סגור"): היציאה = "ביטול", וסגירת הליד בקבוצה נפרדת עם קו, אחרי שאר הפעולות
@@ -2931,6 +2945,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     <div class="row-btns sx-btns"><button class="btn ghost" data-close>ביטול</button></div>`, (sh, close) => { $$('[data-mi]', sh).forEach(b => b.onclick = () => { close(); RUN(MORE[+b.dataset.mi][0]); }); }));
   // סבב 1: "מה הלאה?" (אין צעד הבא) ו"בוצע" (יש) — opp_act note עם next (אירוע + משימת המשך; בלי קליטה — לתור), או טיפוח / סגירה
   $('#onxgo', el) && ($('#onxgo', el).onclick = () => setNext(c, after));
+  $('#onxl', el) && ($('#onxl', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i >= 0 ? DAYQ[i + 1] : null; if (n) replaceHash('#/opp/' + n.id); });
   $('#osrc', el) && ($('#osrc', el).onclick = () => srcSheet(c, after));
   $('#odone', el) && ($('#odone', el).onclick = () => markDone(c, after));
   // 406: שירותים, נכסים, עדכון לכולם. אב שנפתח עכשיו — "פירוק לנכסים" מיד
@@ -2942,16 +2957,19 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     $$('.sx-fam [data-kst]', el).forEach(a => a.hidden = on && a.dataset.kst !== b.dataset.ks);
     if (on) $('.sx-fam', el)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
   if (PROPS_NEXT === id && o.is_parent && !embedded) { PROPS_NEXT = null; propsSheet(o, kids, re); }
-  OUTBACK = { el, fn: () => (embedded && onDone ? onDone() : re()) }; if (!embedded) outCheck();
+  // שמירה מגיליון השיחה (חזרה מחיוג / "עדכון"): נספר כ"טופל", ובטלפון — "הבא 3/12" בהודעה
+  OUTBACK = { el, fn: t => { if (lead && !embedded) afterSave(c, null, typeof t === 'string' && t !== 'נשמר' ? t : 'נשמר'); else handled(id); return embedded && onDone ? onDone() : re(); } }; if (!embedded) outCheck();
   $('#omove', el) && ($('#omove', el).onclick = () => stageSheet(c, after));
   $('#oassign', el) && ($('#oassign', el).onclick = () => assignSheet(c, h.act));
   $('#obpull', el) && ($('#obpull', el).onclick = () => bankPull(id, o.bank_rep, bankNm, after));
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
   if (o.clients) import('../lib/bgnote.js').then(m => m.bgNote($('#obg', el), o.clients)).catch(() => {});   // v183 (דיווח 10/12): רקע על הלקוח בראש העסקה
-  if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re })).catch(() => {});   // 442: שורת מצב הפיילוט (בקשה / אישור אביחי / מסקנות לקריאה)
-  if (lead && isRep() && $('#osurv', el)) import('./survey-req.js').then(m => m.surveyBlock($('#osurv', el), o, { canReq: !shut && o.owner_id === me() && o.intake_status !== 'unverified', onChange: null })).catch(() => {});   // 393
-  if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
+  if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re, add: false })).catch(() => {});   // 442: שורת מצב הפיילוט (בקשה דרך ⋯ / אישור אביחי / מסקנות לקריאה)
+  if (lead && isRep() && $('#osurv', el)) import('./survey-req.js').then(m => m.surveyBlock($('#osurv', el), o, { canReq: !shut && o.owner_id === me() && o.intake_status !== 'unverified', onChange: null })).catch(() => {}).finally(() => {   // 393. "אתר ואפיון" בלי תוכן (אין אתר, אין בקשה, אין שער) — מוסתר
+    const z = $('#ozs', el), b = $('#osurv', el); if (z && b && !S?.length && !$('.sv-req, .sv-b, .sx-ln:not(.muted)', b) && !$(':scope > .sx-ln', z) && $('#ogate', el)?.hidden) z.hidden = true; });
+  if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppClass($('#oclass', el), id, re);
+    oppChat($('#ochat', el), id).then(() => { const f = $('#ochatf', el), n = $$('#ochat .sx-cm', el).length; if (f && (n || $('#occ', el))) { f.hidden = false; $('#ochatn', el).textContent = n || ''; } /* דיווח 8f7b8f9a: השיחה תמיד נמצאת למי שיכול לכתוב */ }).catch(() => {}); }
   if (lead && $('#oinfo', el)) import('./leadinfo.js').then(m => m.leadInfo($('#oinfo', el), id)).catch(() => {});   // 407: "כל המידע" (מודול נפרד)
   // סבב A: ימים בשלב / דחיות / רדום (207) ו"כדי לעבור ל…" (השערים של 208 כפי שהשרת מחשב). אחרי הציור, בלי לעכב את הכרטיס
   if (lead && !shut && isOpen(o)) {
@@ -2961,7 +2979,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     if (!ro) gateGuide(o).then(G => { const b = $('#ogate', el); if (!b || !G || G.items.every(x => x.ok)) return;
       const no = G.items.filter(x => !x.ok), ok = G.items.filter(x => x.ok), gi = x => `<span class="sx-gi ${x.ok ? 'ok' : 'no'}${x.soft ? ' soft' : ''}"><i aria-hidden="true">${x.ok ? '✓' : '✗'}</i>${esc(x.label)}</span>`;
       b.innerHTML = `<span class="sx-gl">כדי לעבור ל${esc(G.label)}:</span> ${[...no.map(gi), ...(ok.length > 2 ? [`<span class="sx-gi ok"><i aria-hidden="true">✓</i>עוד ${num(ok.length)} מוכנים</span>`] : ok.map(gi))].join(' ')}`;
-      b.setAttribute('aria-label', `כדי לעבור ל${G.label}: ` + G.items.map(x => (x.ok ? 'יש ' : 'חסר ') + x.label).join(', ')); b.hidden = false; }).catch(() => {});
+      b.setAttribute('aria-label', `כדי לעבור ל${G.label}: ` + G.items.map(x => (x.ok ? 'יש ' : 'חסר ') + x.label).join(', ')); b.hidden = false;
+      const z = $('#ozs', el), m = $('#ozsm', el); if (z) z.hidden = false; if (m && no.length) m.textContent = 'חסר: ' + no.slice(0, 2).map(x => x.label).join(', '); }).catch(() => {});
   }
   $('#oorg', el) && ($('#oorg', el).onclick = () => (ro ? toast(MISS_TOAST.not_assigned, 2400) : pickOrg(o, upd, re)));
   $('#ospec', el) && ($('#ospec', el).onclick = specManual);
@@ -2987,7 +3006,6 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#ocsave', el) && ($('#ocsave', el).onclick = () => { const x = o.src?.contact || {};
     CT.contactSheet({ name: x.name || '', role: x.role || '', phone: x.phone || '', email: x.email || '', source_url: x.source_url || '' },
       { opp: id, slot: CT.guessLayer(x.role) === 'decision' ? '' : 'main', places, onSaved: re, title: 'שמירת איש קשר מהפרסום' }); });
-  $('#ocalcf', el) && ($('#ocalcf', el).ontoggle = async e => { if (e.target.open && !$('#ocalc .row', el)) (await import('./calc2.js')).calcCard($('#ocalc', el), { id: o.site_id }, null); });
   $('#omqp', el) && ($('#omqp', el).onclick = () => morningPick(id, re));   // 402: קישור ידני למסמך מורנינג (שותפים)
   $('#oest', el) && ($('#oest', el).onclick = async () => { const v = await ask('פוטנציאל משוער (₪, לפני מע״מ)', { value: o.est_value ?? '', optional: true }); if (v === null) return; const n = Number(String(v).replace(/[^\d.]/g, '')); upd({ est_value: v.trim() ? n : null }); });
   // 439: מבני האתר של הליד (או כל המבנים באתרים שבכרטיס) לבחירה בגיליון ההצעה

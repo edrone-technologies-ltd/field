@@ -3951,7 +3951,8 @@ body.ws-mini .sd-subs{display:none}
 .bgn-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 .bgn-btns .btn{min-block-size:44px}
 .bgn-add{border:1px dashed var(--line);border-radius:var(--r);min-height:48px;color:var(--muted)}
-#obg:empty,#cbg:empty,#pjbg:empty{display:none}
+#obg:empty,#cbg:empty,#pjbg:empty,#sbg:empty{display:none}
+#sbg{margin-block-end:12px}   /* מסך האתר אינו stack — רווח מתחת לרקע */
 /* v183 (דיווח 10/12): באייפון שדה בגופן קטן מ-16px גורם להגדלה אוטומטית של הדף בהקלדה, וההגדלה נשארת אחרי היציאה מהשדה.
    כל שדה הקלדה באייפון לפחות 16px. מותנה ב-iOS בלבד (‎-webkit-touch-callout‎), אנדרואיד ומחשב לא משתנים */
 @supports (-webkit-touch-callout:none){
@@ -5284,3 +5285,65 @@ body:not(.ws) .sx .sx-bulk .sx-lr{padding:9px 16px 8px 6px;padding-inline:6px 16
 #sheet .cl-ta textarea{padding-inline-end:52px}
 #sheet .cl-ta .vmic{position:absolute;inset-inline-end:6px;inset-block-end:6px;margin:0}
 #otl .tlx{padding:0}
+
+/* ---------- כרטיס ליד פשוט (16/12): כותרת · הצעד הבא · שורת פעולות · 3 שורות היסטוריה · שורות מקופלות ---------- */
+.sx-v3{display:flex;flex-direction:column;gap:12px}
+.sx-v3 .phead{margin-block-end:0}
+.sx-v3 .sx-ttl h1{font:600 var(--t-h1)/1.2 var(--f-display)}
+.sx-v3 .sx-sub1{margin-block-start:4px;font-size:.95rem;color:var(--muted);overflow-wrap:anywhere}
+.sx-v3 .sx-meta{margin-block-start:8px}
+.sx-v3 .sx-meta .bad{color:var(--bad)}
+/* כותרת עליונה: "הבא 3/12" ו-⋯ */
+.sx-nxc{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;padding-inline:14px 10px;border:0;border-radius:var(--r-pill);background:var(--surface-2);color:var(--ink);font:600 .95rem var(--f-display);cursor:pointer}
+.sx-nxc bdi{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.sx-nxc svg{flex:none;color:var(--muted)}
+.sx-mo3{flex:none;display:inline-grid;place-items:center;inline-size:var(--tap);block-size:var(--tap);border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.sx-mo3:hover{color:var(--ink);background:var(--surface-2)}
+/* הצעד הבא */
+.sx-v3 .sx-nb{padding:16px;border-radius:var(--r-lg)}
+.sx-nbr{display:flex;align-items:flex-start;gap:10px;margin-block-start:6px}
+.sx-nbr .grow{min-inline-size:0;display:flex;flex-direction:column;gap:4px}
+.sx-nbt{font:600 var(--t-h2)/1.3 var(--f-display);overflow-wrap:anywhere}
+.sx-nbw{display:flex;align-items:center;gap:6px;font-size:.92rem;font-weight:600;color:var(--muted)}
+.sx-nbw.warn{color:var(--warn)} .sx-nbw.bad{color:var(--bad)}
+.sx-nbw .sx-dot{margin:0}
+.sx-nbw .sx-n{font-family:var(--f-mono);direction:ltr;unicode-bidi:isolate}
+.sx-nba{flex:none;min-block-size:44px}
+.sx-nbp{display:flex;align-items:center;gap:10px;inline-size:100%;margin-block-start:12px;padding:12px 0 0;border:0;border-block-start:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:start;min-block-size:44px;cursor:pointer}
+.sx-nbp .grow{min-inline-size:0;display:flex;flex-direction:column}
+.sx-nbp b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-nbp small{color:var(--muted);font-size:.84rem}
+.sx-nbp svg{flex:none;color:var(--muted)}
+.sx-nbp[disabled]{cursor:default}
+.sx-nbp.sx-who{color:var(--muted);font-weight:600}
+/* שורת פעולות: ראשי ליים ברוחב מלא, ומתחתיו עד שני משניים */
+.sx-act1{display:flex;flex-direction:column;gap:8px}
+.sx-call{display:flex;align-items:center;justify-content:center;gap:10px;inline-size:100%;min-block-size:var(--tap-lg);padding-inline:16px;border:0;border-radius:var(--r-md);
+  background:var(--accent);color:var(--accent-on);font:600 1.05rem var(--f-display);text-decoration:none;cursor:pointer}
+.sx-call:active{transform:scale(.98)}
+.sx-call:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.sx-act2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sx-act2[data-n="1"]{grid-template-columns:minmax(0,1fr)}
+.sx-act2>.sx-opt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-block-size:var(--tap);border-radius:var(--r-md);border:1px solid var(--line);background:transparent;color:var(--ink);font:600 .95rem var(--f-body);text-decoration:none}
+.sx-act2>.sx-opt svg{flex:none}
+.sx-v3 .sx-roln{margin-top:0}
+/* היסטוריה: 3 שורות; "כל ההיסטוריה" פותח */
+.sx-hist.clip:not(.open) .tlx>.tl-r:nth-child(n+4),.sx-hist.clip:not(.open) .tlx>details{display:none}
+.sx-hall{display:flex;align-items:center;min-block-size:44px;margin-block-start:2px;padding:0;border:0;background:none;color:var(--muted);font:600 .92rem var(--f-body);cursor:pointer}
+.sx-chatf .sx-chat{padding:0;border:0;background:none}
+.sx-chatf .sx-chat>h5{display:none}
+.sx-more2>summary .sx-dot{flex:none;margin:0}
+/* במחשב (חלונית): פעולות בשורה אחת */
+body.ws .sx-v3 .sx-act1{flex-direction:row;flex-wrap:wrap}
+body.ws .sx-v3 .sx-call{inline-size:auto;flex:1 1 220px;max-inline-size:360px;min-block-size:48px}
+body.ws .sx-v3 .sx-act2{flex:0 1 auto;display:flex;gap:8px}
+body.ws .sx-v3 .sx-act2>.sx-opt{padding-inline:16px}
+
+/* "היום": פס התקדמות */
+.sx-prog{display:flex;flex-direction:column;gap:10px;margin:4px 0 6px;padding:14px 16px;border-radius:var(--r-lg);background:var(--card);border:1px solid var(--line)}
+.sx-progt{display:flex;align-items:baseline;gap:8px;color:var(--muted);font-size:.95rem;font-weight:600}
+.sx-progt b{font:600 1.9rem/1 var(--f-display);color:var(--ink);font-variant-numeric:tabular-nums}
+.sx-prog>i{display:block;block-size:6px;border-radius:99px;background:var(--track);overflow:hidden}
+.sx-prog>i>b{display:block;block-size:100%;border-radius:inherit;background:var(--accent)}
+.sx-qba.nx{gap:6px}
+.sx-qba.nx bdi{font-family:var(--f-mono);font-variant-numeric:tabular-nums}

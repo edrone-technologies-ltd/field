@@ -91,7 +91,9 @@ const canLog = o => o && (o.type || 'lead') === 'lead' && (isPartner() || o.owne
 
 // ---------- הגיליון ----------
 // x: { opp?, client?, client_name?, title?, cid?, phone?, ch?, at?, ret? }. done(text) אחרי שמירה
-export async function callSheet(x, { done = null, lost = null, meeting = null } = {}) {
+// כרטיס ליד פשוט (16/12): "עדכון" = הגיליון הזה עם כותרת "מה קרה?" (head), "שלחתי וואטסאפ" (wa: opp_act note + הצעד הבא מהגיליון),
+//   כפתורים מהכרטיס (extra: [[תווית, פעולה]], למשל "הלקוח מאשר" → opp_client_ok), ומקור חסר שנשאל פעם אחת (src: { list, save })
+export async function callSheet(x, { done = null, lost = null, meeting = null, head = '', waBtn = false, extra = [], src = null } = {}) {
   SHOWING = true;
   const [L, o0] = await Promise.all([x.client && !x.opp ? leadsOf(x.client) : [], x.opp ? oppOf(x.opp) : null]);
   // תיק לקוח: הליד הסביר = של איש הקשר שחויג, אחרת הפתוח היחיד / האחרון שזז. "כללי" = על הלקוח
@@ -101,25 +103,26 @@ export async function callSheet(x, { done = null, lost = null, meeting = null } 
   const cByPhone = x.phone ? C.find(c => digits(c.phone) === x.phone) : null;
   let cid = x.cid || cByPhone?.id || (C.length === 1 ? C[0].id : '') || o0?.contact_id || '';
   const wa = x.ch === 'wa', dkey = draftKey({ opp: pickOpp || null, client: x.client });
-  let out = '', obj = '', due = '', nextT = '', typed = false, settled = false; const live = true;   // שליחה ישירה מגרסה חדשה. מהתור: false (call())
+  let out = '', obj = '', due = '', nextT = '', typed = false, settled = false, srcV = ''; const live = true;   // שליחה ישירה מגרסה חדשה. מהתור: false (call())
   const ctxOf = id => id ? (id === o0?.id ? o0 : { ...(L.find(l => l.id === id) || {}), issuer: (() => { const l = L.find(z => z.id === id); return l && isRep() && l.next_action_owner && l.next_action_owner !== me(); })() }) : null;
   const oNow = () => ctxOf(pickOpp);
   const shut = () => { const o = oNow(); return !o || CLOSED.has(o.stage); };
   const who = () => first(C.find(c => c.id === cid)?.name || o0?.contact || '');
-  const title = x.ret ? (wa ? `וואטסאפ${who() ? ' עם ' + esc(who()) : ''}` : `שיחה${who() ? ' עם ' + esc(who()) : ''}`) : 'תיעוד שיחה';
+  const title = head && !x.ret ? esc(head) : x.ret ? (wa ? `וואטסאפ${who() ? ' עם ' + esc(who()) : ''}` : `שיחה${who() ? ' עם ' + esc(who()) : ''}`) : 'תיעוד שיחה';
   const sub = [o0?.title || x.title || x.client_name, x.at ? hm(x.at) : ''].filter(Boolean).join(' · ');
   const leadPick = L.length && !x.opp ? `<div class="sx-q">על</div><div class="sx-pick" data-pk="lead">${[...L.slice(0, 6).map(l => [l.id, esc(String(l.title || '').split(' — ')[0])]), ['', 'כללי']].map(([v, l]) =>
     `<button type="button" class="chip" data-v="${v}" aria-pressed="${v === pickOpp}">${l}</button>`).join('')}</div>` : '';
   const chips = (k, opts, sel) => `<div class="sx-pick" data-pk="${k}">${opts.map(([v, l]) => `<button type="button" class="chip" data-v="${esc(v)}" aria-pressed="${v === sel}">${esc(l)}</button>`).join('')}</div>`;
   const draft = (d => d && Date.now() - (d.at || 0) < 7 * 864e5 ? d : null)(jget(dkey, null));   // טיוטה עד שבוע
   sheet(`<h3>${title}</h3><div class="sx-subh">${esc(sub)}</div>${leadPick}
-    <div class="sx-cl1"><button type="button" class="sx-opt" data-q="no_answer">${wa ? 'לא ענו' : 'לא ענה'}</button><button type="button" class="sx-opt" data-q="left_msg">${wa ? 'נשלחה הודעה' : 'השארתי הודעה'}</button></div>
+    <div class="sx-cl1"><button type="button" class="sx-opt" data-q="no_answer">${wa ? 'לא ענו' : 'לא ענה'}</button><button type="button" class="sx-opt" data-q="left_msg">${wa ? 'נשלחה הודעה' : 'השארתי הודעה'}</button>${waBtn && !wa ? '<button type="button" class="sx-opt" data-q="wa_sent">שלחתי וואטסאפ</button>' : ''}${extra.map(([l], i) => `<button type="button" class="sx-opt" data-xi="${i}">${esc(l)}</button>`).join('')}</div>
     <div class="sx-q">דיברנו · מה סוכם?</div>
     <div class="cl-ta"><textarea id="clsum" class="sx-ta" rows="3" aria-label="מה סוכם?"></textarea></div>
     <div id="clmore">
       ${C.length > 1 ? `<div class="sx-q">עם מי</div>${chips('who', C.slice(0, 8).map(c => [c.id, first(c.name) + (c.role ? ' · ' + c.role : '')]), cid)}` : ''}
       <div class="sx-q">תוצאה</div>${chips('out', OUTC.filter(([k]) => k !== 'quote' || !isRep()), '')}
       <div class="sx-q">התנגדות</div>${chips('obj', OBJ, '')}
+      ${src ? `<div class="sx-q">מאיפה הגיע הליד?</div>${chips('src', src.list.map(([k, l]) => [k, l]), '')}` : ''}
       <div id="clnx"><div class="sx-q">הצעד הבא</div><input id="clnt" class="sx-in" autocomplete="off" aria-label="הצעד הבא">${chips('nd', [['1', 'מחר'], ['3', '3 ימים'], ['7', 'שבוע'], ['pick', 'תאריך']], '3')}<input type="date" class="sx-date" id="clnd" hidden></div>
     </div>
     ${meeting && !x.ret ? '<button type="button" class="sx-alt2" id="clmeet">זו הייתה פגישה</button>' : ''}
@@ -138,13 +141,15 @@ export async function callSheet(x, { done = null, lost = null, meeting = null } 
     pk('who', v => { cid = v; });
     pk('out', v => { out = v; due = ''; setNx(); });
     pk('obj', v => { obj = v; });
+    pk('src', v => { srcV = v; });
+    $$('[data-xi]', sh).forEach(b => b.onclick = () => { settled = true; SHOWING = false; close(); extra[+b.dataset.xi]?.[1]?.(); });
     pk('nd', v => { const inp = $('#clnd', sh); inp.hidden = v !== 'pick'; if (v === 'pick') { try { inp.showPicker?.(); } catch { /* */ } inp.focus(); } else due = plus(+v); });
     $('#clnd', sh).onchange = e => { if (e.target.value) due = e.target.value; };
     $('#clnt', sh).oninput = () => { nextT = $('#clnt', sh).value; };
     ta.oninput = () => { typed = !!ta.value.trim(); jset(dkey, typed ? { t: ta.value, at: Date.now() } : null); };
     setNx();
     const go = async (kind, summary) => { settled = true; close(); SHOWING = false; const r = await save(x, { kind, summary, out, obj, cid, due, nextT: $('#clnt', sh)?.value.trim(), opp: pickOpp, ctx: oNow(), live, lost });
-      if (r) { jset(dkey, null); missDrop(x.opp || pickOpp); done?.(r); } };
+      if (r) { jset(dkey, null); missDrop(x.opp || pickOpp); if (srcV) await src?.save?.(srcV); done?.(r); } };
     $$('[data-q]', sh).forEach(b => b.onclick = () => go(b.dataset.q, ta.value.trim()));
     $('#clok', sh).onclick = () => { const t = ta.value.trim();
       if (emptySum(t)) { ta.setAttribute('aria-invalid', 'true'); ta.focus(); return toast('מה סוכם?'); }
@@ -171,10 +176,11 @@ const bad = r => r.error || r.data?.ok === false;
 const why = r => r.error ? errText(r.error, 'לא נשמר') : (r.data?.missing || []).map(m => m.label).join(' · ') || 'לא נשמר';
 async function save(x, p) {
   const ck = uid(), meta = { live: !!p.live, ck, ch: x.ch || null, contact_id: p.cid || null, objection: p.obj || null };
-  const lbl = p.kind === 'no_answer' ? (x.ch === 'wa' ? 'לא ענו' : 'לא ענה') : p.kind === 'left_msg' ? (x.ch === 'wa' ? 'נשלחה הודעה' : 'השארתי הודעה') : '';
+  const lbl = p.kind === 'no_answer' ? (x.ch === 'wa' ? 'לא ענו' : 'לא ענה') : p.kind === 'left_msg' ? (x.ch === 'wa' ? 'נשלחה הודעה' : 'השארתי הודעה') : p.kind === 'wa_sent' ? 'נשלח וואטסאפ' : '';
   const note = p.kind === 'spoke' ? p.summary : [lbl, p.summary].filter(Boolean).join(' · ');
   const outcome = p.kind === 'spoke' ? (p.out || 'other') : 'no_answer';
   let r, text;
+  if (p.kind === 'wa_sent') meta.ch = 'wa';
   if (p.kind === 'dismiss') {
     r = await call('opp_act', { p_opp: p.opp, p_action: 'note', p_payload: { note: `${x.ch === 'wa' ? 'וואטסאפ' : 'חיוג'} ${hm(x.at || Date.now())} · בלי תוצאה`, ck, ch: x.ch || 'tel', contact_id: p.cid || null } }, 'opp:' + p.opp);
     return null;
@@ -198,6 +204,11 @@ async function save(x, p) {
     r = await call('opp_log_activity', { ...args, p_meta: { ...meta, outcome } }, 'opp:' + p.opp);
     if (r.error && NOFN(r.error)) r = await call('opp_log_activity', args, 'opp:' + p.opp);
     text = p.kind === 'spoke' ? 'השיחה נשמרה' : lbl;
+  } else if (p.kind === 'wa_sent') {
+    // "שלחתי וואטסאפ" (כרטיס פשוט): הערה + הצעד הבא מהגיליון (ממולא מראש), באותה קריאה. כמו "בוצע → מה הלאה?"
+    const d = p.due && p.due >= today() ? p.due : plus(3);
+    r = await call('opp_act', { p_opp: p.opp, p_action: 'note', p_payload: { note, ...meta, next: { action: p.nextT || 'לחזור ללקוח', due: d } } }, 'opp:' + p.opp);
+    text = `נשמר · המשך ${d === plus(1) ? 'מחר' : dm(d)}`;
   } else if (p.kind === 'spoke') {
     r = await call('opp_act', { p_opp: p.opp, p_action: 'called', p_payload: { outcome, note, ...meta, date: p.out === 'later' ? p.due : null, next: { action: p.nextT || 'לחזור ללקוח', due: p.due } } }, 'opp:' + p.opp);
     text = `נשמר · המשך ${p.due === plus(1) ? 'מחר' : dm(p.due)}`;

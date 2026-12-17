@@ -2,7 +2,7 @@
 // הנתונים: data_gaps() (שותף: הכל; נציג: הלידים שלו, בלי כסף ואנשים). שמירה: data_fill, והפעולות הקיימות לאיש קשר / צעד הבא / מחליט / תוצאה / מורנינג / עובד.
 // "לא ידוע" / "לא רלוונטי" = תשובה: לא נכתבת בשדה, יוצאת מהרשימה, ונשארת בקיפול למטה עם "להחזיר".
 // ביטול: רק איפה שהשרת מחזיר batch (data_fill). שורה אחת פתוחה בכל רגע; אחרי מילוי הבאה נפתחת לבד.
-import { sb, state, isPartner, $, $$, esc, icon, toast, sheet, haptic, isoDay, backBtn, loadFail, replaceHash, uid } from '../lib/core.js';
+import { sb, state, isPartner, $, $$, esc, icon, toast, sheet, haptic, isoDay, backBtn, loadFail, replaceHash, uid, noteErr } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { liveList, loadLists, onLists } from '../lib/lists.js';
 import { loadOrgs } from '../lib/contacts.js';
@@ -58,7 +58,7 @@ export async function renderFill(app, gap = '') {
   const ttl = gap ? GAPS[gap].h : 'השלמת מידע';
   if (!warm) app.innerHTML = `<div class="df"><header class="phead">${backBtn(back)}<h1>${ttl}</h1></header><div class="df-l">${'<div class="df-sk skel" style="height:56px;border-radius:0;margin:0"></div>'.repeat(6)}</div></div>`;
   try { await Promise.all([warm ? 0 : load(), options()]); }
-  catch (e) { if (!app.isConnected) return; app.innerHTML = loadFail(back, ttl); $('[data-retry]', app).onclick = () => renderFill(app, gap); return; }
+  catch (e) { noteErr(e, 'datafill'); if (!app.isConnected) return; app.innerHTML = loadFail(back, ttl); $('[data-retry]', app).onclick = () => renderFill(app, gap); return; }
   if (!app.isConnected) return;
   const ws = wide(); let cur = gap;
   if (ws && !cur) cur = alive()[0] || '';
@@ -145,7 +145,7 @@ function gapView(el, k, onCount) {
       if (error || !data?.undone) return toast(error ? errText(error, 'לא הוחזר') : 'כבר השתנה בינתיים', 2600, 'error');
       await refresh(); }); };
   const online = () => navigator.onLine || (toast('אין קליטה. אפשר למלא כשיחזור החיבור', 2600, 'error'), false);
-  const refresh = async () => { try { await load(); } catch { return; } if (el.isConnected) { draw(); onCount(); } else if (location.hash.startsWith('#/fill')) replaceHash(location.hash); };   // ביטול אחרי שכבר עברו לחוסר אחר
+  const refresh = async () => { try { await load(); } catch (e) { noteErr(e, 'datafill'); return; } if (el.isConnected) { draw(); onCount(); } else if (location.hash.startsWith('#/fill')) replaceHash(location.hash); };   // ביטול אחרי שכבר עברו לחוסר אחר
   // ---- בחירה מרובה ----
   const bar = () => { let b = $('.bar.df-sel');
     if (!S.sel.size) { b?.remove(); return; }
@@ -192,7 +192,7 @@ function gapView(el, k, onCount) {
   // שורה אחת. מחזיר true / טקסט שגיאה
   const act = async (w, r, fn) => { if (!online() || S.busy.has(r.id)) return; S.busy.add(r.id); S.err.delete(r.id); S.kb = w.contains(document.activeElement);   // שדה כבוי מאבד פוקוס; אחרי השמירה ממשיכים לשורה הבאה
     $('.df-err', w)?.remove(); $$('.df-f button,.df-f input', w).forEach(b => b.disabled = true);
-    let e = true; try { e = await fn(); } catch (x) { e = x.message || 'לא נשמר'; }
+    let e = true; try { e = await fn(); } catch (x) { if (x?.constructor !== Error) noteErr(x, 'datafill'); e = x.message || 'לא נשמר'; }   // Error רגיל = סירוב השרת (rpc), מוצג בשורה; TypeError וכו' = באג → ללוג
     S.busy.delete(r.id); $$('.df-f button,.df-f input', w).forEach(b => b.disabled = false);
     if (typeof e === 'string') { haptic('error'); S.err.set(r.id, e); if (w.isConnected) { $('.df-rb', w).insertAdjacentHTML('beforeend', `<p class="df-err" role="alert">${esc(e)}</p>`); } } };
   const bad = (w, n, t) => { const i = $(`[name=${n}]`, w); i?.focus(); return t; };
