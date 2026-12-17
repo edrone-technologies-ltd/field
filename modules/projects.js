@@ -881,7 +881,8 @@ export async function renderProject(el, id, tab = 'o') {
     }, () => {});
     const cq = $('#clsreq'); if (cq) cq.onclick = async () => { if (await CR.requestClose(id)) reload('s'); };
     const c = $('#cls'); if (c) c.onclick = async () => {
-      // פיילוט / הדגמה: כאן רק "בוצע" (טל סוגר). התוצאה המסחרית (הומר / לא הומר / נדחה) נרשמת בכרטיס הניסיון בעסקה (rc184)
+      // 442: פיילוט מקושר לליד → סגירה רק עם מסקנות (חוזרות למכירות). פיילוט ישן בלי רשומת פיילוט: "בוצע" כמו קודם (טל סוגר)
+      if (p.engagement === 'פיילוט' && await (await import('../lib/trials.js')).closePilot(id, () => reload('s'))) return;
       if (p.engagement === 'פיילוט') { if (!(await confirmBox('סיום הפיילוט?', { ok: 'סיום הפיילוט' }))) return;
         const { error } = await sb.rpc('close_pilot', { p: id, ok: true }); if (error) return toast(errText(error, 'לא נסגר — נסו שוב')); toast('הפיילוט הסתיים'); return reload('s'); }
       const openDays = live().some(d => d.status !== 'done');

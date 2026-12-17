@@ -24,8 +24,7 @@ const greet = h => h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 
 const ORDER = { pilot: 0, close: 1, tender: 2, purchase: 3, expense: 4, morning: 5 };
 function decText(d) {
   switch (d.k) {
-    case 'pilot': { const mi = (Array.isArray(d.miss) ? d.miss : []).map(x => x.label || x.code).join(' · ');   // v181: מחובר לניסיון (trials, rc184)
-      return [esc(d.t), [KIND[d.kind] || 'פיילוט', mi ? 'חסר: ' + esc(mi) : 'לאשר או לדחות'].join(' · ')]; }
+    case 'pilot': return [esc(d.t), (KIND[d.kind] || 'פיילוט') + ' · בקשה · לאשר או לא לאשר'];   // 442: מדדים רשות, בלי "חסר"; אישור = אביחי בלבד
     case 'close': return [esc(d.t), 'סגירה בלי חתימת לקוח' + (d.s ? ' · ' + esc(d.s) : '')];
     case 'tender': return [esc(d.t), `מכרז · ניגשים? הגשה <bdi dir="ltr" class="num">${dm(d.due)}</bdi>`];
     case 'purchase': return [`${N(d.n)} ${d.n === 1 ? 'בקשת רכש' : 'בקשות רכש'}`, Number(d.amt) > 0 ? ILS(d.amt) : 'לאישור'];
@@ -40,7 +39,7 @@ function decisions(L) {
   if (!D.length) return `<section class="mg-dec" aria-label="מחכה להחלטה שלך">${head}<p class="mg-none">אין החלטות פתוחות</p></section>`;
   const row = (d, i) => { const [t, s] = decText(d);
     return i === 0
-      ? `<div class="card mg-first"><a class="oprgo" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></a>${d.k === 'pilot' && d.trial && !(d.miss || []).length ? `<button type="button" class="btn primary sm" data-trok="${esc(d.trial)}">לאשר</button>` : `<a class="btn primary sm" href="${esc(d.href)}">לטפל</a>`}</div>`
+      ? `<div class="card mg-first"><a class="oprgo" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></a>${d.k === 'pilot' && d.trial ? `<button type="button" class="btn primary sm" data-trok="${esc(d.trial)}">לאשר</button>` : `<a class="btn primary sm" href="${esc(d.href)}">לטפל</a>`}</div>`
       : `<a class="lrow mg-d" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><span class="chev">${icon('chev', 16)}</span></a>`; };
   const top = D.slice(0, 4), more = D.slice(4);
   return `<section class="mg-dec" aria-label="מחכה להחלטה שלך">${head}<div class="stack">${top.map(row).join('')}
@@ -148,10 +147,12 @@ export async function renderMgmt(el) {
     import('./survey-req.js').then(m => m.queueRow(sr)).catch(() => {});
     // אישור הדגמה / פיילוט מהמסך: אותו RPC כמו בכרטיס העסקה (trial_approve). "לא מאשר" וסיבה: בכרטיס. חסר משהו = הכרטיס
     const ok = el.querySelector('[data-trok]');
+    // 442: אישור בקשת פיילוט = אביחי בלבד. לשותף אחר — "לטפל" (לכרטיס הליד, שם שורת המצב)
+    if (ok) sb.rpc('is_pilot_approver').then(({ data: mine }) => { if (mine !== true && ok.isConnected) { const a = document.createElement('a'); a.className = 'btn primary sm'; a.href = ok.closest('.card')?.querySelector('a.oprgo')?.getAttribute('href') || '#/sales'; a.textContent = 'לטפל'; ok.replaceWith(a); } }, () => {});
     if (ok) ok.onclick = async () => { ok.disabled = true;
       const { data: r, error: er } = await sb.rpc('trial_approve', { p_trial: ok.dataset.trok });
       if (er || r?.ok === false) { ok.disabled = false; return toast(er ? errText(er, 'לא אושר') : 'חסר: ' + (r.missing || []).map(x => x.label || x.code).join(' · '), 3500, 'error'); }
-      toast(r.project_id ? 'אושר · נפתח פרויקט לתפעול' : 'אושר · הפרויקט לא נפתח (חסר לקוח משלם)', 2600, 'success');
+      toast('אושר · נפתח פרויקט פיילוט בתפעול', 2600, 'success');
       try { localStorage.removeItem(CK()); } catch { /* */ }
       renderMgmt(el); };
   };

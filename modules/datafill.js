@@ -27,7 +27,8 @@ const GAPS = {
   ppl_emergency: { g: 'אנשים', t: 'איש קשר לחירום', h: 'עובדים בלי איש קשר לחירום', ok: 'לכולם יש איש קשר לחירום', f: 'emg', na: UNK },
 };
 const KEYS = Object.keys(GAPS), GRP = [...new Set(KEYS.map(k => GAPS[k].g))];
-const TRK = { demo: 'הדגמה', pilot_standalone: 'פיילוט עצמאי', pilot_start: 'פיילוט בתחילת עבודה', pilot_legacy: 'פיילוט' };
+const TRK = { demo: 'פיילוט', pilot_standalone: 'פיילוט',   // 442: הדגמה = פיילוט
+  pilot_start: 'פיילוט בתחילת עבודה', pilot_legacy: 'פיילוט' };
 const nis = v => nb('₪' + Math.round(Number(v)).toLocaleString('en-US'));
 const M = { G: null, at: 0, by: '', opts: null, oTop: 0 };
 onLists(() => { M.opts = null; });

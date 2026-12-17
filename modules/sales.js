@@ -251,7 +251,7 @@ const KIND = {
   no_next: ['work', o_('called|התקשרתי, סוכם…|1', 'no_answer|לא ענה, מחר', 'snooze|דחה')],   // db/188: יש אחראי, אין פעולה הבאה
   quote_followup: ['work', o_('copy_template:quote_followup|העתק נוסח מעקב|1', 'called|התקשרתי, סוכם…', 'set_stage:discuss|עבר לדיון', 'close_lost|סגור')],
   spec_await_quote: ['work', o_('quote_draft|רשום הצעה|1', 'set_stage:sub_quote|קבלן משנה', 'open_spec|השלם אפיון', 'snooze|דחה')],
-  pilot_await: ['work', o_('trial_open|לאישור הניסיון|1', 'snooze|דחה')],   // rc184: האישור בכרטיס (מדדים, מי מחליט, תאריך)
+  pilot_await: ['work', o_('trial_open|לאישור הפיילוט|1', 'snooze|דחה')],   // 442: אביחי מאשר בגיליון; אחרים — לכרטיס
   new_untouched: ['work', o_('copy_template:first_contact|העתק פנייה ראשונית|1', 'called|התקשרתי…', 'request_survey|סיור אפיון', 'close_lost|לא רלוונטי')],
   hold_due: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה שוב', 'close_lost|סגור')],
   revival: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה', 'close_lost|סגור')],
@@ -1115,6 +1115,7 @@ function handleOpt(c, code, h) {
   if (k === 'request_survey' || k === 'schedule_survey') return c.owner_id ? surveyReqSheet(c, h) : toast('סיור אפיון: צריך אחראי לליד', 2400);   // 203: מסלול אחד
   if (k === 'called') return callLog(c, h.stage);
   if (k === 'win') return isRep() ? toast(MISS_TOAST.quotes_avihai_only, 2400, 'light') : moveStage(c, 'won', h.stage, okPre(c.row?.ok_ev));   // 203: "אושר" → שער הזכייה עם ראיה
+  if (k === 'trial_open' || k === 'approve_pilot' || k === 'reject_pilot') return import('../lib/trials.js').then(m => m.pilotDecide(c.id, () => h.stage?.('פיילוט')));   // 442: אישור בקשת פיילוט = אביחי בלבד, בגיליון (לא opp_act)
   if (k === 'handoff') return handoff(c, h.stage);
   if (k === 'handoff_fix') return fixFrom(c, h.stage);
   if (ASG_ONLY.includes(k) && (c.type || 'lead') === 'lead' && !c.owner_id && !isAssigner()) return toast(MISS_TOAST.assigner_only, 2600);
@@ -2948,7 +2949,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#obret', el) && ($('#obret', el).onclick = () => bankReturn(o, nm(o.owner_id) || 'איש המכירות', after));
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
   if (o.clients) import('../lib/bgnote.js').then(m => m.bgNote($('#obg', el), o.clients)).catch(() => {});   // v183 (דיווח 10/12): רקע על הלקוח בראש העסקה
-  if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re })).catch(() => {});   // rc184: הדגמה / פיילוט עצמאי
+  if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re })).catch(() => {});   // 442: שורת מצב הפיילוט (בקשה / אישור אביחי / מסקנות לקריאה)
   if (lead && isRep() && $('#osurv', el)) import('./survey-req.js').then(m => m.surveyBlock($('#osurv', el), o, { canReq: !shut && o.owner_id === me() && o.intake_status !== 'unverified', onChange: null })).catch(() => {});   // 393
   if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppChat($('#ochat', el), id); oppClass($('#oclass', el), id, re); }
   if (lead && $('#oinfo', el)) import('./leadinfo.js').then(m => m.leadInfo($('#oinfo', el), id)).catch(() => {});   // 407: "כל המידע" (מודול נפרד)
