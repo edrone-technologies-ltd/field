@@ -78,7 +78,7 @@ async function load() {
   ]);
   // אותו יום — כל העבודות של כולם (גם פרויקטים שלא ברשימה): מי ומה תפוס
   const days = [0, 1, 2, 3, 4, 5].map(i => addDays(a, i));
-  const av1 = d => availability(d, d, { drones: drones || [] });
+  const av1 = d => availability(d, d, { drones: drones || [] }).then(a => ({ ...a, person: u => a.person(u) || a.busy(u), drone: x => a.drone(x) || a.droneBusy(x) }));   // הקוסם מציע רק פנויים לגמרי
   const AV = Object.fromEntries(await Promise.all(days.map(async d => [d, await av1(d).catch(() => av1(d)).catch(() => null)])));
   if (!ctx || days.some(d => !AV[d])) toast('חלק מבדיקות הזמינות לא נטענו — השרת יבדוק שוב בהחלה', 3500);
   const LIC = new Map((lic || []).map(x => [x.id, x.pilot_license_expiry]));

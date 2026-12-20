@@ -1,7 +1,7 @@
 // פרויקטים: מרכז הביצוע. סקירה ממאנדי + אתר ואפיון, תכנית עבודה מהאפיון, שיבוץ ימים, צ׳אט צוות, תקלות וסיכום.
 import { navButtons, replaceHash, thumbUrls, stLabel, isOpenProject, isPartner, hasSales, seesMoney, notFoundErr, loadFail } from '../lib/core.js';
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
-import { availability } from '../lib/avail.js';
+import { availability, okDouble } from '../lib/avail.js';
 import { facadeOrder } from '../lib/sun.js';
 import { isNight, nightRange, nightTag, nightToggleHtml, bindNight } from '../lib/night.js';
 import { dtTag, dtPickHtml, bindDtPick, isWorkDay, SHORT as DT_SHORT, cancelWhy, cancelNote } from '../lib/daytype.js';
@@ -704,20 +704,20 @@ export async function renderProject(el, id, tab = 'o') {
         markLead();
       });
       // זמינות בטווח שנבחר: חופש / לא יכול להגיע / משובץ בפרויקט אחר → לא ניתן לבחירה, עם הסיבה
-      let avSeq = 0;
+      let avSeq = 0, AV = null;
       const applyAv = async () => {
         // זמינות לכל פעימה בנפרד (לא לחסום מישהו שתפוס רק בהפסקה שבין הפעימות), ואיחוד: חוסם בפעימה אחת = חוסם
         const PLx = curPl(); if (!PLx.length) return;
         const my = ++avSeq, avs = await Promise.all(PLx.map(([a, b]) => availability(a, b, { project: id, drones: D.drones, night: !!$('#snt', s)?.checked }).catch(() => null))); if (avs.some(x => !x) || my !== avSeq) return;
         const first = k => v => avs.map(x => x[k]?.(v) || '').find(Boolean) || '';
-        const av = { person: first('person'), drone: first('drone') }; av.warn = u => av.person(u) ? '' : first('warn')(u); av.droneWarn = v => av.drone(v) ? '' : first('droneWarn')(v);
+        const av = { person: first('person'), drone: first('drone') }; av.warn = u => av.person(u) ? '' : first('warn')(u); av.droneWarn = v => av.drone(v) ? '' : first('droneWarn')(v); av.busy = first('busy'); av.droneBusy = first('droneBusy'); AV = av;
         $$('[data-u]', s).forEach(c => { const why = av.person(c.dataset.u), wn = av.warn?.(c.dataset.u) || ''; c.disabled = !!why; if (why) c.setAttribute('aria-pressed', 'false'); $('.why', c).textContent = why || wn; c.classList.toggle('cwarn', !why && !!wn); });
         const sl = $('#sl', s); [...sl.options].forEach(o => { if (!o.value) return; const why = av.person(o.value), wn = av.warn?.(o.value) || ''; o.disabled = !!why; o.textContent = o.dataset.n + (why ? ' — ' + why : wn ? ' · ⚠ ' + wn : ''); });
         if (sl.selectedOptions[0]?.disabled) sl.value = '';   // ראש הצוות שנבחר לא פנוי: חוזרים לריק, לא מחליפים לאדם אחר בשקט
         markLead();
         const dr = $('#sdr', s); [...dr.options].forEach(o => { if (!o.value) return; const why = av.drone(o.value), wn = av.droneWarn?.(o.value) || ''; o.disabled = !!why; o.textContent = o.dataset.n + (why ? ' — ' + why : o.dataset.w + (wn ? ' · ⚠ ' + wn : '')); });
         if (dr.selectedOptions[0]?.disabled) dr.value = '';
-        if (!dr.value && !drTouched) { const ok = [...dr.options].find(o => o.value && !o.disabled); if (ok) dr.value = ok.value; }   // ברירת מחדל: הרחפן הראשון שפנוי בכל הטווח
+        if (!dr.value && !drTouched) { const ok = [...dr.options].find(o => o.value && !o.disabled && !av.droneBusy(o.value)); if (ok) dr.value = ok.value; }   // ברירת מחדל: הרחפן הראשון שפנוי בכל הטווח
       };
       let drTouched = false; $('#sdr', s).addEventListener('change', () => { drTouched = true; });
       // תחזית: open-meteo עד 16 יום קדימה, בשעות העבודה 06-17. מעבר לטווח — אין נתון ולא מדלגים
@@ -790,6 +790,9 @@ export async function renderProject(el, id, tab = 'o') {
         const args = { p: id, days, lead: $('#sl', s).value, crew, drone: $('#sdr', s).value || null, report: $('#st', s).value || '06:00',
           arrive: $('#sa', s).value || null, shift_end: $('#se', s).value || null, pulses };
         if (!days.length || !args.lead || $('#sl', s).selectedOptions[0]?.disabled) return toast(!days.length ? 'חסר תאריך' : !args.lead ? 'בחרו ראש צוות' : 'אין ראש צוות פנוי בתאריכים האלה');
+        const optN = (sel, v) => [...$(sel, s).options].find(o => o.value === v)?.dataset.n || '';
+        const pn = u => (optN('#sl', u) || (D.team || []).find(x => x.id === u)?.full_name || '').split(' ')[0] || 'איש צוות';
+        if (AV && !await okDouble([...[...new Set([args.lead, ...crew])].map(u => [pn(u), AV.busy(u)]), [optN('#sdr', args.drone), args.drone ? AV.droneBusy(args.drone) : '']])) return;
         const go = $('#sgo', s); go.disabled = true;
         const { data, error } = await sb.rpc('schedule_work_days_multi', args); if (error) { go.disabled = false; return toast(errText(error, 'השיבוץ לא נשמר — נסו שוב'), 4000); }
         if (dtOf() !== 'work') { const { error: e2 } = await sb.rpc('set_day_type', { t: dtOf(), p: id, days }); if (e2) toast(errText(e2, 'סוג היום לא נשמר'), 3000); }

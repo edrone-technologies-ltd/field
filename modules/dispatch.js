@@ -2,7 +2,7 @@
 import { sb, isManager, sheet, icon, $, $$, esc, toast, confirmBox, HE_D1, isoDay, dm, replaceHash, leadMark, isOpenProject, heAnd } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { rpcWarn } from '../lib/movewarn.js';
-import { availability } from '../lib/avail.js';
+import { availability, okDouble } from '../lib/avail.js';
 import { nightTag, wxKey } from '../lib/night.js';
 import { dtTag } from '../lib/daytype.js';
 
@@ -203,12 +203,16 @@ export async function renderDispatch(el, start, o = {}) {
         <div class="field">מי<div class="chips">${staff.map(p => `<button type="button" class="chip" data-p="${p.id}" aria-pressed="false"><span>${esc(p.full_name.split(' ')[0])}</span><small class="why"></small></button>`).join('')}</div></div>
         <div class="row-btns"><button class="btn ghost" data-close>סגירה</button><button class="btn primary" id="ago">שיבוץ</button></div>`, (s2, close) => {
         $$('[data-p]', s2).forEach(c => c.onclick = () => c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') !== 'true'));
-        availability(d, d).then(av => $$('[data-p]', s2).forEach(c => { const why = av.person(c.dataset.p); if (why) { c.disabled = true; c.setAttribute('aria-pressed', 'false'); $('.why', c).textContent = why; } })).catch(() => {});
+        let AV = null;
+        availability(d, d).then(av => { AV = av; $$('[data-p]', s2).forEach(c => { const why = av.person(c.dataset.p), wn = av.warn(c.dataset.p); if (why) { c.disabled = true; c.setAttribute('aria-pressed', 'false'); } $('.why', c).textContent = why || wn; c.classList.toggle('cwarn', !why && !!wn); }); }).catch(() => {});
         const go = $('#ago', s2);
         go.onclick = async () => {
           const pid = $('#ap', s2).value, us = $$('[data-p][aria-pressed="true"]', s2).map(c => c.dataset.p);
           if (!pid || !us.length) return toast('בחרו פרויקט ואנשים');
-          if (go.disabled) return; go.disabled = true; let n = 0;
+          if (go.disabled) return;
+          const same = u => (wds || []).some(w => w.day === d && w.project_id === pid && (w.crew_lead_id === u || (w.work_day_crew || []).some(c => c.user_id === u)));
+          if (AV && !await okDouble(us.map(u => [staff.find(p => p.id === u)?.full_name.split(' ')[0] || '', same(u) ? '' : AV.busy(u)]))) return;
+          go.disabled = true; let n = 0;
           for (const u of us) { const { error } = await sb.rpc('assign_day', { p: pid, d, u }); if (error) { toast(errText(error, 'השיבוץ לא נשמר — נסו שוב'), 5000); if (n) { close(); reload(); } else go.disabled = false; return; } n++; }
           close(); toast(n > 1 ? `שובצו ${n} — קיבלו הודעה` : 'שובץ — העובד קיבל הודעה'); reload();
         };
