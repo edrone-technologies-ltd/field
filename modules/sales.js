@@ -2110,7 +2110,7 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 async function leadForm(prefill = {}) {
   const rep = isRep();
   const TY = rep ? [['lead', TYPE.lead]] : Object.entries(TYPE).filter(([k]) => !prefill.types || prefill.types.includes(k));
-  const [{ data: cl }, S, A, CT] = await Promise.all([rep ? sb.from('clients').select('id,name').order('name').limit(1000) : { data: [] }, services(), rep ? [] : admins(), import('../lib/contacts.js')]);
+  const [{ data: cl }, S, A, CT, PM, LP] = await Promise.all([rep ? sb.from('clients').select('id,name').order('name').limit(1000) : { data: [] }, services(), rep ? [] : admins(), import('../lib/contacts.js'), import('../lib/place.js'), import('../lib/leadphotos.js')]);   // 461
   const ck = globalThis.crypto?.randomUUID ? crypto.randomUUID() : uid();
   let typ = rep ? 'lead' : (prefill.type || 'lead'), svcs = [], multi = false, own = rep || A.some(a => a.id === me()) ? me() : '', src1 = '', org = null, site = null, fin = null;   // 440: אחראי חובה; ברירת מחדל = היוצר אם הוא שותף / איש מכירות   // 406: כמה שירותים; multi = חברה / בעל נכסים מרובים
   const S1L = src1s(), SR = rep ? S1L.filter(x => x[2] !== 'inbound' && x[0] !== 'pool') : S1L;   // איש מכירות: פנייה נכנסת מגיעה דרך שותף / הבנק; ליד מהמאגר רק שותף מקצה (אביחי 15/12)
@@ -2125,7 +2125,8 @@ async function leadForm(prefill = {}) {
       <div class="lf-lead"><div class="field" id="lfsrc">מאיפה הליד<div class="sx-pick">${SR.map(([k, l]) => `<button type="button" class="chip" data-v="${esc(k)}">${esc(l)}</button>`).join('')}</div></div>
         <label class="field" id="lfsnw" hidden>מאיפה בדיוק?<input id="lfsn0" autocomplete="off" placeholder="למשל: כנס מהנדסים" enterkeyhint="next"></label></div></section>
     <section class="lf-g" id="lfwg"><div class="lf-k">איפה</div>
-      <label class="field">אתר או כתובת<input id="lfw" autocomplete="off" placeholder="למשל: מגדל המשרדים, רח׳ הברזל 3 תל אביב" enterkeyhint="next"></label></section>
+      <label class="field">אתר או כתובת<input id="lfw" autocomplete="off" placeholder="רחוב ומספר, עיר. אפשר גם להדביק קישור מגוגל או וויז" enterkeyhint="search"></label><div id="lfpl"></div></section>
+    <section class="lf-g" id="lfphg"><div class="lf-k">תמונות</div><div id="lfph"></div></section>
     <section class="lf-g"><div class="lf-k">עם מי${pickC ? '<button type="button" class="chip sm lf-pick" id="lfpc">מאנשי הקשר</button>' : ''}</div>
       <label class="field">${rep ? 'איש קשר' : 'איש קשר אצל המזמין'}<input id="lfc" autocomplete="name" enterkeyhint="next"></label>
       <label class="field">טלפון<input id="lfp" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" enterkeyhint="done"></label>
@@ -2145,11 +2146,12 @@ async function leadForm(prefill = {}) {
       <label class="field">קישור<input id="lfu" dir="ltr" autocomplete="off"></label>`}</div></details>
     <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="lfok">פתיחה</button></div>`, sh => {
     const v = id => ($('#' + id, sh)?.value || '').trim();
+    const PL = PM.placeField($('#lfpl', sh), $('#lfw', sh)), PH = LP.photoPick($('#lfph', sh));   // 461: מיקום על מפה ותמונות לסוקר
     const one = (sel, attr, set, req) => $$(sel, sh).forEach(b => b.onclick = () => { const on = req || b.getAttribute('aria-pressed') !== 'true';
       $$(sel, sh).forEach(x => x.setAttribute('aria-pressed', x === b && on)); set(on ? b.dataset[attr] : ''); });
     // 406: "חברה / בעל נכסים מרובים" (ליד בלבד): בלי אתר ובלי איש קשר באתר — הנכסים נפתחים אחרי, כל אחד ליד משלו
     const leadOnly = () => { $('.lf-lead', sh).hidden = typ !== 'lead'; $('#lfm', sh).hidden = typ !== 'lead'; const mu = multi && typ === 'lead';
-      $('#lfwg', sh).hidden = mu; if ($('#lfsr', sh)) $('#lfsr', sh).hidden = mu; $('#lfmh', sh).hidden = !mu; $('#lfok', sh).textContent = mu ? 'פתיחה והוספת נכסים' : 'פתיחה'; };
+      $('#lfwg', sh).hidden = mu; $('#lfphg', sh).hidden = mu || typ !== 'lead'; if ($('#lfsr', sh)) $('#lfsr', sh).hidden = mu; $('#lfmh', sh).hidden = !mu; $('#lfok', sh).textContent = mu ? 'פתיחה והוספת נכסים' : 'פתיחה'; };
     one('#lft [data-t]', 't', x => { typ = x || 'lead'; leadOnly(); }, true);
     one('#lfm [data-m]', 'm', x => { multi = x === 'multi'; leadOnly(); }, true); leadOnly();
     one('#lfsrc [data-v]', 'v', x => { src1 = x; clr('lead_source'); clr('origin'); const w = $('#lfsnw', sh); w.hidden = x !== 'other'; if (x === 'other') $('#lfsn0', sh).focus(); }, true);
@@ -2170,11 +2172,11 @@ async function leadForm(prefill = {}) {
     if (!rep) {
       CT.orgField($('#lfo', sh), { kinds: ['group', 'company', 'site'], add: 'company', onPick: x => {
         if (!x) { org = null; if (!site || site.fromOrg) site = null; orgInfo(); finDefault(); return; }
-        org = x.client || null; if (x.site) { site = { ...x.site, fromOrg: true }; $('#lfw', sh).value = x.site.name; }
+        org = x.client || null; if (x.site) { site = { ...x.site, fromOrg: true }; $('#lfw', sh).value = x.site.name; PL.reset(); }
         if (x.type === 'site' && !org) { $('#lfo', sh).value = ''; toast('לאתר הזה עוד אין חברה · בחרו מזמין', 2200); }
         else if (org) $('#lfo', sh).value = org.name;
         clr('client'); orgInfo(); finDefault(); } });
-      CT.orgField($('#lfw', sh), { kinds: ['site'], add: '', near: null, onPick: x => { site = x?.site || null;
+      CT.orgField($('#lfw', sh), { kinds: ['site'], add: '', near: null, onPick: x => { site = x?.site || null; if (site) PL.reset();
         if (site && !org && x.client) { org = x.client; $('#lfo', sh).value = org.name; finDefault(); } orgInfo(); } });
       $('#lfsadd', sh).onclick = () => { $('#lfsadd', sh).hidden = true; $('#lfsf', sh).hidden = false; $('#lfsn', sh).focus(); };
       $('#lffadd', sh).onclick = () => { $('#lfff', sh).hidden = false; $('#lffn', sh).focus(); };
@@ -2220,6 +2222,9 @@ async function leadForm(prefill = {}) {
             p_est_value: ev ? Number(ev) : null, p_ck: ck, p_lead_source: S1[3] || S1[0], p_lead_source_note: S1[0] === 'other' ? v('lfsn0') : SRC_NOTE[S1[0]] || null, p_origin: S1[2], p_site: siteTxt && !site?.id ? { name: siteTxt } : null, ...(rep ? {} : { p_owner: own }) });
           if (error) throw error;
           if (data?.ok === false) { e.target.disabled = false; return errs(data.missing); }
+          const pt = mu ? null : PL.get(), ph = mu ? [] : PH.blobs;   // הליד כבר נפתח: כשל במיקום או בתמונה לא מפיל אותו
+          if (pt) { const { error: pe } = await sb.rpc('opp_place_set', { p_opp: data.id, p_lat: pt.lat, p_lng: pt.lng, p_address: pt.address }); if (pe) toast('הליד נפתח · המיקום לא נשמר', 2600, 'error'); }
+          if (ph.length) await LP.uploadPhotos(data.id, ph).catch(() => toast('הליד נפתח · חלק מהתמונות לא נשמרו', 2600, 'error'));
           if (mu) site = null;   // אב: האתרים הם הנכסים
           if (!rep) { if (v('lfu')) await sb.from('opportunities').update({ url: v('lfu') }).eq('id', data.id); await roles(data.id).catch(() => toast('הליד נפתח · חלק מאנשי הקשר לא נשמרו', 2600, 'error')); }
           close(); toast(data?.linked === false ? 'הליד נפתח · שותף יקשר את הארגון' : 'הליד נפתח', data?.linked === false ? 3000 : 1400, 'success');
@@ -2862,7 +2867,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${o.evidence ? `<div class="small pre"><b>ראיה:</b> ${esc(o.evidence)}</div>` : ''}${isRep() ? '' : srcRows.map(([k, l]) => `<div class="small pre"><b>${l}:</b> ${esc(sval(SRC[k]))}</div>`).join('')}</details>`;
     const top = embedded ? `<div class="sx-ph"><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a>${moreB}</div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${nextB}${moreB}</header>`;
     return `<div class="sx sx-card sx-v2 sx-v3">${top}
-      ${head1}${boxOpp ? famB : ''}${nbox}${acts}${invB}<div id="omq"></div>${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
+      ${head1}${boxOpp ? famB : ''}${nbox}${acts}${lead && !boxOpp ? '<div id="oplace"></div><div id="ophotos"></div>' : ''}${invB}<div id="omq"></div>${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
   };
   if (lead) el.innerHTML = cardV2(); else el.innerHTML = `<div class="sx sx-card">${embedded ? `<div class="sx-ph"><span class="pill ${stTone(o)}">${esc(stName(o))}</span><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span><span class="pill ${stTone(o)}">${esc(stName(o))}</span></header>`}
     <div class="sx-ttl"><span class="grow"><h1>${esc(short(o.title))}</h1><div class="sx-meta">${typeTag(o.type)}${dnc ? DNC_CHIP() : ''}${sub.map(x => `<span>${esc(x)}</span>`).join('')}</div></span>${av(o.owner?.full_name, 'lg')}</div>
@@ -2970,6 +2975,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
   if (o.clients) import('../lib/bgnote.js').then(m => m.bgNote($('#obg', el), o.clients)).catch(() => {});   // v183 (דיווח 10/12): רקע על הלקוח בראש העסקה
   if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re, add: false })).catch(() => {});   // 442: שורת מצב הפיילוט (בקשה דרך ⋯ / אישור אביחי / מסקנות לקריאה)
+  if (lead && $('#oplace', el)) { const can = !ro && !shut && (isPartner() || o.owner_id === me());   // 461: מיקום לניווט ותמונות לסוקר
+    import('../lib/place.js').then(m => m.placeRow($('#oplace', el), o, { edit: can })).catch(() => {}); import('../lib/leadphotos.js').then(m => m.photoStrip($('#ophotos', el), { opp: id, add: can, title: 'תמונות לסוקר' })).catch(() => {}); }
   if (lead && !shut) import('../lib/waiting.js').then(m => m.nowStrip($('.sx-hero', el), { opp: id })).catch(() => {});   // 458: איפה זה עומד
   if (lead && isRep() && $('#osurv', el)) import('./survey-req.js').then(m => m.surveyBlock($('#osurv', el), o, { canReq: !shut && o.owner_id === me() && o.intake_status !== 'unverified', onChange: null })).catch(() => {}).finally(() => {   // 393. "אתר ואפיון" בלי תוכן (אין אתר, אין בקשה, אין שער) — מוסתר
     const z = $('#ozs', el), b = $('#osurv', el); if (z && b && !S?.length && !$('.sv-req, .sv-b, .sx-ln:not(.muted)', b) && !$(':scope > .sx-ln', z) && $('#ogate', el)?.hidden) z.hidden = true; });

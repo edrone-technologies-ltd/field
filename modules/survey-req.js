@@ -84,8 +84,10 @@ export function requestSheet(o, after, prev = null) {
     <label class="field">שעה<input type="time" id="svt" step="900" min="06:00" max="20:00" value="${esc(t0)}" required></label></div>
     <small class="muted" id="svdw">${esc(dow(d0))}</small>
     <label class="field">הערה לסוקר (רשות)<textarea id="svn" rows="3" maxlength="500" placeholder="חניה, אישור כניסה, גג, מפתח"></textarea></label>
+    <div id="svph"></div>
     <div class="row-btns"><button class="btn ghost" type="button" data-close>ביטול</button><button class="btn primary" type="button" id="svok">שליחה לאישור</button></div>`, (sh, close) => {
     const D = $('#svd', sh), W = $('#svdw', sh);
+    import('../lib/leadphotos.js').then(m => m.photoStrip($('#svph', sh), { opp: o.id, add: true, title: 'תמונות לסוקר' })).catch(() => {});   // 461
     D.oninput = () => { W.textContent = D.value && new Date(D.value + 'T12:00').getDay() === 6 ? 'שבת: לא עובדים' : dow(D.value); };
     $('#svok', sh).onclick = async () => {
       const b = $('#svok', sh), d = D.value, t = $('#svt', sh).value;
@@ -117,7 +119,7 @@ export async function renderSurveyQueue(el) {
   const card = r => `<article class="card sv-card" data-id="${esc(r.id)}">
       <div class="sv-top"><span class="grow"><b>${esc(String(r.title || '').split(':')[0])}</b><small>${esc([r.client, r.address || r.site, r.service].filter(Boolean).join(' · '))}</small></span></div>
       <div class="sv-slot"><span class="mic">${icon('calendar', 18)}</span><span class="grow"><b>${esc(slot(r.req_date, r.req_time))}</b><small>${esc(first(r.rep))} ביקש</small></span></div>
-      ${r.note ? `<div class="small pre sv-note">${esc(r.note)}</div>` : ''}
+      ${r.note ? `<div class="small pre sv-note">${esc(r.note)}</div>` : ''}<div data-lp="${esc(r.opp_id)}"></div>
       <div class="sv-day" data-day="${esc(r.req_date)}">${r.n_days || r.n_visits ? `<small class="muted">טוען את היום…</small>` : `<small class="sv-free">${icon('check', 14)} היום פנוי בלו״ז</small>`}</div>
       <div class="sv-3"><button type="button" class="btn sm sv-ok" data-a="ok">${icon('check', 16)} לאשר</button><button type="button" class="btn ghost sm" data-a="counter">מועד אחר</button><button type="button" class="btn ghost sm sv-no" data-a="no">לא לאשר</button></div>
     </article>`;
@@ -134,6 +136,7 @@ export async function renderSurveyQueue(el) {
     x.innerHTML = `<div class="sv-conf${mine ? ' hit' : ''}"><small><b>${mine ? 'ביום הזה כבר יש לך שיבוץ' : `באותו יום: ${L2.length}`}</b></small>
       ${L2.map(z => `<div class="sv-cl${z.me ? ' me' : ''}"><span class="num">${esc(z.t || '--:--')}</span><span class="grow">${esc(z.k)} · ${esc(z.b || '')}</span><small>${esc(z.s)}</small></div>`).join('')}
       ${(d.away || []).length ? `<div class="sv-cl"><span class="grow small muted">בחופש: ${esc(d.away.map(first).join(', '))}</span></div>` : ''}</div>`; });
+  $$('[data-lp]', box).forEach(x => import('../lib/leadphotos.js').then(m => m.photoStrip(x, { opp: x.dataset.lp })).catch(() => {}));
   const reload = () => renderSurveyQueue(el);
   $$('.sv-card', box).forEach(c => {
     const r = R.find(z => z.id === c.dataset.id);

@@ -340,49 +340,11 @@ function bindSiteLoc(s) {
   };
   if (s.lat) wx3(s);
 }
-// נעיצת מיקום במפה: חיפוש כתובת, מפה/לוויין, לחיצה או גרירה של הסיכה
-async function loadLeaflet() {
-  if (window.L) return window.L;
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
-  await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
-  return window.L;
-}
+// נעיצת מיקום במפה: אותו רכיב כמו בליד (lib/place.js, 461): כתובת או קישור מגוגל / וויז, סיכה, ניווט
 async function pickOnMap(s, done) {
   if (restricted(s) && s.lat) return toast('אתר מוגבל — המיקום כבר שמור');   // אריחי מפה ולוויין ממורכזים על האתר = אותה דליפה כמו OSRM
-  if (!navigator.onLine) return toast('המפה דורשת קליטה');
-  let L; try { L = await loadLeaflet(); } catch { return toast('המפה לא נטענה — נסו שוב'); }
-  sheet(`<h3>מיקום ${esc(s.name)}</h3>
-    <div class="row"><input type="search" id="mq" class="grow" placeholder="חיפוש כתובת או מקום" value="${esc(s.address || '')}"><button class="btn ghost sm" id="mqs">חיפוש</button></div>
-    <div id="mres" class="list"></div>
-    <div id="mapbox" class="mapbox"></div>
-    <div class="row"><span class="grow"></span><button class="chip sm" id="msat">לוויין</button></div>
-    <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="msave" disabled>שמירת המיקום</button></div>`, (sh, close) => {
-    const start = s.lat ? [s.lat, s.lng] : [31.6, 34.9];
-    const map = L.map($('#mapbox', sh), { zoomControl: true }).setView(start, s.lat ? 17 : 8);
-    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' });
-    let mk = null, pos = null;
-    const put = ll => { pos = ll; if (mk) mk.setLatLng(ll); else { mk = L.marker(ll, { draggable: true }).addTo(map); mk.on('dragend', () => { pos = mk.getLatLng(); }); } $('#msave', sh).disabled = false; };
-    if (s.lat) put(L.latLng(s.lat, s.lng));
-    map.on('click', e => put(e.latlng));
-    setTimeout(() => map.invalidateSize(), 250);
-    $('#msat', sh).onclick = () => { if (map.hasLayer(sat)) { map.removeLayer(sat); osm.addTo(map); $('#msat', sh).textContent = 'לוויין'; } else { map.removeLayer(osm); sat.addTo(map); $('#msat', sh).textContent = 'מפה'; } };
-    const find = async () => {
-      const q = $('#mq', sh).value.trim(); if (!q) return;
-      try {
-        const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=il&accept-language=he&q=${encodeURIComponent(q)}`)).json();
-        $('#mres', sh).innerHTML = r.length ? r.map((x, i) => `<button class="lrow" data-r="${i}"><span class="grow small">${esc(x.display_name)}</span></button>`).join('') : '<div class="empty-line">לא נמצא</div>';
-        $$('[data-r]', sh).forEach(b => b.onclick = () => { const x = r[+b.dataset.r]; const ll = L.latLng(+x.lat, +x.lon); map.setView(ll, 18); put(ll); $('#mres', sh).innerHTML = ''; });
-      } catch { toast('החיפוש לא זמין כרגע — נעצו ידנית'); }
-    };
-    $('#mqs', sh).onclick = find; $('#mq', sh).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
-    $('#msave', sh).onclick = async () => {
-      if (!pos || $('#msave', sh).disabled) return; $('#msave', sh).disabled = true;
-      const { error } = await sb.rpc('set_site_location', { s: s.id, la: pos.lat, ln: pos.lng, acc: null, src: 'map' });
-      if (error) { $('#msave', sh).disabled = false; return toast(errText(error, 'המיקום לא נשמר — נסו שוב')); }
-      Object.assign(s, { lat: pos.lat, lng: pos.lng, geo_source: 'map', geo_at: new Date().toISOString() }); close(); toast('מיקום האתר נשמר'); done();
-    };
-  });
+  (await import('../lib/place.js')).placeSheet({ title: s.name, address: s.address || '', lat: s.lat, lng: s.lng }, async p => (await sb.rpc('set_site_location', { s: s.id, la: p.lat, ln: p.lng, acc: null, src: 'map' })).error,
+    p => { Object.assign(s, { lat: p.lat, lng: p.lng, geo_source: 'map', geo_at: new Date().toISOString() }); done(); });
 }
 // תחזית 3 ימים לאתר (רוח ומשבים בשעות העבודה)
 async function wx3(s) {
@@ -465,7 +427,7 @@ export async function renderSite(el, slug, tab = 'b') {
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);
   el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header>
-    ${s.client_id && (seesMoney() || hasSales()) ? '<div id="sbg"></div>' : ''}${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div>
+    ${s.client_id && (seesMoney() || hasSales()) ? '<div id="sbg"></div>' : ''}${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div><div id="slph"></div>
     ${siteTools(s, { price: true, days: Math.ceil(days - 1e-3) })}
     <div class="kpis"><div class="kpi"><b>${done}/${n}</b><span>מבנים הושלמו</span></div><div class="kpi"><b>${days ? nf(Math.ceil(days - 1e-3)) : '—'}</b><span>ימי עבודה${days % 1 ? ` (${nf(days)} עוגל)` : ''}</span></div>
       ${(a => a ? `<div class="kpi"><b>${nf(a)}</b><span>מ״ר לפי התכנית</span></div>` : `<div class="kpi"><b>${s.buildings.length - done}</b><span>נשארו לאפיון</span></div>`)(s.buildings.reduce((t, b) => t + Number(b.facade_area_m2 || 0), 0))}</div>
@@ -480,6 +442,7 @@ export async function renderSite(el, slug, tab = 'b') {
   if (s.end_client_id) sb.from('clients').select('id,name').eq('id', s.end_client_id).maybeSingle().then(({ data: ec }) => { const x = $('#secl'); if (!x || !ec?.name) return;
     x.innerHTML = `מקבל שירות: ${isManager() ? `<a href="#/client/${ec.id}/sites">${esc(ec.name)}</a>` : esc(ec.name)}`; x.hidden = false; }).catch(() => {});
   siteBrief($('#sbrief'), s);
+  import('../lib/leadphotos.js').then(m => m.photoStrip($('#slph', el), { site: s.id })).catch(() => {});   // 461: מה שהלקוח שלח
   // דיווח 8f7b8f9a: רקע על הלקוח גם בראש האתר — אותו מקור (clients.notes דרך bgnote.js) ואותה הרשאה כמו בכרטיס הפרויקט (לא למנהל תפעול)
   if ($('#sbg', el) && navigator.onLine) sb.from('clients').select('id,name').eq('id', s.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#sbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#sbg', el), c)).catch(() => {}); }, () => {});
   import('../lib/agreements.js').then(m => m.siteAgreementRow($('#sagr'), s.id)).catch(() => {});   // 210: מועד הבא / הסכם שירות
@@ -606,6 +569,7 @@ export async function renderBuilding(el, slug, bid) {
   el.innerHTML = `<header class="phead"><a class="back" id="bk" data-hard="1" href="javascript:void 0" aria-label="חזרה ל${esc(s.name)}">${icon('back', 20)}</a><h1 class="grow">${esc(one ? s.name : b.name)}</h1><span class="pill ${sc}" id="stp">${st}</span></header>
     ${ctx ? `<div class="muted">${esc(ctx)}</div>` : ''}
     ${editable ? '<div class="ready" id="ready"></div>' : ''}
+    <div id="blph"></div>
     ${s.kind === 'lead' ? `<div class="menu">${[['שלב', s.lead_stage], ['היקף', noMoney(s.scope_text)], ['אחראי', s.lead_owner], ['תאריך סיור', s.visit_date ? dm(s.visit_date) + (s.visit_time ? ' · ' + String(s.visit_time).slice(0, 5) : '') : null], ['הערות מהליד', noMoney(s.lead_notes)]].filter(x => x[1]).map(([k, v]) => `<div class="lrow kv"><span class="grow"><small>${k}</small><b>${esc(v)}</b></span></div>`).join('')}
       ${NAMES.length > 1 && editable ? `<button class="lrow" type="button" id="splitb"><span class="grow"><b>יצירת ${NAMES.length} מבנים</b><small>${esc(NAMES.join(' · '))}</small></span><span class="chev">${icon('plus', 18)}</span></button>` : ''}
       <a class="lrow" href="#/site/${esc(slug)}"><span class="grow"><b>${s.buildings.length > 1 ? `כל המבנים בליד (${s.buildings.length})` : 'הוספת מבנה'}</b></span><span class="chev">${icon('chev', 18)}</span></a></div>` : !b.facade_area_m2 && b.plan_source !== 'plans' ? '' : `
@@ -942,6 +906,7 @@ export async function renderBuilding(el, slug, bid) {
       drawPhotos(kind); geoSilent();
     };
   }
+  import('../lib/leadphotos.js').then(m => m.photoStrip($('#blph', el), { site: s.id })).catch(() => {});   // 461: תמונות מהלקוח, בראש טופס האפיון
   drawPhotos('site'); drawPhotos('obstacle');
 
   async function save(done, quiet) {
