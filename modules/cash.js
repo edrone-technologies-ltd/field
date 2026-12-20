@@ -684,9 +684,9 @@ function paintBooks(el, b, p, month, made, stale = false) {
         : `<button type="button" class="btn primary lg block" id="csdraft">להכין טיוטה לרו״ח</button><p class="muted small cs-c">טיוטה בלבד, בתוך המערכת. לא נשלח מייל.</p>`}</div>
     ${(p.history || []).length ? `<div class="card cs-levs">${p.history.slice(0, 6).map(h => `<div class="cs-env"><div class="grow"><b>${monthHe(h.month)}</b><small>טיוטה <bdi dir="ltr" class="num">${Number(h.version)}</bdi> · ${D(String(h.draft_at).slice(0, 10))}</small></div></div>`).join('')}</div>` : ''}</div></div>`;
   $('#csdraft', b)?.addEventListener('click', async e => {
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget; btn.disabled = true;   // נלכד לפני ה-await: אחריו currentTarget = null והשגיאה נבלעת
     const { data, error } = await sb.rpc('close_pack', { p_month: month });
-    if (error) { e.currentTarget.disabled = false; return toast(errText(error, 'הטיוטה לא נוצרה'), 3500, 'error'); }
+    if (error) { btn.disabled = false; return toast(errText(error, 'הטיוטה לא נוצרה'), 3500, 'error'); }
     toast('הטיוטה נשמרה. לא נשלח כלום', 2400, 'success'); renderBooks(el, data);
   });
   b.querySelectorAll('[data-part]').forEach(x => x.onclick = async () => {

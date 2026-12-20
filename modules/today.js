@@ -106,6 +106,8 @@ export async function renderDay(el, id) {
   const stale = () => !REPORT && D.day.status !== 'done' && D.day.day < isoDay() && !isCurrent(D.day);
   // תיקון סיכום של יום סגור — מנהל בלבד (טל 03/11). בשרת: days_mgr + wd_concurrency מתירים למנהל, audit_log רושם כל שינוי
   let amend = false;
+  // 20/12 (אביחי "מאושר"): החתימה במסך ההחתמה, אחרי הסגירה. בלי קליטה המסך ההוא לא נפתח, ולכן רק אז היא בטופס
+  const signHere = () => D.day.is_last_day && !light() && (!navigator.onLine || !!C?.sign?.img);
   const light = () => stale() || amend;              // בלי חובת תמונת אחרי ובלי חתימת לקוח (את זה סוגרים במסך ההחתמה)
   const dry = () => light() && !REPORT;              // טופס מקוצר: שעות + מה בוצע למעלה, בלי שלבים
   // סגירת היום = ראש הצוות (או מנהל). שאר הצוות ממשיכים לעבוד ורואים שראש הצוות סוגר
@@ -204,7 +206,7 @@ export async function renderDay(el, id) {
           ${isCoord(D.day) ? '' : `<div class="kpi"><b>${D.day.gallons_planned ? nf(D.day.gallons_planned) : '—'}</b><span>גלונים</span></div>`}</div>
         ${countdown()}
         ${D.day.gust_max != null && !P.site_id ? `<div class="alert ${D.day.weather_alerted ? 'bad' : ''}"><span class="dot ${D.day.weather_alerted ? '' : 'ok'}"></span><span class="grow"><b>רוח עד ${D.day.wind_max} קמ״ש · משבים ${D.day.gust_max}${D.day.rain_mm ? ` · גשם ${D.day.rain_mm} מ״מ` : ''}</b><small>תחזית לשעות העבודה</small></span></div>` : ''}
-        <div class="opcrew">${isManager() && D.day.status !== 'done' ? `<button type="button" class="opc" onclick="import('./modules/dayadmin.js').then(m => m.openDayAdmin('${D.day.id}', () => dispatchEvent(new HashChangeEvent('hashchange'))))" aria-label="שינוי צוות ושעות">✎ צוות ושעות</button>` : ''}${crew.map(c => c.ph ? `<a class="opc ${c.st}" href="tel:${esc(c.ph)}" aria-label="חיוג ל${esc(c.n)}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</a>` : `<span class="opc ${c.st}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</span>`).join('')}${D.day.drone ? (can('equipment') ? `<a class="opc" href="#/equipment/${D.day.drone.id}">${icon('drone', 14)} ${esc(D.day.drone.name)}</a>` : `<span class="opc">${icon('drone', 14)} ${esc(D.day.drone.name)}</span>`) : ''}</div>
+        <div class="opcrew">${isManager() && D.day.status !== 'done' ? `<button type="button" class="btn ghost sm opc-ed" onclick="import('./modules/dayadmin.js').then(m => m.openDayAdmin('${D.day.id}', () => dispatchEvent(new HashChangeEvent('hashchange'))))" aria-label="שינוי צוות ושעות">${icon('pen', 15)} שינוי צוות ושעות</button>` : ''}${crew.map(c => c.ph ? `<a class="opc ${c.st}" href="tel:${esc(c.ph)}" aria-label="חיוג ל${esc(c.n)}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</a>` : `<span class="opc ${c.st}"><i></i>${esc(c.n)}${c.lead ? leadMark() : ''}</span>`).join('')}${D.day.drone ? (can('equipment') ? `<a class="opc" href="#/equipment/${D.day.drone.id}">${icon('drone', 14)} ${esc(D.day.drone.name)}</a>` : `<span class="opc">${icon('drone', 14)} ${esc(D.day.drone.name)}</span>`) : ''}</div>
         ${navButtons(site.lat || P.lat, site.lng || P.lng, D.day.address || site.address || site.name || P.name)}
       </div>
       ${D.day.day <= isoDay() || isManager() ? loadBlock() : ''}
@@ -459,8 +461,8 @@ export async function renderDay(el, id) {
     if ((REPORT || (dry() && !isNight(D.day))) && C.start >= C.end) m.push(['שעות התחלה/סיום', '#re']);
     const noH = crewRows().filter(c => C.hours[c.user_id] == null);
     if (noH.length) m.push([noH.length === 1 ? `שעות · ${(noH[0].profiles?.full_name || '').split(' ')[0]}` : 'שעות צוות', noH.map(c => `.hrs[data-u="${c.user_id}"]`).join(',')]);
-    if (D.day.is_last_day && !light() && !(C.sign.name || '').trim()) m.push(['שם החותם', '#sn']);
-    if (D.day.is_last_day && !light() && !C.sign.img) m.push(['חתימת הלקוח', '#sig']);
+    if (signHere() && !(C.sign.name || '').trim()) m.push(['שם החותם', '#sn']);
+    if (signHere() && !C.sign.img) m.push(['חתימת הלקוח', '#sig']);
     if (!light()) notDone().forEach((f, i) => { if (!C.skip?.[f.keys[0]]) m.push([`למה לא בוצע · ${facName(f)}`, '#fskip-' + i]); });
     return m;
   }
@@ -501,7 +503,7 @@ export async function renderDay(el, id) {
           <label class="field">${D.day.is_last_day ? 'מה נשאר פתוח' : 'מה נשאר למחר'}<textarea id="tmr">${esc(C.tomorrow)}</textarea></label></div>
       </details>`;
     return reportTop + dryTop + zonesBlock() + (REPORT || !isWorkDay(D.day) ? '' : baBlock({ need: light() ? 0 : 1 })) + edit +
-      (D.day.is_last_day && !light() ? `<div class="sec"><h3>החתמת לקוח</h3>
+      (signHere() ? `<div class="sec"><h3>החתמת לקוח</h3>
         <label class="field">שם החותם<input type="text" id="sn" value="${esc(C.sign.name)}"></label>
         <label class="field">תפקיד<input type="text" id="sr" value="${esc(C.sign.role)}" placeholder="מנהל אחזקה, מנהל אתר…"></label>
         <label class="tog"><span>הלקוח מרוצה מהעבודה</span><span class="sw"><input type="checkbox" id="ss" ${C.sign.satisfied ? 'checked' : ''}><i></i></span></label>
@@ -591,7 +593,7 @@ export async function renderDay(el, id) {
       <div class="kpis opk plain"><div class="kpi"><b>${nD}/${nT}</b><span>משימות</span></div><div class="kpi"><b>${d.gallons != null ? nf(d.gallons) : '—'}</b><span>גלונים</span></div><div class="kpi"><b>${nPh || '—'}</b><span>תמונות</span></div><div class="kpi"><b>${hrs ? nf(hrs) : '—'}</b><span>שעות צוות</span></div></div>
       <div id="dnext"></div>
       ${d.report_text ? `<details class="fold"><summary><span class="sh">סיכום היום</span></summary><div class="note rsent">${esc(d.report_text).replace(/\n/g, '<br>')}</div></details>` : d.tomorrow ? `<div class="note" id="dtmr"><b>${d.is_last_day ? 'נשאר פתוח:' : 'למחר:'}</b> ${esc(d.tomorrow)}</div>` : ''}
-      ${d.is_last_day && !d.signoff && isManager() && state.profile.role !== 'admin' ? '<div id="dnsreq"></div>' : ''}
+      ${d.is_last_day && !d.signoff ? isManager() && state.profile.role !== 'admin' ? '<div id="dnsreq"></div>' : isManager() || d.crew_lead_id === state.user.id ? `<a class="btn primary block" id="dsign" href="#/signoff/${d.project_id}/${d.id}">החתמת הלקוח</a>` : '' : ''}
       ${d.signoff ? `<div class="stack tight sofin"><div class="eyebrow">חתימת לקוח</div><b>${esc(d.signoff.name || '')}</b> ${d.signoff.role ? '· ' + esc(d.signoff.role) : ''}<div class="small muted">${d.signoff.satisfied ? 'מרוצה' : 'לא מרוצה'}${d.signoff.notes ? ' · ' + esc(d.signoff.notes) : ''}</div></div>` : ''}
       <div class="photos">${D.photos.filter(p => ['before', 'after'].includes(p.kind)).map(p => `<button class="ph" data-z="${esc(p.url || photoUrls[p.storage_path]?.f || '')}"><img src="${esc(p.url || photoUrls[p.storage_path]?.t || '')}" data-full="${esc(p.url || photoUrls[p.storage_path]?.f || '')}" alt=""><span class="q">${p.kind === 'before' ? 'לפני' : 'אחרי'}</span></button>`).join('')}</div>
       ${isManager() ? `<button type="button" class="btn ghost block" id="amend">${icon('pen', 18)} עריכת סיכום היום</button>` : ''}
@@ -607,7 +609,8 @@ export async function renderDay(el, id) {
     // התור קובע: כל עוד משהו מהיום הזה בטלפון — "ממתין", גם אם השרת כבר ראה חלק
     { const { outbox } = await import('../lib/store.js');
       const tick = async () => { if (!box.isConnected) return; const all = await outbox.all(), n = all.filter(mineQ).length ? all.length : 0;   // אותו מספר כמו בפס הקליטה (כולל כניסה למשמרת ביציאה)
-        box.textContent = n ? `ממתין לקליטה · ${n} פריטים — ${sendsLabel()}` : D.day.monday_item_id && D.day.monday_item_id !== 'none' ? 'התקבל במשרד' : 'נשלח למשרד'; if (n) setTimeout(tick, 4000); };
+        const t0 = n ? Math.min(...all.map(x => +new Date(x.at || x.created_at || x.ts || Date.now()))) : 0;   // ממתי זה מחכה בטלפון
+        box.textContent = n ? `עוד לא נשלח (${n === 1 ? 'פריט אחד' : n + ' פריטים'}, מ-${hm(new Date(t0).toISOString())}) · ${sendsLabel()}` : D.day.monday_item_id && D.day.monday_item_id !== 'none' ? 'התקבל במשרד' : 'נשלח למשרד'; if (n) setTimeout(tick, 4000); };
       tick(); }
     nextUp(); shiftOut(); noSignReq(); tmrLink();
   }
@@ -699,7 +702,7 @@ export async function renderDay(el, id) {
       dm0.innerHTML = `<button class="smimg" type="button"><img src="${esc(url)}" alt="מפת האתר"></button><b>מפת האתר</b>`; $('.smimg', dm0).onclick = () => zoom(url, 'מפת האתר'); }).catch(() => dm0.remove());
     const bar = document.createElement('div'); bar.className = 'bar';
     if (v != null) { bindReview(bar, v, s); document.body.appendChild(bar); return; }
-    if (s === 0 && D.day.day > isoDay() && !isManager()) futureBar(bar);   // יום עתידי: לא מתחילים העמסה — רק אישור הגעה
+    if (s === 0 && D.day.day > isoDay()) { if (isManager() && !D.day.work_day_crew.some(c => c.user_id === state.user.id)) { bar.innerHTML = '<button class="btn primary" type="button" id="fedit">צוות ושעות</button>'; bar.querySelector('#fedit').onclick = () => import('./dayadmin.js').then(m => m.openDayAdmin(D.day.id, () => dispatchEvent(new HashChangeEvent('hashchange')))); } else futureBar(bar); }   // יום עתידי: לא מתחילים העמסה — רק אישור הגעה
     else if (s === 0 && isCoord(D.day)) { bar.innerHTML = `<button class="btn primary" id="out">יוצאים</button>`; bar.querySelector('#out').onclick = async e => { const ob = e.currentTarget; if (!(await kmStep(false))) return; depart(ob, []); }; }   // תיאום / סיור — בלי העמסה
     else if (s === 0) departBar(bar);
     if ((s === 0 && v == null) || v === 0) bindLoad(body);
@@ -962,7 +965,7 @@ export async function renderDay(el, id) {
       const patch = on ? { status: 'done', work_day_id: D.day.id, done_by: state.user.id, done_at: new Date().toISOString() } : { status: 'todo', done_by: null, done_at: null };
       Object.assign(t, patch); await save('tasks', patch, t.id); draw(); });
     let sig;
-    if (D.day.is_last_day && !light()) {
+    if (signHere() && $('#sig')) {
       ['sn', 'sr', 'snt'].forEach(k => $('#' + k).oninput = e => { setC('sign', e.target.value, { sn: 'name', sr: 'role', snt: 'notes' }[k]); if (k === 'sn') why(); });
       $('#ss').onchange = e => setC('sign', e.target.checked, 'satisfied');
       sig = pad($('#sig'), C.sign.img, url => { setC('sign', url, 'img'); why(); }); $('#sclr').onclick = () => { sig.clear(); setC('sign', null, 'img'); why(); };
@@ -980,7 +983,7 @@ export async function renderDay(el, id) {
         $(sel, body)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (!amend && !(await kmStep(true))) return;   // 403: ק"מ בסיום (ראש הצוות), המרחק מחושב לבד
       let signoff = null;
-      if (D.day.is_last_day && !light()) {
+      if (sig) {
         if (sig.empty()) { $('#sig', body)?.setAttribute('aria-invalid', 'true'); return; }
         const path = `${state.user.id}/${D.day.id}/signature.png`;
         await enqueue({ kind: 'file', path, blob: await sig.blob(), type: 'image/png' });

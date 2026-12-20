@@ -21,6 +21,7 @@ export const OBJ = [['price', 'מחיר'], ['incumbent', 'ספק קיים'], ['t
 export const OBJ_HE = Object.fromEntries(OBJ);
 const OUTC = [['survey', 'רוצים סיור'], ['quote', 'שולח הצעה'], ['thinking', 'שוקלים'], ['later', 'חוזרים בתאריך'], ['not_interested', 'לא מעוניין']];
 const FU_DAYS = { survey: 1, quote: 2, thinking: 3, later: 7 };
+const canAskSurvey = o => !!o && !o.issuer && ['new', 'contact'].includes(o.stage) && (isPartner() || (isRep() && (!o.owner_id || o.owner_id === me())));
 const CLOSED = new Set(['won', 'handed', 'lost', 'no_go', 'hold']);
 // שם התוצאה לבד הוא לא סיכום (כמו call_summary_empty בשרת)
 const NAMES = new Set(['שיחה', 'פגישה', 'וואטסאפ', 'חיוג', 'דיברנו', 'לא ענה', 'השארתי הודעה', 'לא רלוונטי', 'רוצים סיור', 'שולח הצעה', 'שוקלים', 'חוזרים בתאריך', 'לא מעוניין']);
@@ -120,7 +121,7 @@ export async function callSheet(x, { done = null, lost = null, meeting = null, h
     <div class="cl-ta"><textarea id="clsum" class="sx-ta" rows="3" aria-label="מה סוכם?"></textarea></div>
     <div id="clmore">
       ${C.length > 1 ? `<div class="sx-q">עם מי</div>${chips('who', C.slice(0, 8).map(c => [c.id, first(c.name) + (c.role ? ' · ' + c.role : '')]), cid)}` : ''}
-      <div class="sx-q">תוצאה</div>${chips('out', OUTC.filter(([k]) => k !== 'quote' || !isRep()), '')}
+      <div class="sx-q">תוצאה</div>${chips('out', OUTC.filter(([k]) => (k !== 'quote' || !isRep()) && (k !== 'survey' || !o0 || canAskSurvey(o0))), '')}
       <div class="sx-q">התנגדות</div>${chips('obj', OBJ, '')}
       ${src ? `<div class="sx-q">מאיפה הגיע הליד?</div>${chips('src', src.list.map(([k, l]) => [k, l]), '')}` : ''}
       <div id="clnx"><div class="sx-q">הצעד הבא</div><input id="clnt" class="sx-in" autocomplete="off" aria-label="הצעד הבא">${chips('nd', [['1', 'מחר'], ['3', '3 ימים'], ['7', 'שבוע'], ['pick', 'תאריך']], '3')}<input type="date" class="sx-date" id="clnd" hidden></div>
@@ -132,7 +133,7 @@ export async function callSheet(x, { done = null, lost = null, meeting = null, h
     if (draft?.t) { ta.value = draft.t; typed = true; }
     const setNx = () => { const o = oNow(); $('#clnx', sh).hidden = shut() || out === 'not_interested';
       const back = who() ? 'לחזור ל' + who() : 'לחזור ללקוח';
-      const FU = { survey: 'לתאם סיור אפיון', quote: 'להכין הצעה', thinking: back, later: back };
+      const FU = { survey: 'לתאם סיור', quote: 'להכין הצעה', thinking: back, later: back };
       if (!nextT) $('#clnt', sh).value = FU[out] || (o?.next_action && !o.issuer ? o.next_action : back);
       if (!due) { const n = FU_DAYS[out] || 3; due = o?.q_due && !out ? o.q_due : plus(n); } };
     const pk = (k, on) => $$(`[data-pk="${k}"] [data-v]`, sh).forEach(b => b.onclick = () => { const was = b.getAttribute('aria-pressed') === 'true';
@@ -149,9 +150,11 @@ export async function callSheet(x, { done = null, lost = null, meeting = null, h
     ta.oninput = () => { typed = !!ta.value.trim(); jset(dkey, typed ? { t: ta.value, at: Date.now() } : null); };
     setNx();
     const go = async (kind, summary) => { settled = true; close(); SHOWING = false; const r = await save(x, { kind, summary, out, obj, cid, due, nextT: $('#clnt', sh)?.value.trim(), opp: pickOpp, ctx: oNow(), live, lost });
-      if (r) { jset(dkey, null); missDrop(x.opp || pickOpp); if (srcV) await src?.save?.(srcV); done?.(r); } };
+      if (r) { jset(dkey, null); missDrop(x.opp || pickOpp); if (srcV) await src?.save?.(srcV); done?.(r);
+        // 20/12: "רוצים סיור" = גם הבקשה עצמה לטל (מועד + הערה), לא רק תזכורת אצל האחראי. כמו בגיליון הקודם (203), נעלם ב-15/12
+        if (kind === 'spoke' && out === 'survey' && pickOpp && navigator.onLine && canAskSurvey(oNow())) setTimeout(() => import('./survey-req.js').then(m => m.requestSheet({ id: pickOpp, title: oNow()?.title || x.title }, () => done?.('בקשת הסיור נשלחה לטל'))), 250); } };
     $$('[data-q]', sh).forEach(b => b.onclick = () => go(b.dataset.q, ta.value.trim()));
-    $('#clok', sh).onclick = () => { const t = ta.value.trim();
+    $('#clok', sh).onclick = () => { const t = ta.value.trim() || (out === 'survey' ? 'הלקוח רוצה סיור אפיון' : '');
       if (emptySum(t)) { ta.setAttribute('aria-invalid', 'true'); ta.focus(); return toast('מה סוכם?'); }
       if (!shut() && out !== 'not_interested' && (!due || due < today())) return toast('תאריך מהיום והלאה');
       go('spoke', t); };

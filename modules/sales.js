@@ -252,7 +252,7 @@ const KIND = {
   quote_followup: ['work', o_('copy_template:quote_followup|העתק נוסח מעקב|1', 'called|התקשרתי, סוכם…', 'set_stage:discuss|עבר לדיון', 'close_lost|סגור')],
   spec_await_quote: ['work', o_('quote_draft|רשום הצעה|1', 'set_stage:sub_quote|קבלן משנה', 'open_spec|השלם אפיון', 'snooze|דחה')],
   pilot_await: ['work', o_('trial_open|לאישור הפיילוט|1', 'snooze|דחה')],   // 442: אביחי מאשר בגיליון; אחרים — לכרטיס
-  new_untouched: ['work', o_('copy_template:first_contact|העתק פנייה ראשונית|1', 'called|התקשרתי…', 'request_survey|סיור אפיון', 'close_lost|לא רלוונטי')],
+  new_untouched: ['work', o_('copy_template:first_contact|העתק פנייה ראשונית|1', 'called|התקשרתי…', 'request_survey|בקשת סיור', 'close_lost|לא רלוונטי')],
   hold_due: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה שוב', 'close_lost|סגור')],
   revival: ['revive', o_('copy_template:hold_return|העתק נוסח חזרה|1', 'reopen|החזר לטיפול', 'snooze|דחה', 'close_lost|סגור')],
   tender_new_unverified: ['work', o_('verify|אומת, לבחינה|1', 'set_stage:no_go|לא רלוונטי')],
@@ -279,7 +279,7 @@ const asgCut = (O, own, lead) => lead && !own && !isAssigner() ? O.filter(x => !
 const SURV = new Set(['schedule_survey', 'request_survey']);
 const survNorm = (L, owner) => { let seen = false;
   return L.filter(x => { if (!SURV.has(String(x.code))) return true; if (seen || !owner) return false; seen = true; return true; })
-    .map(x => SURV.has(String(x.code)) ? { ...x, code: 'request_survey', label: 'סיור אפיון' } : x); };
+    .map(x => SURV.has(String(x.code)) ? { ...x, code: 'request_survey', label: 'בקשת סיור' } : x); };
 const kindOpts = k => KIND[k][1].map(([code, label, primary]) => ({ code, label, primary: !!primary }));
 // סבב הפישוט: מעבר שלב בכפתור = "עבר ל<שם השלב מהמסד>" (לא "עבר לדיון"), וסגירה = "סגור ללא עסקה" (לא "סגור", שנראה כמו סגירת גיליון)
 const relabel = (L, type = 'lead') => L.map(x => { const k = String(x.code);
@@ -710,9 +710,11 @@ async function dayView(box, again) {
   G.get('quotes').sort((a, b) => qw(b) - qw(a));
   const split = wide();
   box.innerHTML = `${FALLBACK ? `<div class="sx-fb">${icon('alert', 16)}<span>${NA}. מוצג חישוב זמני מהנתונים; הפעולות יפעלו כשהשרת יעודכן.</span></div>` : ''}
-    <div class="${split ? 'sx-split' : ''}"><div class="sx-lcol"><div id="sxmiss" hidden></div><div id="sxvd" hidden></div><div class="sx-day sx-dech" id="sxdech" hidden>החלטות שלך</div><div class="sx-dcs" id="sxdc"><div id="sxmq" hidden></div><div id="sxsr" hidden></div><div id="sxls" hidden></div><div id="sxbk" hidden></div></div>
-      <div class="sx-list" id="sxlist"></div><div id="sxtr"></div><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
+    <div class="${split ? 'sx-split' : ''}"><div class="sx-lcol"><div id="sxwt"></div><div id="sxmiss" hidden></div><div id="sxvd" hidden></div><div class="sx-day sx-dech" id="sxdech" hidden>החלטות שלך</div><div class="sx-dcs" id="sxdc"><div id="sxmq" hidden></div><div id="sxsr" hidden></div><div id="sxls" hidden></div><div id="sxbk" hidden></div></div>
+      <div class="sx-list" id="sxlist"></div><details class="hm-f" id="sxtrf"><summary>הדגמות ופיילוטים</summary><div id="sxtr"></div></details><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
   let lime = true;
+  // 456: מה שתקוע בשרשרת אצל הנציג (בקשת סיור שלא נשלחה, מועד לענות, מסירה). לידים להיום = הרשימה שמתחת
+  if (isRep()) import('../lib/waiting.js').then(async m => { m.pushRow($('#sxwt', box)).catch(() => {}); const b = $('#sxwt', box), d = await m.loadWaiting(); if (b && d?.groups?.some(g => g.k !== 'followup')) m.waitingBlock(b, { skip: ['followup'], badge: false }); }).catch(() => {});
   const rowHtml = (r, g) => {
     const id = r.opp_id; IDX.set(id, r);
     const s = strips.get(id);
@@ -725,7 +727,7 @@ async function dayView(box, again) {
       : pr === 'tel' ? `<a class="${cl}" href="tel:${esc(local(r.ph))}" data-out="tel" data-oid="${id}" data-i="0">חייג</a>`
       : '';
     const txt = g === 'nonext' ? '' : g === 'wait' || dec || !r.next_action ? whyOf(r) : r.next_action;
-    const late = g === 'late' ? `${-daysTo(r.due_at)} ימים` : '';   // הכותרת כבר אומרת "באיחור"
+    const ld = -daysTo(r.due_at), late = g === 'late' ? ld === 1 ? 'מאתמול' : ld === 2 ? 'יומיים' : `${ld} ימים` : '';   // הכותרת כבר אומרת "באיחור"
     const qtx = r.q && g === 'quotes' ? [r.q.sent_at ? esc(sentAgo(r.q.sent_at)) : '', r.q.doc_no ? esc('הצעה ' + r.q.doc_no) : ''].filter(Boolean).join(' · ') : '';
     const sz = SNZ.has(id);
     return `<div class="sx-w sx-r${sz ? ' sx-snz' : ''}${F.sel === id ? ' sel' : ''}" data-id="${id}" tabindex="0">
@@ -744,8 +746,8 @@ async function dayView(box, again) {
     const DN = doneGet(), dn = DN.size, of = dn + rows.filter(r => !DN.has(r.opp_id) && !strips.has(r.opp_id) && !DEC.has(dayG(r))).length, pct = of ? Math.round(dn * 100 / of) : 0;
     const prog = of ? `<div class="sx-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${of}" aria-valuenow="${dn}" aria-label="${dn} מתוך ${of} טופלו היום"><div class="sx-progt"><b class="sx-n">${num(dn)}</b><span>מתוך <bdi dir="ltr">${num(of)}</bdi> טופלו היום</span></div><i><b style="inline-size:${pct}%"></b></i></div>` : '';
     $('#sxlist').innerHTML = dh + (prog || `<div class="sx-day">לפעולה עכשיו</div>`) + (html || `<div class="empty-line sx-empty">${icon('check', 20)} אין מה לעשות עכשיו.</div>`);
-    decVis(); allLeads();
-    DAYQ = [...DEC_G, ...DAY_G].flatMap(([k]) => G.get(k)).filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title }));   // סבב A: הסדר של "לבא ›"
+    const TOPQ = [...DEC_G, ...DAY_G].flatMap(([k]) => G.get(k)); decVis(); const REST = allLeads(new Set(TOPQ.map(r => r.opp_id))) || [];
+    DAYQ = [...TOPQ.filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title })), ...REST.map(o => ({ id: o.id, title: short(o.title) }))];   // סבב A: הסדר של "לבא ›"
     bind();
     if (split) { const shown = $$('#sxlist .sx-w:not(.done)').map(w => w.dataset.id); if (!F.sel || !shown.includes(F.sel)) F.sel = shown[0] || null; paneShow(); }
   };
@@ -754,21 +756,22 @@ async function dayView(box, again) {
   // כותרת "החלטות שלך" רק כשיש בה משהו (שורות אישור / הקצאה, שבב מורנינג, שורת בנק)
   const decVis = () => { const h = $('#sxdech', box); if (h) h.hidden = !($$('#sxlist .sx-sec', box).some(x => DEC_G.some(([k]) => x.classList.contains('sx-g-' + k))) || !$('#sxmq', box)?.hidden || !$('#sxbk', box)?.hidden); };
   // "כל הלידים שלי" (במקום הלשונית "הלידים שלי"): קיפול בתחתית. נציג — שלו (השרת מסנן); שותף — אחראי או קרדיט, בלי הבנק. שורה = שם · שלב · צעד הבא
-  const allLeads = () => { const el = $('#sxall', box); if (!el) return;
+  const allLeads = up => { const el = $('#sxall', box); if (!el) return [];
     const L = ALLO.filter(o => (o.type || 'lead') === 'lead' && o.intake_status !== 'unverified' && (isRep() || (!o.bank_rep && (o.owner_id === me() || o.credit_to === me()))));
-    if (!L.length) { el.innerHTML = ''; return; }
+    if (!L.length) { el.innerHTML = ''; return []; }
     const d0 = o => o.next_action_at ? day10(o.next_action_at) : '', key = o => { const d = d0(o); return !d ? '1' : '0' + d; };
-    const open = L.filter(isOpen).sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0), shut = L.filter(o => !isOpen(o)).sort((a, b) => String(b.stage_at || '').localeCompare(String(a.stage_at || '')));
+    const open = L.filter(o => isOpen(o) && !up?.has(o.id)).sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0), shut = L.filter(o => !isOpen(o)).sort((a, b) => String(b.stage_at || '').localeCompare(String(a.stage_at || '')));
     const away = o => o.owner_id && o.owner_id !== me() && !isRep() ? 'אצל ' + (first(o.owner?.full_name) || 'אחר') : '', byId = new Map(L.map(o => [o.id, o]));
-    el.innerHTML = `<details class="fold sx-all"${dayView.all ?? !$$('#sxlist .sx-w', box).length ? ' open' : ''}><summary><span class="sh">כל הלידים שלי</span><span class="count">${open.length}</span></summary><div id="sxallb"><div class="skel"></div></div></details>`;
+    el.innerHTML = `<details class="fold sx-all"${dayView.all ?? (isRep() || !$$('#sxlist .sx-w', box).length) ? ' open' : ''}><summary><span class="sh">שאר הלידים שלי</span><span class="count">${open.length}</span></summary><div id="sxallb"><div class="skel"></div></div></details>`;
     const D = $('.sx-all', el), fill = async () => {
       if (D.dataset.on) return; D.dataset.on = '1';
       const [QM, TM] = await Promise.all([openQuotes().catch(() => new Map()), touchLoad().catch(() => new Map())]); const b = $('#sxallb', el); if (!b) return;
       const row = o => leadRow(o, statusOf(o, QM.get(o.id), TM.get(o.id)), { extra: away(o) });
-      b.innerHTML = `<div class="sx-lrs">${open.map(row).join('')}</div>${shut.length ? `<details class="fold sx-shut"><summary><span class="sh">נסגרו או בהמתנה</span><span class="count">${shut.length}</span></summary><div class="sx-lrs">${shut.slice(0, 80).map(row).join('')}</div></details>` : ''}`;
+      const QL = open.filter(o => QSTG.has(norm(o))), OL = open.filter(o => !QSTG.has(norm(o))), gr = (t, L) => L.length ? `${QL.length && OL.length ? `<div class="sx-sh"><h3>${t}</h3><span class="sx-c">${num(L.length)}</span></div>` : ''}<div class="sx-lrs">${L.map(row).join('')}</div>` : '';
+      b.innerHTML = `${gr('הצעות אצל הלקוח', QL)}${gr('בהמשך', OL)}${shut.length ? `<details class="fold sx-shut"><summary><span class="sh">נסגרו או בהמתנה</span><span class="count">${shut.length}</span></summary><div class="sx-lrs">${shut.slice(0, 80).map(row).join('')}</div></details>` : ''}`;
       bindRows(b, id => byId.get(id), again, { onPick: split ? id => { F.sel = id; paneShow(); } : null }); };
     if (D.open) fill();
-    D.ontoggle = e => { if (e.target !== e.currentTarget) return; dayView.all = e.target.open; if (dayView.all) { fill(); trackAct('sales:all-leads'); } }; };
+    D.ontoggle = e => { if (e.target !== e.currentTarget) return; dayView.all = e.target.open; if (dayView.all) { fill(); if (!isRep()) trackAct('sales:all-leads'); } }; return [...open.filter(o => QSTG.has(norm(o))), ...open.filter(o => !QSTG.has(norm(o)))]; };
   // פעולה מהשורה: גיליון (אם צריך) → השורה מתקפלת לפס ירוק עם ביטול → הקריאה יוצאת אחרי 8 שניות
   const commit = (r, action, payload, text) => {
     const id = r.opp_id;
@@ -825,7 +828,7 @@ async function dayView(box, again) {
 // 15/12 (call-log): הגיליון, החזרה מחיוג והשמירה עברו ל-calllog.js. כאן רק ההקשר (OUTCTX = CTX) ורענון המסך שפתח את היציאה
 const OUTCTX = CL.CTX;
 let OUTBACK = null;   // { el, fn }: רענון המסך שפתח את היציאה, אם הוא עוד מוצג
-addEventListener('edrone:calllog', () => { if (OUTBACK?.el?.isConnected) OUTBACK.fn('נשמר'); });
+addEventListener('edrone:calllog', e => { trackAct('sales:call-saved'); handled(e.detail?.opp); if (OUTBACK?.el?.isConnected) OUTBACK.fn('נשמר'); });
 const outCheck = () => CL.outCheck();
 // גיליון שנסגר (משיכה, רקע, Esc, או גיליון אחר שהחליף אותו) → fn
 const watchSheet = fn => { const s = $('#sheet'); if (!s) return; const tok = s.dataset.t;
@@ -1261,7 +1264,7 @@ const callLog = (c, after, more = {}) => CL.callSheet({ opp: c.id, title: c.titl
 function logSheet(c, { act, after }, kind0 = 'call') {
   if (kind0 === 'call') return callLog(c, after);
   const who = first(c.contact), back = who ? 'לחזור ל' + who : 'לחזור ללקוח';
-  const FU = { survey: 'לתאם סיור אפיון', quote: 'להכין הצעה', thinking: back, later: back };
+  const FU = { survey: 'לתאם סיור', quote: 'להכין הצעה', thinking: back, later: back };
   const kinds = kind0 === 'note' ? LOG_K : LOG_K.filter(x => x[0] === 'meeting');   // 15/12: שיחה = גיליון השיחה   // בליד: הערה פנימית = השיחה הפנימית בכרטיס
   let kind = kind0, out = '', due = '', typed = false;
   const OC = () => OUTCOME.filter(([k]) => (k !== 'no_answer' || kind === 'call') && (k !== 'quote' || !isRep()));
@@ -2575,7 +2578,7 @@ const SRC_LBL = { threshold_requirements: 'תנאי סף', missing: 'חסר לב
 const F_HE = { url: 'קישור', evidence: 'ראיה', deadline: 'מועד הגשה', deadline_text: 'מועד', questions_deadline: 'מועד שאלות', why_us: 'למה מתאים', disqualifiers: 'מה עלול לפסול', src: 'פרטי המקור' };
 const sval = v => Array.isArray(v) ? v.join(' · ') : typeof v === 'object' && v ? Object.values(v).filter(Boolean).join(' · ') : String(v ?? '');
 // 203: יש תאריך לצעד הבא ואין טקסט → טקסט לפי השלב
-const NEXT_BY = { new: 'פנייה ראשונית', contact: 'לחזור ללקוח', survey_wait: 'ממתין לסיור אפיון', spec_done: 'להכין הצעה', sub_quote: 'הצעת קבלן משנה', pilot_wait: 'החלטה על פיילוט',
+const NEXT_BY = { new: 'פנייה ראשונית', contact: 'לחזור ללקוח', survey_wait: 'ממתין לסיור', spec_done: 'להכין הצעה', sub_quote: 'הצעת קבלן משנה', pilot_wait: 'החלטה על פיילוט',
   pilot_ok: 'לבצע פיילוט', pilot_done: 'להכין הצעה', quote_sent: 'מעקב הצעה', discuss: 'מעקב הצעה', hold: 'לחזור ללקוח', lost: 'לחזור ללקוח' };
 // כשאין שורה מהתור: הצעד הבא נגזר מהשלב
 const stageKind = o => { const s = norm(o);
@@ -2714,7 +2717,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   const canSurvey = lead && !shut && !boxOpp && o.owner_id && ['new', 'contact'].includes(o.stage) && o.intake_status !== 'unverified' && (isPartner() || (isRep() && o.owner_id === me()));
   const canAssign = !ro && (o.owner_id ? !isRep() : isAssigner());
   const canC = !ro && !(issuer && isRep());   // 202: עריכת אנשי קשר בליד (השרת אוכף: שותף / אחראי הליד)
-  const extra = shut || ro || (issuer && isRep()) ? [] : [canSurvey && !O.some(x => x.code === 'request_survey') ? ['request_survey', 'סיור אפיון'] : null, !O.some(x => x.code === 'snooze') && isOpen(o) && kind !== 'intake_unverified' ? ['snooze', 'דחה לתאריך'] : null, isOpen(o) && kind !== 'intake_unverified' && !O.some(x => x.code === 'close_lost') && !(o.type === 'tender' && s === 'submitted') ? ['close_lost', lead ? 'סגור ללא עסקה' : 'לא מגישים'] : null].filter(Boolean);
+  const extra = shut || ro || (issuer && isRep()) ? [] : [canSurvey && !O.some(x => x.code === 'request_survey') ? ['request_survey', 'בקשת סיור'] : null, !O.some(x => x.code === 'snooze') && isOpen(o) && kind !== 'intake_unverified' ? ['snooze', 'דחה לתאריך'] : null, isOpen(o) && kind !== 'intake_unverified' && !O.some(x => x.code === 'close_lost') && !(o.type === 'tender' && s === 'submitted') ? ['close_lost', lead ? 'סגור ללא עסקה' : 'לא מגישים'] : null].filter(Boolean);
   // ---------- כרטיס ליד v2 (08/12): 5 אזורים. כותרת · הצעד הבא + 2 כפתורים קבועים · ציר זמן · קשר ואתר (מקופל) · הצעות וכסף (שותפים, מקופל) ----------
   // איש מכירות: בלי מסלול השלבים, "העבר שלב", מקור וראיה ומועדים. שותף: אותם 5 אזורים, והכלים שלו מתחת
   const nm = uid0 => { const a = A.find(x => x.id === uid0); return a ? first(a.full_name) : ''; };
@@ -2783,13 +2786,14 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     const updB = cls => `<button type="button" class="${cls}" data-run="upd">${icon(PEN, 18)}<span>עדכון</span></button>`;
     const prim = dial ? `<a class="sx-call" ${qkLink('call', dial, o, ct?.name || short(o.title))}>${icon(QI.call, 20)}<span>להתקשר${callTo ? ' ל' + esc(callTo) : ''}</span></a>`
       : !dnc && otherPh ? `<button type="button" class="sx-call" data-run="dialpick">${icon(QI.call, 20)}<span>להתקשר</span></button>` : updB('sx-call');
-    const sec = [dial && `<a class="sx-opt sx-s2" ${qkLink('wa', dial, o, ct?.name || short(o.title))}>${icon(QI.wa, 18)}<span>וואטסאפ</span></a>`, (dial || otherPh) && !dnc && updB('sx-opt sx-s2')].filter(Boolean);
+    const sec = [dial && `<a class="sx-opt sx-s2" ${qkLink('wa', dial, o, ct?.name || short(o.title))}>${icon(QI.wa, 18)}<span>וואטסאפ</span></a>`, (dial || otherPh) && !dnc && updB('sx-opt sx-s2'),
+      canSurvey && `<button type="button" class="sx-opt sx-s2" data-run="survey">${icon('calendar', 18)}<span>בקשת סיור</span></button>`].filter(Boolean);   // 20/12: היה מאחורי ⋯ בלי שם
     const acts = ro ? `<div class="sx-roln">${icon('M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3', 15)}<span>${esc(roLine)}</span></div>`
       : `<div class="sx-act1">${prim}${sec.length ? `<div class="sx-act2" data-n="${sec.length}">${sec.join('')}</div>` : ''}</div>`;
     // ⋯: הפעולות הנדירות. סדר: סיור · הערכת מחיר · מצגת · הדגמה / פיילוט · הודעה לצוות · דחייה · כלי השותפים · סגירה (באדום, בנפרד)
     // דחייה וסגירה: מהשרת (O) או מהתוספות — לנציג ולשותף, פעם אחת, תמיד ב-⋯ (ה"דחה" בשורת "היום" ירד)
     const ex = k => extra.find(x => x[0] === k) || (!shut && !(issuer && isRep()) && O.find(x => x.code === k) && [k, O.find(x => x.code === k).label]);
-    MORE = ro ? [] : [canSurvey && ['survey', 'סיור אפיון'], lead && o.site_id && (isPartner() || o.owner_id === me()) && ['calc', 'הערכת מחיר'], lead && !dnc && ['deck', 'שליחת מצגת'],
+    MORE = ro ? [] : [canSurvey && ['survey', 'בקשת סיור'], lead && o.site_id && (isPartner() || o.owner_id === me()) && ['calc', 'הערכת מחיר'], lead && !dnc && ['deck', 'שליחת מצגת'],
       lead && !['won', 'handed', 'lost'].includes(o.stage) && (isPartner() || o.owner_id === me()) && ['trial', isPartner() ? 'פיילוט' : 'בקשת פיילוט'], lead && ['chat', 'הודעה לצוות'],
       ex('snooze') && ['op:snooze', 'דחייה לתאריך'],
       ...(isRep() ? [] : [P1 && !shut && ['op:' + P1.code, P1.label], ...opt.filter(x => x !== P1).map(x => ['op:' + x.code, x.label]),
@@ -2945,7 +2949,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     <div class="row-btns sx-btns"><button class="btn ghost" data-close>ביטול</button></div>`, (sh, close) => { $$('[data-mi]', sh).forEach(b => b.onclick = () => { close(); RUN(MORE[+b.dataset.mi][0]); }); }));
   // סבב 1: "מה הלאה?" (אין צעד הבא) ו"בוצע" (יש) — opp_act note עם next (אירוע + משימת המשך; בלי קליטה — לתור), או טיפוח / סגירה
   $('#onxgo', el) && ($('#onxgo', el).onclick = () => setNext(c, after));
-  $('#onxl', el) && ($('#onxl', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i >= 0 ? DAYQ[i + 1] : null; if (n) replaceHash('#/opp/' + n.id); });
+  $('#onxl', el) && ($('#onxl', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i >= 0 ? DAYQ[i + 1] : null; if (n) { trackAct('sales:next'); replaceHash('#/opp/' + n.id); } });
   $('#osrc', el) && ($('#osrc', el).onclick = () => srcSheet(c, after));
   $('#odone', el) && ($('#odone', el).onclick = () => markDone(c, after));
   // 406: שירותים, נכסים, עדכון לכולם. אב שנפתח עכשיו — "פירוק לנכסים" מיד
@@ -2966,6 +2970,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
   $('#odeck', el) && ($('#odeck', el).onclick = () => deckSheet(c, { stage: () => re() }, { contact: ct?.name || siteMgr?.name || '', phone: ct?.phone || siteMgr?.phone || '', client: o.clients?.name || '' }));
   if (o.clients) import('../lib/bgnote.js').then(m => m.bgNote($('#obg', el), o.clients)).catch(() => {});   // v183 (דיווח 10/12): רקע על הלקוח בראש העסקה
   if (lead) import('../lib/trials.js').then(m => m.trialCard($('#otrial', el), { opp: o, ro, onChange: re, add: false })).catch(() => {});   // 442: שורת מצב הפיילוט (בקשה דרך ⋯ / אישור אביחי / מסקנות לקריאה)
+  if (lead && !shut) import('../lib/waiting.js').then(m => m.nowStrip($('.sx-hero', el), { opp: id })).catch(() => {});   // 458: איפה זה עומד
   if (lead && isRep() && $('#osurv', el)) import('./survey-req.js').then(m => m.surveyBlock($('#osurv', el), o, { canReq: !shut && o.owner_id === me() && o.intake_status !== 'unverified', onChange: null })).catch(() => {}).finally(() => {   // 393. "אתר ואפיון" בלי תוכן (אין אתר, אין בקשה, אין שער) — מוסתר
     const z = $('#ozs', el), b = $('#osurv', el); if (z && b && !S?.length && !$('.sv-req, .sv-b, .sx-ln:not(.muted)', b) && !$(':scope > .sx-ln', z) && $('#ogate', el)?.hidden) z.hidden = true; });
   if (lead) { oppDecks($('#odecks', el), id); if (isPartner()) oppMorning($('#omq', el), id, re); oppFiles($('#ofiles', el), id); oppClass($('#oclass', el), id, re);

@@ -223,6 +223,17 @@ export async function renderTasks(el, tab) {
       ${r.n > 1 ? `<span class="count tnum">${r.n}</span>` : ''}<span class="chev">${icon('chev', 18)}</span></a>`; };
   const empty = (txt, ok) => `<div class="empty-card ${ok ? 'ok' : ''}"><span class="ei">${icon(ok ? 'check' : 'inbox', 24)}</span><span><b>${txt}</b></span></div>`;
   const list = (rows, o) => rows.length ? `<div class="list tklist">${rows.map(t => row(t, o)).join('')}</div>` : '';
+  // רשימת עבודה של סוכן = נפתחה אוטומטית, בלי אחראי ובלי תאריך. מוצגת לפי נושא, מקופלת. עם תאריך או דחוף = החלטה של אדם
+  const isAgentNote = t => t.source === 'agent' && !t.due && t.priority !== 1;
+  const AREA = { dev: 'פיתוח ואבטחה', finance: 'כספים', sales: 'מכירות', ops: 'תפעול', mgmt: 'כללי' };
+  const areaOf = t => /^(כסף|תזרים|מורנינג)|חשבוני|מורנינג|תזרים/.test(t.title || '') ? 'finance' : /rc\d|policy|zz|RLS|סוויט|QA|אבטחה|API|פונקציית|Make|גיבוי/.test(t.title || '') ? 'dev' : t.domain || 'mgmt';
+  const poolHtml = rows => {
+    const S = (a, b) => a.priority - b.priority || String(b.created_at).localeCompare(String(a.created_at));
+    const H = rows.filter(t => !isAgentNote(t)).sort(S), A = rows.filter(isAgentNote).sort(S), G = {};
+    A.forEach(t => (G[areaOf(t)] ||= []).push(t));
+    return (list(H, { who: 'creator' }) || empty('אין משימות שמחכות לאחראי', true))
+      + (A.length ? `<h3 class="sh">רשימות עבודה של הסוכנים</h3>` + Object.keys(AREA).filter(k => G[k]).map(k => `<details class="hm-f tk-q"><summary>${AREA[k]}<span class="count tnum">${G[k].length}</span></summary>${list(G[k], {})}</details>`).join('') : '');
+  };
   // ---------- ציור ----------
   const F = { who: me, dom: '' };
   const draw = () => {
@@ -231,12 +242,12 @@ export async function renderTasks(el, tab) {
     if (!ws) {
       const T = B.mine.filter(t => isToday(t, td)).sort(byToday(td)), N = B.mine.filter(t => !isToday(t, td)).sort(byNext);
       const nT = T.length + data.today.length;
-      const tabs = [['today', 'היום', nT], ['next', 'הבא', 0], P && ['pool', 'לשיוך', B.pool.length], ['sent', 'שלחתי', 0]].filter(Boolean);
+      const tabs = [['today', 'היום', nT], ['next', 'הבא', 0], P && ['pool', 'בלי אחראי', B.pool.filter(t => !isAgentNote(t)).length], ['sent', 'שלחתי', 0]].filter(Boolean);
       $('#tkt').innerHTML = tabs.map(([k, l, n]) => `<button role="tab" data-t="${k}" aria-selected="${D.tab === k}">${l}${n ? ` <span class="tkn tnum">${n}</span>` : ''}</button>`).join('');
       $$('#tkt [data-t]').forEach(b => b.onclick = () => { if (D.tab === b.dataset.t) return; D.tab = b.dataset.t; haptic('tap'); replaceHash('#/tasks/' + D.tab, false); draw(); });
       const body = D.tab === 'today' ? (data.today.length ? `<div class="list tklist">${data.today.map(dayRow).join('')}</div>` : '') + list(T) || empty('אין משימות להיום', true)
         : D.tab === 'next' ? list(N) || empty('אין משימות קדימה')
-        : D.tab === 'pool' ? list(B.pool.sort((a, b) => a.priority - b.priority || String(b.created_at).localeCompare(String(a.created_at))), { who: 'creator' }) || empty('הכל משויך', true)
+        : D.tab === 'pool' ? poolHtml(B.pool)
         : list(B.sent.sort(byNext), { who: 'assignee' }) || empty('לא שלחת משימות פתוחות');
       $('#tkb').innerHTML = body;
     } else {
@@ -250,11 +261,11 @@ export async function renderTasks(el, tab) {
       const base = B.all.filter(t => (F.who === '*' ? !!t.assignee_id : t.assignee_id === F.who) && dom(t));
       const T = base.filter(t => isToday(t, td)).sort(byToday(td)), N = base.filter(t => !isToday(t, td)).sort(byNext);
       const who = F.who === me ? {} : { who: 'assignee' };
-      const third = P ? ['לשיוך', B.pool.filter(dom), { who: 'creator' }, 'הכל משויך'] : ['שלחתי', B.sent.filter(dom).sort(byNext), { who: 'assignee' }, 'לא שלחת משימות פתוחות'];
+      const third = P ? ['בלי אחראי', B.pool.filter(dom), null, ''] : ['שלחתי', B.sent.filter(dom).sort(byNext), { who: 'assignee' }, 'לא שלחת משימות פתוחות'];
       const col = (h, n, inner) => `<section class="tkcol"><div class="sh-row"><h3 class="sh">${h}</h3>${n ? `<span class="count tnum">${n}</span>` : ''}</div>${inner}</section>`;
       $('#tkb').innerHTML = col('היום', T.length + (F.who === me ? data.today.length : 0), (F.who === me && data.today.length ? `<div class="list tklist">${data.today.map(dayRow).join('')}</div>` : '') + list(T, who) || empty('אין משימות להיום', true))
         + col('הבא', N.length, list(N, who) || empty('אין משימות קדימה'))
-        + col(third[0], third[1].length, list(third[1], third[2]) || empty(third[3], true));
+        + (third[2] ? col(third[0], third[1].length, list(third[1], third[2]) || empty(third[3], true)) : col(third[0], third[1].filter(t => !isAgentNote(t)).length, poolHtml(third[1])));
     }
     bindRows();
   };

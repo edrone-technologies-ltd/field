@@ -121,9 +121,9 @@ async function preview(el, file) {
       : `<div class="cs-ls-act"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="cscommit" ${Number(j.new) ? '' : 'disabled'}>לשמור <bdi dir="ltr" class="num">${Number(j.new) || 0}</bdi> שורות</button></div>`}`;
   bindClose();
   document.querySelector('#cscommit')?.addEventListener('click', async e => {
-    e.currentTarget.disabled = true;
-    let c; try { c = await call(file, true); } catch (er) { e.currentTarget.disabled = false; return toast(errText(er, 'לא נשמר'), 3500, 'error'); }
-    if (c.code >= 400 || c.j.status === 'rejected') { e.currentTarget.disabled = false; return toast(REASON[c.j.reason] || 'לא נשמר. לנסות שוב', 3500, 'error'); }
+    const btn = e.currentTarget; btn.disabled = true;
+    let c; try { c = await call(file, true); } catch (er) { btn.disabled = false; return toast(errText(er, 'לא נשמר'), 3500, 'error'); }
+    if (c.code >= 400 || c.j.status === 'rejected') { btn.disabled = false; return toast(REASON[c.j.reason] || 'לא נשמר. לנסות שוב', 3500, 'error'); }
     close(); haptic('success');
     // התחזית נבנית פעם ביום (390): אחרי קובץ בנק בונים מיד, והתזרים נטען מחדש בכניסה הבאה
     forget(); sb.rpc('fin_forecast_build').then(() => forget(), () => {});

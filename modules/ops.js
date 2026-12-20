@@ -1,7 +1,7 @@
 // הבית של המנהל (מנהל תפעול ומעלה): מסך אחד שעונה על "מה קורה בשטח, מה תקוע, ומה מחכה לי" — ומאשרים ישר מכאן.
 // סדר קבוע: מדדים · דורש טיפול (רשימה אחת) · לאישורך · היום בשטח · מחר · המשימות שלי · אתמול.
 // היום ומחר בשטח (צוות, מי החתים, מי אישר הגעה, מזג אוויר) · בעיות (מחושבות מהנתונים, שבוע קדימה) · לאישורך (תיקוני שעות, היעדרויות, בקשות למשרד, רכש).
-import { sb, state, isManager, $, $$, esc, icon, isoDay, dm, HE_D1, HE_DOW, toast, ask, confirmBox, timeAgo, can, initials, sheet, leadMark, shortName, dayLabel } from '../lib/core.js';
+import { sb, state, isManager, $, $$, esc, icon, isoDay, dm, HE_D1, HE_DOW, toast, ask, confirmBox, timeAgo, can, initials, sheet, leadMark, shortName, dayLabel, haptic } from '../lib/core.js';
 import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { act } from '../lib/track.js';
 import { mon } from '../lib/core.js';
@@ -37,7 +37,7 @@ export async function renderOps(el) {
   const admin = state.profile.role === 'admin';
   const CRm = import('./closereq.js'), crCards = CRm.then(m => m.approvalCards()).catch(() => []);   // סגירה בלי חתימה — בקשות לאישור ההנהלה (db/143)
   const RDm = import('../lib/readiness.js');   // rc186: מוכן למחר (db/290) — מנוע אחד
-  const [days0, people, shifts, abs, sreq, oreq, preq, exq, drones, ended, pulls, rdy, crit, miss, lowStock, rlist, tray] = await Promise.all([
+  const [days0, people, shifts, abs, sreq, oreq, preq, exq, drones, ended, pulls, rdy, crit, missAll, lowStock, rlist, tray, issAll] = await Promise.all([
     q(sb.from('work_days').select('id,day,status,night,site_arrival,site_end,report_time,crew_lead_id,drone_id,project_id,weather_alerted,gust_max,projects(name,site_id,planned_from,planned_to,readiness),work_day_crew(user_id,role,confirmed_at,cant_come_at,cant_come_reason)').gte('day', y).lte('day', wk).neq('status', 'cancelled').order('day').order('report_time')),   // גם אתמול — לילה שעוד בעיצומו
     q(sb.from('profiles').select('id,full_name,role,is_active,is_pilot').eq('is_active', true)),
     q(sb.from('shifts').select('id,user_id,start_at,end_at,status,start_dist_m,start_place,note').or(`status.eq.open,start_at.gte.${new Date(y + 'T00:00:00').toISOString()}`).order('start_at', { ascending: false }).limit(80)),
@@ -52,10 +52,11 @@ export async function renderOps(el) {
     [],   // rc186: readiness_list (095) הוחלף במנוע day_ready_list למטה
     // מהשטח: תקלה קריטית פתוחה · חסר בשטח שעוד לא סופק · מלאי מתחת למינימום — לטפל מכאן בלחיצה, לא לחפש בפרויקט
     q(sb.from('issues').select('id,body,kind,project_id,work_day_id,equipment_id,opened_by,created_at,prestart,decision,resolution,projects(name)').eq('status', 'open').eq('severity', 'critical').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at', { ascending: false })),
-    q(sb.from('missing_items').select('id,item,qty,created_at,work_day_id,work_days(day,project_id,projects(name))').eq('status', 'open').gte('created_at', new Date(Date.now() - 14 * 864e5).toISOString()).order('created_at')),
+    q(sb.from('missing_items').select('id,item,qty,created_at,work_day_id,work_days(day,project_id,projects(name))').eq('status', 'open').order('created_at')),
     q(sb.from('catalog_items').select('name,stock,min_qty').eq('in_app', true).not('min_qty', 'is', null)).then(r => r.filter(c => c.stock != null && Number(c.stock) <= Number(c.min_qty))),
     q(sb.rpc('day_ready_list', { p_from: t, p_to: tm })),   // היום ומחר: פריטים עם בעלים ו"עד מתי", רוח, אישורי הגעה, גישה / מים / מרחב אווירי
     q(sb.rpc('days_to_replace')),   // המגש: "לא בוצע" בלי יום חלופי
+    q(sb.from('issues').select('id,body,kind,project_id,work_day_id,opened_by,created_at,severity,projects(name)').eq('status', 'open').order('created_at')),   // 20/12: גם תקלה רגילה וגם ישנה. קודם נעלמו מהבית אחרי 14 יום ונשארו פתוחות
   ]);
   const RL = new Map((rlist || []).filter(Boolean).map(r => [r.id, r]));
   // לילה שהתחיל אתמול ועוד פתוח (עד סוף החלון) = 'היום בשטח' גם אחרי חצות — כמו בבית הצוות (home.js)
@@ -125,6 +126,16 @@ export async function renderOps(el) {
       $('#isok', s2).onclick = async e => { e.target.disabled = true;
         const { error } = await sb.from('issues').update({ status: 'closed', resolution: $('#isr', s2).value.trim() || 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() }).eq('id', i.id);
         if (error) { e.target.disabled = false; return toast(errText(error)); } close(); toast('התקלה נסגרה', 1800, 'success'); renderOps(el); }; }) }));
+  // ישנים (מעל 14 יום) ותקלות רגילות: שורה אחת, ובה הכול עם "טופל". לא עוד שורה לכל אחת
+  const D14 = new Date(Date.now() - 14 * 864e5).toISOString(), miss = missAll.filter(m => m.created_at >= D14), inCrit = new Set(crit.map(i => i.id));
+  const OLD = [...(issAll || []).filter(i => !inCrit.has(i.id)).map(i => ({ id: i.id, tb: 'issues', at: i.created_at, t: i.body, p: i.projects?.name, h: i.work_day_id ? '#/day/' + i.work_day_id : i.project_id ? '#/p/' + i.project_id : '' })),
+    ...missAll.filter(m => m.created_at < D14).map(m => ({ id: m.id, tb: 'missing_items', at: m.created_at, t: 'חסר: ' + m.item + (m.qty > 1 ? ' ×' + m.qty : ''), p: m.work_days?.projects?.name, h: m.work_day_id ? '#/day/' + m.work_day_id : '' }))].sort((a, b) => a.at < b.at ? 1 : -1);
+  if (OLD.length) issues.push({ tone: 'warn', ic: 'alert', t: OLD.length === 1 ? 'תקלה או חוסר פתוח' : `${OLD.length} תקלות וחוסרים פתוחים`, s: 'לסמן מה טופל', act: () => sheet(`<h3>תקלות וחוסרים פתוחים</h3><div class="list">${OLD.map((o, i) => `<div class="lrow"><a class="grow old-a"${o.h ? ` href="${o.h}" data-close` : ''}><b>${esc(o.t)}</b><small>${esc([shortName(o.p || ''), timeAgo(o.at)].filter(Boolean).join(' · '))}</small></a><button type="button" class="btn ghost sm" data-old="${i}">טופל</button></div>`).join('')}</div>
+      <div class="row-btns"><button class="btn primary" data-close>סיום</button></div>`, (s2, close) => { let left = OLD.length;
+      $$('[data-old]', s2).forEach(b => b.onclick = async () => { const o = OLD[+b.dataset.old]; b.disabled = true;
+        const { error } = o.tb === 'issues' ? await sb.from('issues').update({ status: 'closed', resolution: 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() }).eq('id', o.id) : await sb.from('missing_items').update({ status: 'handled' }).eq('id', o.id);
+        if (error) { b.disabled = false; return toast(errText(error), 3000, 'error'); }
+        b.closest('.lrow').remove(); haptic('success'); if (!--left) { close(); renderOps(el); } else toast('סומן', 1200, 'success'); }); }) });
   // חסר בשטח: קבוצה לכל יום שטח. "סופק" לכל פריט, או הכל בלחיצה
   [...new Map(miss.map(m => [m.work_day_id, miss.filter(x => x.work_day_id === m.work_day_id)])).values()].forEach(ms => { const wd = ms[0].work_days, it = m => m.item + (m.qty > 1 ? ' ×' + m.qty : '');
     const mark = async ids => { const { error } = await sb.from('missing_items').update({ status: 'handled' }).in('id', ids); if (error) { toast(errText(error)); return false; } return true; };
@@ -194,8 +205,10 @@ export async function renderOps(el) {
     const cc = u => (w.work_day_crew || []).find(c => c.user_id === u)?.cant_come_at, nc = ppl.filter(cc).length;
     const miss = w.status === 'done' ? 0 : isCurrent(w, t) ? ppl.filter(u => !cc(u) && !openBy.has(u) && !wasIn(w, u)).length : ppl.filter(u => u !== w.crew_lead_id && !cc(u) && !(w.work_day_crew || []).find(c => c.user_id === u)?.confirmed_at).length;
     const fixIt = nc && w.status === 'planned', tag = fixIt ? 'button' : 'a';   // מישהו לא יגיע → הלחיצה פותחת ישר את ניהול היום
-    return `<${tag} class="lrow" ${fixIt ? `type="button" data-da="${w.id}"` : `href="#/day/${w.id}"`}><span class="timebox"><b>${w.report_time ? w.report_time.slice(0, 5) : '—'}</b></span><span class="grow"><b>${esc(shortName(w.projects?.name))}${nightTag(w)}</b><small>${ppl.map(u => (cc(u) ? `<s>${esc(name(u))}</s>` : esc(name(u))) + (u === w.crew_lead_id ? leadMark() : '')).join(' · ') || 'לא שובץ צוות'}</small>
-      <span class="tags">${LIVE[w.status] ? `<span class="pill ${w.status === 'done' ? 'ok' : w.status === 'issue' ? 'bad' : 'lime'}">${LIVE[w.status]}</span>` : ''}${w.projects?.site_id && w.status === 'planned' ? `<span data-wx="${w.projects.site_id}|${wxKey(w)}"></span>` : ''}${nc ? `<span class="pill bad">${nc > 1 ? nc + ' לא יגיעו' : 'לא יגיע'}</span>` : ''}${miss ? `<span class="pill warn">${miss} ${isCurrent(w, t) ? 'לא החתימו' : 'לא אישרו'}</span>` : ''}</span></span></${tag}>`; };
+    const plan = !fixIt && w.status === 'planned' && w.day > t;   // מחר: עיפרון בשורה = צוות ושעות, בלי להיכנס ליום
+    const row = `<${tag} class="${plan ? 'grow dr-a' : 'lrow'}" ${fixIt ? `type="button" data-da="${w.id}"` : `href="#/day/${w.id}"`}><span class="timebox"><b>${w.report_time ? w.report_time.slice(0, 5) : '—'}</b></span><span class="grow"><b>${esc(shortName(w.projects?.name))}${nightTag(w)}</b><small>${ppl.map(u => (cc(u) ? `<s>${esc(name(u))}</s>` : esc(name(u))) + (u === w.crew_lead_id ? leadMark() : '')).join(' · ') || 'לא שובץ צוות'}</small>
+      <span class="tags">${LIVE[w.status] ? `<span class="pill ${w.status === 'done' ? 'ok' : w.status === 'issue' ? 'bad' : 'lime'}">${LIVE[w.status]}</span>` : ''}${w.projects?.site_id && w.status === 'planned' ? `<span data-wx="${w.projects.site_id}|${wxKey(w)}"></span>` : ''}${nc ? `<span class="pill bad">${nc > 1 ? nc + ' לא יגיעו' : 'לא יגיע'}</span>` : ''}${miss ? `<span class="pill warn">${miss} ${isCurrent(w, t) ? 'לא החתימו' : 'לא אישרו'}</span>` : ''}</span></span></${tag}>`;
+    return plan ? `<div class="lrow dr">${row}<button type="button" class="hbtn" data-da="${w.id}" aria-label="שינוי צוות ושעות">${icon('pen', 18)}</button></div>` : row; };
 
   // ---- השבוע במבט אחד: 7 ימים, כמה ימי שטח וצבע לפי הבעיה הכי חמורה. לחיצה = היום הזה (בעיות + ימי שטח + שיבוץ) ----
   const wkDays = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(t, i));
@@ -240,19 +253,19 @@ export async function renderOps(el) {
   const nextDay = days.find(w => w.day > tm);
   const none = (title, sub) => `<div class="empty-card"><span class="ei">${icon('drone', 24)}</span><span><b>${title}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;
   const hmBox = $('#hm', el); if (!hmBox) return;   // עברו למסך אחר בזמן הטעינה
-  hmBox.innerHTML = `<div id="myday"></div>
+  hmBox.innerHTML = `${NS?.tone === 'bad' ? (NS.href ? `<a class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep" href="${esc(NS.href)}"${/^https?:/.test(NS.href) ? ' target="_blank" rel="noopener"' : ''}>${esc(NS.title)}</a>` : `<button type="button" class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep">${esc(NS.title)}</button>`) : ''}
+      <section id="sec-today"><div class="sh-row"><h3 class="sh">היום בשטח</h3>${open.length ? `<button type="button" class="chip sm" data-kpi="shift" aria-haspopup="dialog">במשמרת ${open.length}</button>` : ''}<a class="more" href="#/schedule">לו״ז</a></div>${dToday.length ? `<div class="list">${dToday.map(dayRow).join('')}</div>` : `<div class="empty-line">אין ימי שטח היום${nextDay ? ` · הבא ${dm(nextDay.day)} ${esc(shortName(nextDay.projects?.name))}` : ''}</div>`}</section>
+      ${dTom.length ? `<section id="sec-tom"><h3 class="sh">מחר</h3><div class="stack tight">${dTom.map(w => `<div class="list">${dayRow(w)}</div>${tomReady(RL.get(w.id))}`).join('')}</div></section>` : ''}
+      <div id="wtop"></div><div id="myday"></div>
       ${pushA ? pushA.href ? `<a class="lrow slim" id="pushA" href="${pushA.href}"><span class="mic">${icon('chat', 18)}</span><span class="grow"><b>${esc(pushA.title)}</b></span></a>`
         : `<div class="lrow slim" id="pushA"><span class="mic">${icon('chat', 18)}</span><span class="grow"><b>${esc(pushA.title)}</b></span>${pushA.btn ? `<button class="btn ghost sm" id="pushOn">${pushA.btn}</button>` : ''}</div>` : ''}
       ${chatA ? `<a class="lrow slim chatA" href="${chatA.list ? '#/inbox' : chatA.href}"><span class="mic">${icon('chat', 18)}</span><span class="grow"><b>${esc(chatA.title)}</b>${chatA.sub ? `<small>${esc(chatA.sub)}</small>` : ''}</span><span class="chev">${icon('chev', 18)}</span></a>` : ''}
       <div id="repfix"></div>
-      <div class="kpis opk">${kpi(dToday.length, 'בשטח היום', 'today')}${kpi(open.length, 'במשמרת', 'shift')}${kpi(W, 'מחכה לך', 'wait', Nd.some(i => i.tone === 'bad') ? 'bad' : W ? 'warn' : '')}</div>
-      ${NS ? (NS.href ? `<a class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep" href="${esc(NS.href)}"${/^https?:/.test(NS.href) ? ' target="_blank" rel="noopener"' : ''}>${esc(NS.title)}</a>` : `<button type="button" class="btn primary nstep ${NS.tone === 'bad' ? 'bad' : ''}" id="hnstep">${esc(NS.title)}</button>`) : ''}
       ${week}
       ${W ? `<section id="sec-wait" class="stack"><div class="sh-row"><h3 class="sh">מחכה לך</h3><span class="count">${W}</span></div>${needsList(Nd, { limit: 3, head: false })}${approvals.length ? `<div id="sec-appr" class="stack">${approvals.join('')}</div>` : ''}</section>` : ''}
       ${Ni.length ? `<details class="fold" id="sec-info"><summary><span class="sh">לידיעה</span></summary>${needsList(Ni, { limit: 99, head: false, id: 'needs-info' })}</details>` : ''}
-      <section id="sec-today"><div class="sh-row"><h3 class="sh">היום בשטח</h3><a class="more" href="#/schedule">לו״ז</a></div>${dToday.length ? `<div class="list">${dToday.map(dayRow).join('')}</div>` : `<div class="empty-line">אין ימי שטח היום${nextDay ? ` · הבא ${dm(nextDay.day)} ${esc(shortName(nextDay.projects?.name))}` : ''}</div>`}</section>
-      ${dTom.length ? `<section id="sec-tom"><h3 class="sh">מוכן למחר</h3><div class="stack tight">${dTom.map(w => `<div class="list">${dayRow(w)}</div>${tomReady(RL.get(w.id))}`).join('')}</div></section>` : ''}
-      <div id="mytasks"></div><div id="yday"></div>`;
+      <nav class="hg" aria-label="כניסות">${[['#/projects', 'folder', 'פרויקטים'], ['#/specs', 'clipboard', 'אפיונים'], ['#/equipment', 'drone', 'ציוד'], ['#/attendance', 'team', 'נוכחות'], ['#/purchase', 'cart', 'מלאי ורכש'], ['#/requests', 'send', 'בקשות']].map(([h, i, t]) => `<a class="hg-t" href="${h}"><span class="hg-ic">${icon(i, 24)}</span><b>${t}</b></a>`).join('')}</nav>
+      <details class="hm-f" id="hmtasks"><summary>כל המשימות שלי</summary><div id="mytasks"></div></details><div id="yday"></div>`;
   // מדד = כניסה לפירוט המלא (לא קפיצה למה שכבר על המסך)
   const shead = (t, n) => `<div class="sh-row"><h3 class="sh">${t}</h3>${n ? `<span class="count">${n}</span>` : ''}</div>`;
   const dur = iso => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
@@ -266,6 +279,10 @@ export async function renderOps(el) {
     wait: () => sheet(`${shead('מחכה לך', W)}${needsList(Nd, { limit: 99, head: false, id: 'needs-all' })}${approvals.join('')}`, (s2, close) => { bindNeeds(s2, Nd, () => renderOps(el)); bindAppr(s2, () => { close(); again(); }); }),
   };
   $$('[data-kpi]', el).forEach(b => b.onclick = () => KPI[b.dataset.kpi]());
+  // 456: הרשימה האחת של השרשרת. הרשימה הישנה (תקלות ואישורים של היום) נשארת מקופלת מתחת
+  import('../lib/waiting.js').then(async m => { if (!await m.waitingBlock($('#wtop', el), { skip: ['issue_open', 'task'] })) return; const o = $('#sec-wait', el), n = $('#hnstep', el); 
+    if (o) { const f = document.createElement('details'); f.className = 'fold'; f.innerHTML = `<summary><span class="sh">תקלות ואישורים מהשטח</span><span class="count">${W}</span></summary>`; o.before(f); o.querySelector('.sh-row')?.remove(); f.append(o); f.open = Nd.some(x => x.tone === 'bad'); } }).catch(() => {});
+  { const w = $('#wtop', el); if (w) { const fb = document.createElement('section'); fb.className = 'fl-home'; w.after(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {}); } }   // 459: לוח העבודה
   import('./appreports.js').then(m => m.fixedHome($('#repfix', el))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
   $$('[data-wk]', el).forEach(b => b.onclick = () => wkSheet(b.dataset.wk));
 

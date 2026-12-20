@@ -55,6 +55,7 @@ export async function filesSection(box, p) {
       <button class="pf-b" type="button" data-s="${f.id}" aria-label="שיתוף">${shareIcon(17)}</button>
       ${M ? `<button class="pf-b" type="button" data-m="${f.id}" aria-label="אפשרויות">⋯</button>` : ''}</div>`).join('')}</div>`
       : `<button class="pf-empty" type="button" id="pfAdd2">${icon('folder', 20)}<span>הוספת מסמך</span></button>`}</section>`;
+  box._share = () => L.map(f => ({ label: f.title, sub: KHE[f.kind] || '', file: { bucket: 'field', path: f.storage_path, name: `${f.title}.${extOf(f.storage_path)}` } }));   // חלון השיתוף של המסך
   const byId = id => L.find(f => f.id === id);
   const redraw = () => filesSection(box, p);
   $$('[data-o]', box).forEach(b => b.onclick = () => openFile(byId(b.dataset.o)));

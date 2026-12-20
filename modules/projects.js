@@ -167,6 +167,7 @@ export async function renderProject(el, id, tab = 'o') {
       </div>
       <div class="pjcol stack" id="pjdays"></div>
     </div></div>`;
+  import('../lib/waiting.js').then(m => m.nowStrip($('#pjstat', el), { project: id })).catch(() => {});   // 458: איפה זה עומד
   // צ׳אט: כמה לא נקראו (צוות שטח + לפני ביצוע של האתר)
   import('./chat.js').then(async m => { const n = m.unreadOf(await m.workUnread(), { project: p }); const b = $('#fchatb', el); if (n && b) b.innerHTML = m.ubadge(n); }).catch(() => {});
   if (BG && navigator.onLine) sb.from('clients').select('id,name').eq('id', p.client_id).maybeSingle().then(({ data: c }) => { if (c && $('#pjbg', el)) import('../lib/bgnote.js').then(m => m.bgNote($('#pjbg', el), c)); }, () => {});
@@ -328,7 +329,7 @@ export async function renderProject(el, id, tab = 'o') {
     const allDone = live().length && !up.length;
     if (allDone && !p.closed_summary && (M || LEAD) && !SIGNED) return { t: 'חסרה חתימת לקוח', href: `#/signoff/${id}` };
     if (M && D.ready?.items && nx) { const r = readyItems(); const bad = r?.out.filter(x => !x.ok) || []; if (bad.length) return { t: `${bad[0].t}${bad.length > 1 ? ` ועוד ${bad.length - 1}` : ''}`, act: () => $('#ready', el)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }; }
-    if (M && !up.length && !allDone && OPENP) return { t: 'שיבוץ ימי שטח', act: () => openSched() };
+    if (M && !up.length && !allDone && OPENP) return { t: 'שיבוץ ימים', act: () => openSched() };
     return null;
   }
   let SIGNED = !!D.days.some(d => d.signoff);
@@ -677,7 +678,7 @@ export async function renderProject(el, id, tab = 'o') {
     const leadDef = prev?.crew_lead_id || '', crewDef = new Set((prev?.work_day_crew || []).map(c => c.user_id).filter(u => u !== prev.crew_lead_id));
     const droneDef = D.drones.find(x => x.id === prev?.drone_id && x.health !== 'grounded')?.id;
     const dTag = x => x.health === 'grounded' ? ' — מקורקע' : x.health === 'warning' ? ' — במעקב' : '';
-    sheet(`<h3>שיבוץ ימי שטח</h3>
+    sheet(`<h3>שיבוץ ימים</h3>
       <div id="spl" class="pulses"></div>
       <input type="hidden" id="sn" value="${pre.n || maxDay}"><div class="small muted" id="snn"></div>
       ${(teams || []).length ? `<div class="field">צוות<div class="chips">${teams.map(t => `<button type="button" class="chip" data-team="${t.id}" aria-pressed="false">${esc(t.name)}</button>`).join('')}</div></div>` : ''}

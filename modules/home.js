@@ -207,7 +207,7 @@ export async function renderHome(el) {
   heroDays.forEach(w => { if (PS[w.id]) LS[w.id] = { ...(LS[w.id] || {}), hold: PS[w.id] }; });
   // סדר = כרטיס אחד דומיננטי "מה הבא שלי" ← משמרת ← מחכה לך (עד 3) ← משימות ← דוח פתוח ← השעות שלי
   box.innerHTML = `${heroToday ? '' : '<div id="myday"></div>'}${heroDays.map(w => dayHero(w, byId.get(w.project_id) || {}, cov[w.project_id], LS[w.id], w.status === 'done' && ahead[0] && !needsOk(ahead[0]) ? { ...ahead[0], pname: byId.get(ahead[0].project_id)?.name } : null)).join('') || (sv.length ? '' : empty('calendar', 'אין שיבוץ בשבועיים הקרובים', 'שיבוץ חדש יופיע כאן'))}
-    ${heroToday ? '<div id="myday"></div>' : ''}<div id="hclock"></div><div id="repfix"></div><div id="qown"></div><div id="attn"></div>
+    ${heroToday ? '<div id="myday"></div>' : ''}<div id="hclock"></div><div id="repfix"></div><div id="qown"></div><div id="wtop"></div><div id="attn"></div>
     <div id="mytasks"></div><div id="openpast"></div>
     ${pendRest.length === 1 ? `<div class="list">${dayRow(pendRest[0], byId)}</div>` : pendRest.length > 1 ? `<div class="okall" data-act="all"><span class="grow"><b>${pendRest.length} ימים מחכים לאישור הגעה</b><small>${pendRest.map(w => dayWord(w.day).replace('יום ', '')).join(' · ')}</small></span><button class="btn primary" data-confirm-all="${pendRest.map(x => x.id).join(',')}">אגיע לכולם ✓</button></div>` : ''}
     ${sv.length ? `<section><div class="sh-row"><h3 class="sh">סיורי אפיון</h3><a class="more" href="#/specs">כל האפיונים</a></div><div class="list">${sv.map(x => `<a class="lrow" href="${esc(x.href)}"><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.visit_date === t ? 'היום' : dayWord(x.visit_date).replace('יום ', ''), x.scope_text, x.contact_name].filter(Boolean).join(' · '))}</small></span><span class="pill ${x.st === 'draft' ? 'warn' : ''}">${x.st === 'draft' ? 'בטיוטה' : 'לאפיון'}</span><span class="chev">${icon('chev', 18)}</span></a>`).join('')}</div></section>` : ''}
@@ -216,6 +216,7 @@ export async function renderHome(el) {
   import('./agenda.js').then(m => m.todayCard($('#myday'), { skip: heroDays.map(w => w.id) })).catch(() => {});   // היום שלי: סיורים ומשימות לצד יום השטח
   bindConfirm(box); bindNext(box, heroDays); heroReady(box); extras(gone ? { label: `${(byId.get(gone.project_id)?.name || 'הצוות')} · הצוות ${gone.status === 'en_route' ? 'בדרך' : 'באתר'}`, project_id: gone.project_id } : null); pastOpen($('#openpast'));
   import('./appreports.js').then(m => m.fixedHome($('#repfix'))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
+  import('../lib/waiting.js').then(async m => { const b = $('#wtop'), d = await m.loadWaiting(); if (b && d?.groups?.length) m.waitingBlock(b, { badge: false }); }).catch(() => {});   // 456: רק כשיש משהו
   othersPending().then(o => { const b = $('#qown'); if (b && o.length) b.innerHTML = o.map(othersCard).join(''); }).catch(() => {});
   fillGlance(box, P);
   pulse($('#pulse'), ahead.length + mine.filter(w => w.status !== 'done').length);
@@ -266,7 +267,7 @@ function nextStep(w, L) {
   if (['working', 'issue'].includes(w.status)) return lead ? { s: 3, act: 'close', cta: 'סיום יום' } : { s: 3, act: 'photo', cta: 'צילום מהעבודה' };
   if (w.arrived_at || w.status === 'on_site') return { s: 2, act: 'go', cta: 'מתחילים לעבוד' };
   if (w.departed_at || w.status === 'en_route') return { s: 2, act: 'arrive', cta: 'הגענו לאתר' };
-  return { s: 0, act: 'go', cta: 'יוצאים' };   // רשימת ההעמסה בתוך הבוקר (rc183), לא שלב נפרד
+  return { s: 0, act: 'go', cta: 'פתיחת היום' };   // רשימת ההעמסה בתוך הבוקר (rc183), לא שלב נפרד
 }
 const minsTo = hm => { if (!hm) return null; const [h, m] = hm.split(':').map(Number), at = new Date(); at.setHours(h, m, 0, 0); return Math.round((at - Date.now()) / 6e4); };
 // rc186: שורת "מוכן" מתחת לכרטיס של יום עתידי (מחר): מה פתוח ואצל מי, החלטת הרוח, או "לא בוצע". בלי קליטה / שגיאה = לא מוצג

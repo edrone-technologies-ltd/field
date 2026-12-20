@@ -2,12 +2,13 @@
 // (מספר מפתח אחד, שורה שנייה רק בחריג, לחיצה נכנסת לענף), ולמטה השבוע מול שבוע שעבר. נתונים: mgmt_overview() (db/310), קריאה אחת.
 // ליים אחד במסך: הכפתור של ההחלטה הראשונה. אדום רק לבעיה אמיתית (תקלה קריטית, יום בלי צוות, רחפן מקורקע, תוקף שפג).
 // גם #/branches: לשונית "ענפים" בטלפון — כל הענפים והמסכים שבהם, מתוך lib/branches.js.
-import { sb, state, seesMoney, $, esc, icon, initials, HE_DOW, dm, skeleton, noteErr, haptic, toast } from '../lib/core.js';
+import { sb, state, seesMoney, $, esc, icon, initials, HE_DOW, dm, skeleton, noteErr, haptic, toast, isoDay } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { myBranches } from '../lib/branches.js';
 import { KIND } from '../lib/trials.js';
 import { bars } from '../lib/viz.js';
 import { homeCard } from '../lib/cash.js';
+import { waitingBlock, pushRow } from '../lib/waiting.js';
 
 const CK = () => 'edrone-mg:' + (state.user?.id || '');
 const first = n => (n || '').split(' ')[0];
@@ -47,7 +48,7 @@ function decisions(L) {
 }
 
 // ---------- שורה לכל ענף: מספר מפתח + חריג (לכל היותר שניים). tone: bad = בעיה אמיתית, warn = שווה מבט ----------
-const ex = (n, tone, t) => n > 0 ? { tone, t } : null;
+const ex = (n, tone, t) => n > 0 ? { tone, t, n: Number(n) } : null;
 const K = (...a) => a.filter(Boolean).map(x => `<span class="nw">${x}</span>`).join('<span class="sep" aria-hidden="true"> · </span>');
 const ROW = {
   sales: s => ({
@@ -76,11 +77,19 @@ const ROW = {
     ex: [ex(s.expired, 'bad', `${N(s.expired)} ${s.expired === 1 ? 'פג תוקף' : 'פגו תוקף'}`)] }),
 };
 const DATA = { sales: 'sales', ops: 'ops', money: 'money_row', people: 'people', fleet: 'fleet', purchase: 'purchase', safety: 'safety' };
+// כניסה = אריח: אייקון, שם, ומספר רק כשיש חריג. הפירוט (מה החריג) בתוך הענף עצמו ולקורא מסך
+const tile = (href, ic, t, n = 0, tone = '', say = '') => `<a class="hg-t" href="${href}"${say ? ` aria-label="${esc(t)}: ${esc(say)}"` : ''}><span class="hg-ic">${icon(ic, 24)}${n ? `<i class="hg-n ${tone}">${n}</i>` : ''}</span><b>${esc(t)}</b></a>`;
+const plain = h => String(h).replace(/<[^>]+>/g, '');
+export function tiles(d) {
+  const T = myBranches().map(b => { const v = d[DATA[b.k]], r = v && ROW[b.k] ? ROW[b.k](v) : null, e = (r?.ex || []).filter(Boolean), x = e.find(z => z.tone === 'bad') || e[0];
+    return tile(b.k === 'money' && seesMoney() ? '#/cash' : b.home, b.ic, b.t === 'תפעול ופרויקטים' ? 'תפעול' : b.t === 'בטיחות ורגולציה' ? 'בטיחות' : b.t, x?.n, x?.tone, x ? plain(x.t) : ''); });
+  return `<div class="hg">${T.join('')}${tile('#/specs', 'clipboard', 'אפיונים')}${tile('#/clients', 'folder', 'לקוחות')}</div>`;
+}
 function rows(d) {
   return myBranches().map(b => {
     const v = d[DATA[b.k]]; if (!v || !ROW[b.k]) return '';
     const r = ROW[b.k](v), e = r.ex.filter(Boolean).slice(0, 2);
-    const extra = b.k === 'ops' ? `<a class="mg-chip" href="#/dispatch">${icon('calendar', 16)}<span>לוח שיבוץ</span></a>` : '';   // טל: לחיצה אחת ללוח
+    const extra = b.k === 'ops' ? `<a class="mg-chip" href="#/dispatch">${icon('calendar', 16)}<span>לו״ז ושיבוץ</span></a>` : '';   // טל: לחיצה אחת ללוח
     return `<div class="mg-row${e.some(x => x.tone === 'bad') ? ' has-bad' : ''}"><a class="mg-go" href="${b.home}" data-br="${b.k}">
       <span class="mic">${icon(b.ic, 20)}</span><span class="grow"><b>${b.t}</b><small class="mg-key">${r.key}</small>
       ${e.length ? `<small class="mg-ex">${e.map(x => `<span class="${x.tone}">${x.tone === 'bad' ? '<i class="dot bad" aria-hidden="true"></i>' : ''}${x.t}</span>`).join('')}</small>` : ''}</span>
@@ -138,10 +147,17 @@ export async function renderMgmt(el) {
   const paint = (d, stale) => {
     if (!el.isConnected) return;
     state.waitN = (d.decisions || []).length; dispatchEvent(new CustomEvent('edrone:wait', { detail: state.waitN }));   // התג באפליקציה ובסרגל = מספר ההחלטות
-    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<div class="mg-cash" hidden></div><section class="mg-br" aria-label="ענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}
+    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<div class="mg-cash" hidden></div><nav aria-label="ענפים">${tiles(d)}</nav><details class="hm-f"><summary>מספרים ומגמה</summary><section class="mg-br" aria-label="מספרי הענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}</details>
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
     paintCash();
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
+    // 456: רשימה אחת מכל השרשרת במקום "החלטות". מכרזים והצעות מורנינג (אין להם בעלים בשרשרת) נשארים כשורה אחת בסוף
+    const wb = Object.assign(document.createElement('div'), { className: 'mg-wt' }), decS = el.querySelector('.mg-dec'); decS?.before(wb); pushRow(el.querySelector('.mg')).catch(() => {});
+    const T = (d.decisions || []).filter(x => x.k === 'tender' && x.due && x.due >= isoDay()),   // מכרז ישן בלי מועד הגשה (19 כאלה) לא החלטה של הבוקר: נשאר במסך המכרזים
+      Q = (d.decisions || []).find(x => x.k === 'morning');
+    waitingBlock(wb, { extra: (T.length ? `<a class="lrow" href="#/sales"><span class="grow"><b>${T.length === 1 ? 'מכרז אחד להחלטה' : `${T.length} מכרזים להחלטה`}</b><small>${esc(T[0].t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : '') + (Q ? `<a class="lrow" href="${esc(Q.href)}"><span class="grow"><b>${decText(Q)[0]}</b></span><span class="chev">${icon('chev', 16)}</span></a>` : '') })
+      .then(ok => { if (ok) decS?.remove(); else wb.remove(); });
+    const fb = document.createElement('section'); fb.className = 'fl-home'; wb.after(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {});   // 459: לוח העבודה
     // 393: בקשות אפיון שממתינות לאישור — שורה מתחת להחלטות (לא נספרת במספר שמגיע מהשרת)
     const sr = document.createElement('div'); sr.hidden = true; el.querySelector('.mg-dec')?.append(sr);
     import('./survey-req.js').then(m => m.queueRow(sr)).catch(() => {});

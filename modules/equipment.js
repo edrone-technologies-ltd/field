@@ -2,6 +2,7 @@
 import { sb, state, isManager, cache, enqueue, flush, sheet, uid, $, $$, esc, toast, dm, isoDay, icon, backBtn, replaceHash, signedUrls, zoom, confirmBox } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import { assetGate, assetGates, gateHtml, releaseSheet } from '../lib/fleet.js';
+import { droneDocs } from './dronedocs.js';
 import { isGround, maintSmall, loadPending, pendingSection, openService, renderMaintCard, renderMaintService } from './maint.js';
 
 const KIND = { drone: 'רחפנים', battery: 'סוללות', vehicle: 'רכבים', trailer: 'נגררים', pump: 'משאבות', tank: 'מיכלי מים', generator: 'גנרטורים', filter: 'מערכות סינון', heater: 'דודי חימום', other: 'אחר' };
@@ -185,6 +186,7 @@ async function renderDrone(el, r, ctx) {
       ${M && r.health === 'grounded' ? '<button class="btn ghost block" id="drel">שחרור לשירות</button>' : ''}
       <button class="btn primary block" id="svc">${icon('wrench', 18)} רישום טיפול</button>
     </div>
+    <section id="ddocs" class="stack"><h3 class="sh">מסמכים</h3><div class="skel"></div></section>
     <div class="kpis"><div class="kpi"><b>${hrs(since.m)}</b><span>${last ? 'שעות מאז הטיפול' : 'שעות אוויר'}</span></div><div class="kpi"><b>${since.f}</b><span>${last ? 'טיסות מאז' : 'טיסות'}</span></div>${last ? `<div class="kpi"><b>${hrs(life.m)}</b><span>סה״כ שעות</span></div>` : `<div class="kpi"><b>${life.n}</b><span>ימי טיסה</span></div>`}</div>
     ${op.length ? `<section><h3 class="sh">תקלות פתוחות</h3><div class="list">${op.map(i => `<div class="lrow" role="button" tabindex="0" data-iss="${i.id}"><span class="aic warn">${icon('alert', 16)}</span><span class="grow"><b>${esc(issueTxt(r, i))}</b><small>${new Date(i.created_at).toLocaleDateString('he-IL')}</small></span>${M && ['open', 'deferred'].includes(i.status) ? `<button class="chip" data-fix="${i.id}">${icon('check', 14)} טופל</button>` : `<span class="pill ${ISS[i.status]?.[1] || ''}">${ISS[i.status]?.[0] || ''}</span>`}</div>`).join('')}</div></section>` : ''}
     <section><div class="sh-row"><h3 class="sh">רכיבים</h3>${M ? `<button class="more" type="button" id="cadd">${icon('plus', 16)} רכיב</button>` : ''}</div>
@@ -202,12 +204,15 @@ async function renderDrone(el, r, ctx) {
     ${SV.length ? `<section><h3 class="sh">טיפולים</h3><div class="list">${SV.map(x => `<div class="lrow">${x.photo_path && urls[x.photo_path] ? `<img class="svimg" src="${esc(urls[x.photo_path])}" alt="" data-z="${esc(urls[x.photo_path])}">` : `<span class="mic">${icon('wrench', 18)}</span>`}<span class="grow"><b>${SK[x.kind]} · ${dm(x.done_on)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<small>${esc(x.profiles?.full_name || '')}</small></span></div>`).join('')}</div></section>` : ''}
     ${M ? `<details class="fold"><summary><span class="sh">מצב ופרטים</span></summary><div class="stack">
       <div class="chips">${Object.entries(HEALTH).map(([k, v]) => `<button class="chip" data-h="${k}" aria-pressed="${r.health === k}">${v[0]}</button>`).join('')}</div>
+      <div class="row"><label class="field grow">יצרן<input id="emk" maxlength="80" value="${esc(r.manufacturer || '')}"></label><label class="field grow">דגם<input id="emo" maxlength="80" value="${esc(r.model || '')}"></label></div>
+      <div class="row"><label class="field grow">רישום רת״א<input id="erg" maxlength="40" value="${esc(r.reg_no || '')}"></label><label class="field grow">מספר סידורי<input id="ese" maxlength="80" value="${esc(r.serial || '')}"></label></div>
       <div class="row"><label class="field grow">ביטוח עד<input type="date" id="ein" value="${r.insurance_until || ''}"></label><label class="field grow">רישום עד<input type="date" id="eli" value="${r.license_until || ''}"></label></div>
       <button class="btn ghost block" id="esv">שמירה</button>
       <a class="btn ghost block" href="#/eq/print/${r.id}">מדבקת QR</a></div></details>` : ''}
     <a class="btn ghost block" href="#/eq/${r.id}">${icon('alert', 18)} דיווח תקלה</a>`;
   const again = async () => { await flush().catch(() => {}); const { data } = await sb.from('equipment').select('*').eq('id', r.id).single(); renderDrone(el, data || r, ctx); };
   $$('[data-z]', el).forEach(i => i.onclick = () => zoom(i.dataset.z, 'טיפול'));
+  droneDocs($('#ddocs'), r, M);
   $('#svc').onclick = () => serviceSheet(r, C, again);
   $$('[data-rc]', el).forEach(b => b.onclick = () => serviceSheet(r, C, again, { kind: 'component', comp: b.dataset.rc }));
   const dr = $('#drel'); if (dr) dr.onclick = () => releaseSheet(r, again);
@@ -220,7 +225,7 @@ async function renderDrone(el, r, ctx) {
   ['#badd', '#badd2'].forEach(k => { const b = $(k); if (b) b.onclick = () => batSheet(r, null, B, again); });
   $$('[data-b]', el).forEach(b => b.onclick = () => M && batSheet(r, B.find(x => x.id === b.dataset.b), B, again, batEst(B.find(x => x.id === b.dataset.b))));
   $$('[data-h]', el).forEach(b => b.onclick = async () => { if (r.health === 'grounded' && b.dataset.h !== 'grounded') return releaseSheet(r, again); await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { health: b.dataset.h, health_date: isoDay() } }); toast(`${r.name}: ${HEALTH[b.dataset.h][0]}`); again(); });
-  const es = $('#esv'); if (es) es.onclick = async () => { await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { insurance_until: $('#ein').value || null, license_until: $('#eli').value || null } }); toast('נשמר'); again(); };
+  const es = $('#esv'); if (es) es.onclick = async () => { await enqueue({ kind: 'update', table: 'equipment', rowId: r.id, patch: { insurance_until: $('#ein').value || null, license_until: $('#eli').value || null, manufacturer: $('#emk').value.trim() || null, model: $('#emo').value.trim() || null, reg_no: $('#erg').value.trim() || null, serial: $('#ese').value.trim() || null } }); toast('נשמר'); again(); };
 }
 
 // רישום טיפול: סוג (ברירת מחדל תקופתי), מה נעשה בתגיות, החלפת רכיב עם מספר סידורי חדש, תמונה

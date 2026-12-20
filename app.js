@@ -25,11 +25,11 @@ const TABS = [
   { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true },
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
-const REP_TABS = [{ k: 'sales', t: 'לידים', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
+const REP_TABS = [{ k: 'sales', t: 'מכירות', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
+const REP_OK = new Set(['flow', 'sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
+const WITH_NAV = new Set(['flow', 'auto', 'logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -98,6 +98,7 @@ function renderMenu() {
     ]],
     ['שטח', [
       // מזג אוויר: בכרטיס היום ובשיבוץ. המסך #/weather נשאר (קישורים ו-Ctrl+K), בלי אריח
+      (isManager() || hasSales()) && ['#/flow', 'clipboard', 'איפה כל עבודה עומדת', 'מהפנייה עד התשלום, ואצל מי'],   // 459
       ['#/kb', 'book', 'מרכז ידע', 'הדרכות וסרטוני תפעול'],
       // rc181 (ADR 0014): תיק לקוח = כרטיס משותף לכל הענפים, לא פריט של מכירות או של ניהול. נציג: הלקוחות שלו
       (isManager() || hasSales()) && ['#/clients', 'folder', 'לקוחות', 'תיק לקוח: אנשים, אתרים ועבודות'],
@@ -122,12 +123,13 @@ function renderMenu() {
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
       state.profile.role === 'admin' && ['#/onboarding/launch', 'activity', 'השקה', 'מי נכנס, התקין והפעיל התראות'],
       state.profile.role === 'admin' && ['#/admin/reports', 'bug', 'דיווחי תקלות', 'מה דווח מהאפליקציה'],
+      isPartner() && ['#/auto', 'sync', 'מה קורה לבד', 'אוטומציות: מי מקבל מה, ואחרי כמה ימים'],   // 458
       isPartner() && ['#/lists', 'settings', 'רשימות', 'מקורות, סיבות, שירותים ונוסחים'],   // 410
       can('admin') && ['#/admin', 'shield', 'הרשאות', 'צוות ותפקידים'],
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי'], ['#/fill', 'check', 'השלמת מידע', 'מה חסר בלידים שלי']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
+  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי'], ['#/flow', 'clipboard', 'איפה כל עבודה עומדת', 'הלידים שלי, עד התשלום']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
   const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
   let more = [], moreT = 'ניהול ועוד';
@@ -137,7 +139,7 @@ function renderMenu() {
     for (const g of groups) if (g[0] !== 'שלי') g[1] = g[1].filter(x => !inBr.has(x[0]));
     const sys = groups.find(g => g[0] === 'ניהול'); if (sys) { more = sys[1]; sys[1] = []; moreT = 'מערכת'; }
     const sh = groups.find(g => g[0] === 'שטח'); if (sh) sh[0] = 'משותף';
-    groups.splice(1, 0, ['כסף', [['#/cash', 'cash', 'תזרים', '13 שבועות קדימה, בנק']]]);   // כ-cash: שותפים בלבד (גם כרטיס הכסף במסך ההנהלה)
+    const mine = groups.find(g => g[0] === 'שלי'); if (mine && sh) { mine[0] = ''; mine[1] = [['#/cash', 'cash', 'תזרים', '13 שבועות קדימה, בנק'], ...mine[1], ...sh[1]]; sh[1] = []; }   // כ-cash: שותפים בלבד (גם כרטיס הכסף במסך ההנהלה)
   } else {
     more = isPartner() ? groups.flatMap(([, r]) => r.filter(x => !TOP.has(x[0]))) : [];
     if (more.length) groups.forEach(g => { g[1] = g[1].filter(x => TOP.has(x[0])); });
@@ -148,15 +150,16 @@ function renderMenu() {
     <div class="stack lg">
       <div class="card prof"><span class="avatar lg">${esc(initials(p.full_name))}</span><div class="grow"><b>${esc(p.full_name)}</b><small>${esc([ROLE_HE[p.role], p.phone].filter(Boolean).join(' · '))}</small>
         ${p.is_pilot && p.pilot_license_expiry ? `<small class="${new Date(p.pilot_license_expiry) - Date.now() < 45 * 864e5 ? 'err' : ''}">רישיון מטיס ${esc(p.pilot_license_no || '')} · בתוקף עד ${new Date(p.pilot_license_expiry).toLocaleDateString('he-IL')}</small>` : ''}</div></div>
-      ${groups.filter(([, rows]) => rows.length).map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}><h3 class="sh">${g}</h3><div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
+      ${groups.filter(([, rows]) => rows.length).map(([g, rows]) => `<section${g === 'שלי' ? ' id="g-mine"' : ''}>${g ? `<h3 class="sh">${g}</h3>` : ''}<div class="mgrid">${rows.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></section>`).join('')}
       ${more.length ? `<details class="mmore" id="g-more"${moreOpen ? ' open' : ''}><summary><h3 class="sh grow">${moreT} <small class="muted num">${more.length}</small></h3><span class="chev">${icon('chev', 18)}</span></summary><div class="mgrid">${more.map(([h, ic, t]) => `<a class="mtile" href="${h}"><span class="mic">${icon(ic, 20)}</span><b>${t}</b></a>`).join('')}</div></details>` : ''}
-      ${lean ? `<div class="menu"><div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div></div>` : `<section><h3 class="sh">הגדרות</h3><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
+      ${lean ? `<div class="menu"><div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div></div>` : `<details class="hm-f"><summary>הגדרות</summary><div class="menu"><div class="lrow"><span class="mic">${icon('settings', 20)}</span><span class="grow"><b>תצוגה</b></span>
         <span class="seg">${[['', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']].map(([v, l]) => `<button data-th="${v}" aria-pressed="${th === v}">${l}</button>`).join('')}</span></div>
         <button class="lrow" id="qrow"><span class="mic">${icon('sync', 20)}</span><span class="grow"><b>סנכרון</b></span><span class="chev">${icon('chev', 18)}</span></button>
         <div class="lrow" id="pushrow"><span class="mic">${icon('chat', 20)}</span><span class="grow"><b>התראות לטלפון</b><small id="pushtxt">בודק…</small></span><span id="pushbtn"></span></div>
         <div id="install"></div>
-      </div></section>`}
-      <div class="menu"><button class="lrow danger" id="so"><span class="mic">${icon('logout', 20)}</span><span class="grow"><b>יציאה מהחשבון</b></span></button></div>
+        <button class="lrow danger" id="so"><span class="mic">${icon('logout', 20)}</span><span class="grow"><b>יציאה מהחשבון</b></span></button>
+      </div></details>`}
+      ${lean ? `<div class="menu"><button class="lrow danger" id="so"><span class="mic">${icon('logout', 20)}</span><span class="grow"><b>יציאה מהחשבון</b></span></button></div>` : ''}
       <div class="foot" id="ver">E-Drone שטח</div>
     </div>`;
   $$('[data-th]').forEach(c => c.onclick = () => { setTheme(c.dataset.th); renderMenu(); });
@@ -417,6 +420,8 @@ async function routeInner() {
       return (await home()).renderHome(app);
     case 'cash': if (!isPartner()) { replaceHash('#/', false); return routeInner(); } return (await import('./modules/cash.js')).renderCash(app, h[1] || '', h[2] || '');   // כ-cash: לא שותף חוזר לבית בשקט
     case 'mgmt': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderMgmt(app);
+    case 'auto': if (!isPartner()) return deny(); return (await import('./modules/auto.js')).renderAuto(app);   // 458: מה קורה לבד
+    case 'flow': return (await import('./modules/flow.js')).renderFlow(app, h[1]);   // 459: לוח העבודה לפי מצב (השרת אוכף מי רואה מה)
     case 'sreq': return (await import('./modules/survey-req.js')).renderSurveyQueue(app);   // 393: בקשות אפיון (המאשר: שותף / ops_survey_notify — השרת אוכף)
     case 'branches': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderBranches(app);
     case 'ops': return (await import('./modules/ops.js')).renderOps(app);
@@ -506,6 +511,7 @@ async function boot(how = 'open') {
   await wsSync().catch(e => console.error(e));
   WIDE.addEventListener('change', () => wsSync().then(() => route(NOANIM)).catch(() => {}));
   addEventListener('hashchange', route);
+  import('./lib/sharebox.js').then(m => m.mountShare(app)).catch(noteErr);   // שיתוף מכל מסך (אביחי 20/12)
   updateNet(); flush(); route(); themeColor();
   import('./modules/welcome.js').then(m => m.maybeWelcome()).catch(() => {});
   // בזמן מת: טעינה מוקדמת של מסכי הלשוניות — מעבר ראשון בין לשוניות בלי המתנה לקובץ

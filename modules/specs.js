@@ -128,7 +128,7 @@ export async function renderSites(el) {
     const vp = k === 'survey' && lead && !done && !draft ? visitPill(s.visit_date) : null;
     // בתהליך → ישר לטופס; הושלם → סיכום האתר
     // אפיון שעוד לא התחיל: לחיצה פותחת קודם "קביעת תאריך / לאפיין עכשיו" (דיווח טל 01/11)
-    const plan = canPlanVisit() && k === 'survey' && notStarted(s);
+    const plan = canPlanVisit() && k === 'survey' && notStarted(s) && s.visit_date !== today;   // ביום הסיור: ישר לטופס, בלי חלון ביניים
     return { href: lead && n === 1 && !done ? `#/b/${s.slug}/${s.buildings[0].id}` : '#/site/' + s.slug, data: plan ? `data-sv="${esc(s.slug)}"` : '', img: coverFor(s, s.cover_path && urls[s.cover_path]), title: s.name,
       sub: lead ? [s.contact_name, s.service].filter(Boolean).join(' · ') : `${n} מבנים`,
       pill: vp ? vp[0] : n > 1 ? `${done}/${n}` : k === 'await_quote' ? 'בוצע' : draft || done ? 'בתהליך' : '',

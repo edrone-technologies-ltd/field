@@ -403,7 +403,7 @@ export async function renderClientReport(el, pid) {
   const CAN = !!ST?.can_approve, stv = ST?.status || 'draft';
   const stPill = !ST ? '' : stv === 'sent' ? `<span class="pill ok">נשלח <bdi dir="ltr">${dm(isoDay(new Date(ST.sent_at)))}</bdi></span>` : stv === 'approved' ? '<span class="pill">אושר</span>'
     : `<span class="pill">${ST.changed ? 'נערך אחרי האישור' : 'טיוטה'}</span>`;
-  const mainBtn = !CAN ? '' : stv === 'draft' ? `<button class="btn primary sm" id="crok">${icon('check', 16)} אישור</button>`
+  const mainBtn = !CAN ? '' : stv === 'draft' ? `<button class="btn primary sm" id="crok">${icon('send', 16)} אישור ושליחה</button>`
     : stv === 'approved' ? `<button class="btn primary sm" id="crsend">${icon('send', 16)} שליחה ללקוח</button>` : `<button class="btn ghost sm" id="crsend">${icon('send', 16)}<span class="rt-l"> שליחה שוב</span></button>`;
   el.innerHTML = `<div class="rep-toolbar"><a class="back" href="#/p/${pid}/s" aria-label="חזרה">${icon('back', 20)}</a><div class="grow rt-t"><b>דוח ללקוח</b>${!hasSo || stPill ? `<span class="rt-st">${hasSo ? '' : '<span class="pill warn">לפני חתימה</span>'}${stPill}</span>` : ''}</div>
       <button class="btn ghost sm" id="rpkb">${icon('check', 16)}<span class="rt-l"> מה נכנס</span></button>
@@ -431,7 +431,7 @@ export async function renderClientReport(el, pid) {
       await save.now();
       if (ST?.open_defects && !(await confirmBox(ST.open_defects > 1 ? `${ST.open_defects} ליקויים עוד פתוחים` : 'ליקוי אחד עוד פתוח', { ok: 'אישור הדוח' }))) return;
       const { error } = await sb.rpc('client_report_approve', { p: pid }); if (error) return toast(errText(error, 'לא אושר — נסו שוב'));
-      toast('הדוח אושר'); renderClientReport(el, pid);
+      toast('הדוח אושר'); sendReport(p, () => renderClientReport(el, pid)); renderClientReport(el, pid);   // אותו אדם, אותו רגע: לא שני צעדים
     } finally { okb.disabled = false; } };
   const sdb = $('#crsend'); if (sdb) sdb.onclick = async () => { await save.now(); sendReport(p, () => renderClientReport(el, pid)); };
   const sv = $('#crsave'); if (sv) sv.onclick = e => saveReport(e.currentTarget, pid, `דוח E-Drone - ${place}`, `${pilot ? 'דוח סיכום פיילוט' : 'דוח סיכום'} · ${dm(isoDay())}`);

@@ -1,5 +1,5 @@
 // 393: בקשת סיור אפיון מהנציג + האפיונים של הליד (אביחי 10/12/2026).
-// הנציג: בכרטיס הליד — "אפיונים" (אתר, מבנים, מידות, תמונות, הערות, סיכום) + "בקש אפיון" (תאריך, שעה, הערה) + מצב הבקשה.
+// הנציג: בכרטיס הליד — "אפיונים" (אתר, מבנים, מידות, תמונות, הערות, סיכום) + "בקשת סיור" (תאריך, שעה, הערה) + מצב הבקשה.
 //   ליד שמוקצה לו: גם הצעות המחיר (מחיר בלבד; בלי עלות / מרווח — לא קיימים בהצעה ולא נשלפים).
 // המאשר (טל או שותף): #/sreq — תור "בקשות אפיון", לכל בקשה מה כבר קבוע באותו יום, ושלושה כפתורים: לאשר / מועד אחר / לא לאשר.
 // כל ההרשאות בשרת (survey_req_*, rep_lead_surveys). כאן רק מציגים.
@@ -54,7 +54,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
       ${(x.photos || []).length ? `<div class="sv-ph" data-ph="${esc(x.id)}">${x.photos.slice(0, 12).map(p => `<button type="button" class="sv-th" data-p="${esc(p.path)}" aria-label="תמונה"></button>`).join('')}${x.photos.length > 12 ? `<span class="sv-more">+${x.photos.length - 12}</span>` : ''}</div>` : ''}`; };
 
   const visit = s?.visit_date ? `<div class="sx-ln"><span class="mic">${icon('calendar', 18)}</span><span class="grow"><b>סיור ${esc(slot(s.visit_date, s.visit_time))}</b><small>${esc((s.surveyors || []).join(', '))}</small></span></div>` : '';
-  const head = `<h5 class="sx-h5r"><span class="grow">אפיונים</span>${canReq && !open ? `<button class="chip sm" type="button" data-sv="req">${icon('plus', 14)} בקש אפיון</button>` : ''}</h5>`;
+  const head = `<h5 class="sx-h5r"><span class="grow">אפיונים</span>${canReq && !open ? `<button class="chip sm" type="button" data-sv="req">${icon('plus', 14)} בקשת סיור</button>` : ''}</h5>`;
   box.innerHTML = `<section class="sx-blk sv" aria-label="אפיונים">${head}${reqLn(last)}${visit}
     ${s ? `<div class="sx-ln"><span class="grow"><b>${esc(s.name || '')}</b><small>${esc([s.address, s.scope].filter(Boolean).join(' · '))}</small></span></div>` : !R.length ? '<div class="sx-ln muted small">עוד אין אתר לאפיון</div>' : ''}
     ${B.map((b, i) => `<details class="fold sx-z sv-b"${i === B.findIndex(z => z.spec?.status === 'done') || B.length === 1 ? ' open' : ''}><summary><span class="sh">${esc(b.name || 'מבנה')}</span>${pill(SPEC[b.spec?.status] || [b.spec?.status || 'אין אפיון', ''])}</summary>${spec(b)}</details>`).join('')}
@@ -79,7 +79,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
 export function requestSheet(o, after, prev = null) {
   if (!navigator.onLine) return toast('בקשת סיור דורשת קליטה', 2400, 'error');
   const d0 = prev?.counter_date || nextWork(), t0 = prev?.counter_time || '10:00';
-  sheet(`<h3>בקש אפיון</h3><div class="muted small">${esc(String(o.title || '').split(':')[0])}</div>
+  sheet(`<h3>בקשת סיור</h3><div class="muted small">${esc(String(o.title || '').split(':')[0])}</div>
     <div class="sv-when"><label class="field">תאריך<input type="date" id="svd" min="${isoTZ(0)}" max="${isoTZ(120)}" value="${esc(d0)}" required></label>
     <label class="field">שעה<input type="time" id="svt" step="900" min="06:00" max="20:00" value="${esc(t0)}" required></label></div>
     <small class="muted" id="svdw">${esc(dow(d0))}</small>
@@ -102,13 +102,13 @@ export function requestSheet(o, after, prev = null) {
 
 // ---------- המאשר: תור "בקשות אפיון" ----------
 export async function renderSurveyQueue(el) {
-  el.innerHTML = `<header class="phead">${backBtn(isPartner() ? '#/' : '#/ops')}<h1>בקשות אפיון</h1><span class="count" id="svcnt"></span></header><div id="svq" class="stack"><div class="skel tall"></div></div>`;
+  el.innerHTML = `<header class="phead">${backBtn(isPartner() ? '#/' : '#/ops')}<h1>בקשות סיור</h1><span class="count" id="svcnt"></span></header><div id="svq" class="stack"><div class="skel tall"></div></div>`;
   const box = $('#svq', el);
   const { data: L, error } = await sb.rpc('survey_req_queue');
   if (!el.isConnected) return;
   // 402 (בדק בית Y11): מי שאינו מאשר (שותף / נמען ops_survey_notify, היום טל) — הסבר וקישור, לא "אין הרשאה" מבוי סתום
   if (error && (error.code === '42501' || /הרשאה/.test(error.message || ''))) {
-    box.innerHTML = `<div class="empty-card card center"><span class="mic">${icon('calendar', 22)}</span><b>בקשות האפיון מאושרות אצל טל</b>
+    box.innerHTML = `<div class="empty-card card center"><span class="mic">${icon('calendar', 22)}</span><b>בקשות הסיור מאושרות אצל טל</b>
       <small class="muted">הבקשות מהנציגים מגיעות לטל ולשותפים. סיורים שנקבעו מופיעים בלו״ז</small><a class="btn ghost sm" href="#/schedule">ללו״ז</a></div>`; return; }
   if (error) { box.innerHTML = `<div class="empty-line">${esc(errText(error, 'לא נטען'))}</div>`; return; }
   const R = (L || []).filter(r => r.status === 'requested'), C = (L || []).filter(r => r.status === 'counter');
@@ -202,6 +202,6 @@ export async function queueRow(box) {
   if (!box) return 0;
   const { data: n } = await sb.rpc('survey_req_count').then(r => r, () => ({ data: 0 }));
   if (!n || !box.isConnected) return 0;
-  box.innerHTML = `<a class="lrow mg-d sv-qrow" href="#/sreq"><span class="grow"><b>${n === 1 ? 'בקשת אפיון אחת' : `${n} בקשות אפיון`}</b><small>לאשר מועד לסיור</small></span><span class="chev">${icon('chev', 16)}</span></a>`;
+  box.innerHTML = `<a class="lrow mg-d sv-qrow" href="#/sreq"><span class="grow"><b>${n === 1 ? 'בקשת סיור אחת' : `${n} בקשות סיור`}</b><small>לאשר מועד לסיור</small></span><span class="chev">${icon('chev', 16)}</span></a>`;
   box.hidden = false; return n;
 }

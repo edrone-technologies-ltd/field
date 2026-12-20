@@ -180,6 +180,6 @@ export function bindNeeds(root, items, redraw) {
 export async function attention(box, { limit = 5 } = {}) {
   if (!box) return;
   const items = sortNeeds(await attentionItems());
-  box.innerHTML = needsList(items, { title: 'מחכה לך', limit });
+  box.innerHTML = needsList(items, { title: 'לידיעתך', limit });
   bindNeeds(box, items, () => attention(box, { limit }));
 }

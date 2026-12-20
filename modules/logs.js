@@ -70,7 +70,7 @@ export async function renderLogs(el, drone = null, ws = null) {
         if (!files.length && !x.files) return err('קודם קובץ הלוג של היום');
         if (fl === '' || am === '') return err('טיסות ודקות אוויר, מתוך הלוג');
         if (+fl === 0 && +am > 0) return err('דקות אוויר בלי טיסות');
-        e.currentTarget.disabled = true;
+        const btn = e.currentTarget; btn.disabled = true;
         try {
           for (const f of files) {
             const id = uid(), path = `${d.id}/${day}/${uid()}_${safe(f.name)}`;
@@ -78,7 +78,7 @@ export async function renderLogs(el, drone = null, ws = null) {
             await enqueue({ kind: 'insert', table: 'drone_logs', row: { id, equipment_id: d.id, day, path, file_name: f.name.slice(0, 200), fmt: fmtOf(f.name), size_bytes: f.size } });
           }
           await enqueue({ kind: 'rpc', fn: 'drone_log_summary', args: { p_drone: d.id, p_day: day, p_flights: +fl, p_air: +am, p_batteries: bt === '' ? null : +bt, p_errors: er || null } });
-        } catch (x2) { e.currentTarget.disabled = false; return err(errText(x2, 'לא נשמר')); }
+        } catch (x2) { btn.disabled = false; return err(errText(x2, 'לא נשמר')); }
         Object.assign(x, { flights: +fl, air: +am, files: (x.files || 0) + files.length, source: 'summary' });
         if (!d.days.includes(x)) d.days.unshift(x);
         close(); haptic('success'); toast('נשמר · יום השטח מתעדכן מהלוג', 1800, 'success'); draw();
