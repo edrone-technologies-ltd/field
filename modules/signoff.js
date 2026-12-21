@@ -150,6 +150,7 @@ export async function renderSignoff(el, pid, dayId = null) {
       $('#sgo').onclick = async e => {
         const name = $('#sn').value.trim(); if (!name) { toast('חסר שם החותם'); return $('#sn').focus(); }
         if (sig.empty()) return toast('חסרה חתימה');
+        { const m = await import('../lib/signer.js'); if (m.isStaffSigner(name, await m.staffNames())) { $('#sn').focus(); return toast('כאן חותם הלקוח, לא עובד E-Drone. ללקוח עם אותו שם: שם מלא', 4500, 'error'); } }
         e.target.disabled = true;
         const id = uid(), path = `${state.user.id}/signoff/${id}.png`, sigData = $('#sig').toDataURL('image/png');
         const photos = S.sec.photos ? P.filter(x => S.photos.has(key(x))).map(({ b, p: pth, k, d }) => ({ b, p: pth, k, d })) : [];

@@ -21,6 +21,9 @@ const OPS1 = [['water', 'מים', ['ברז באתר', 'הידרנט', 'מכלי�
 const PERMITS = ['אישור כניסה', 'ביטחון / קב״ט', 'ועד / הנהלה', 'סגירת מדרכה', 'עבודה בגובה', 'ליווי באתר'];
 const HAZ = ['הולכי רגל', 'קווי חשמל', 'עצים', 'גגונים / זכוכית', 'רכבים חונים', 'כביש סמוך', 'דיירים / חלונות'];
 const AIR = ['פתוח', 'נדרש תיאום', 'מוגבל'];
+const AIR_L = { 'מוגבל': 'אזור אסור / מוגבל' };
+// 477: אזור אסור / מוגבל: כל גוף מפקח = בקשה נפרדת שמוגשת בביצוע, ואישור סמנכ״ל התפעול לפני יום רחפן
+export const AIR_AUTH = ['רת״א', 'חיל האוויר', 'רשות שדות התעופה', 'משטרה', 'גורם ביטחוני באתר', 'נמל / רשות הספנות'];
 const FACES = ['צפון', 'מזרח', 'דרום', 'מערב'];
 const WINDOW = ['רגיל', 'רק בוקר', 'רק אחה״צ', 'אחרי שעות פעילות'];
 const fmtD = v => v ? `${nf(v)} ${v === 1 ? 'יום' : 'ימים'}` : 'ימים?';
@@ -520,7 +523,7 @@ export async function renderBuilding(el, slug, bid) {
   const OPS = form.site_ops = { ...(spec.site_ops || {}), ...(sib && editable ? sib : {}) };
   if (!OPS.water && spec.hydrants) OPS.water = 'הידרנט';
   if (!OPS.power && spec.power) OPS.power = 'שקע באתר';
-  OPS.permits = [...(OPS.permits || [])]; OPS.hazards = [...(OPS.hazards || [])];
+  OPS.permits = [...(OPS.permits || [])]; OPS.hazards = [...(OPS.hazards || [])]; OPS.air_auth = [...(OPS.air_auth || [])];
   if (form.method == null && !/מידול|מיפוי/.test(s.service || '')) form.method = 'רחפן';
   if (form.work_window == null) form.work_window = 'רגיל';
   // מה רלוונטי לפי השירות באתר: מידול ומיפוי — בלי שדות שטיפה; פנלים/יריעות — בלי ספירה לפי חזיתות
@@ -604,7 +607,10 @@ export async function renderBuilding(el, slug, bid) {
       ${OPS1.map(([k, l, o]) => `<div class="field">${l}<div class="chips">${o.map(v => `<button type="button" class="chip" data-op="${k}" data-v="${esc(v)}" aria-pressed="${OPS[k] === v}">${esc(v)}</button>`).join('')}</div></div>`).join('')}
       <div class="field">לתאם מראש<div class="chips">${PERMITS.map(v => `<button type="button" class="chip" data-opm="permits" data-v="${esc(v)}" aria-pressed="${OPS.permits.includes(v)}">${esc(v)}</button>`).join('')}</div></div>
       <div class="field">סיכונים ומכשולים<div class="chips">${HAZ.map(v => `<button type="button" class="chip" data-opm="hazards" data-v="${esc(v)}" aria-pressed="${OPS.hazards.includes(v)}">${esc(v)}</button>`).join('')}</div></div>
-      ${isManager() ? `<div class="field">מרחב אווירי<div class="chips">${AIR.map(v => `<button type="button" class="chip" data-op="air" data-v="${esc(v)}" aria-pressed="${OPS.air === v}">${esc(v)}</button>`).join('')}</div>${airBtn('sm')}</div>` : ''}
+      <div class="field">מרחב אווירי · אזור אסור לטיסה?<div class="chips">${AIR.map(v => `<button type="button" class="chip" data-op="air" data-v="${esc(v)}" aria-pressed="${OPS.air === v}">${esc(AIR_L[v] || v)}</button>`).join('')}</div>${airBtn('sm')}
+        <div id="airAuth" class="stack" ${OPS.air === 'מוגבל' ? '' : 'hidden'}><small class="muted">אילו גופים מפקחים על האזור? כל גוף = בקשה נפרדת שתוגש לפני הביצוע</small>
+          <div class="chips">${[...new Set([...AIR_AUTH, ...OPS.air_auth])].map(v => `<button type="button" class="chip" data-opm="air_auth" data-v="${esc(v)}" aria-pressed="${OPS.air_auth.includes(v)}">${esc(v)}</button>`).join('')}</div>
+          <div class="row"><input id="airOther" placeholder="גוף נוסף" maxlength="60" aria-label="גוף מפקח נוסף"><button type="button" class="btn sm ghost" id="airAdd">הוספה</button></div></div></div>
       <div class="field">עוד באתר
         <div class="chips">${TOGS.map(([k, l]) => `<label class="chip tchip" for="t_${k}"><input type="checkbox" id="t_${k}" ${form[k] ? 'checked' : ''} hidden>${l}</label>`).join('')}</div></div>
       <div id="obstBox" ${form.obstacles || OPS.hazards.length ? '' : 'hidden'} class="stack">
@@ -808,7 +814,14 @@ export async function renderBuilding(el, slug, bid) {
   TOGS.forEach(([k]) => $('#t_' + k).onchange = e => set(k, e.target.checked));
   const opsSet = () => { form.site_ops = { ...OPS }; dirty = true; auto(); ready(); };
   $$('[data-op]', el).forEach(c => c.onclick = () => { const k = c.dataset.op; OPS[k] = OPS[k] === c.dataset.v ? null : c.dataset.v;
-    $$(`[data-op="${k}"]`, el).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === OPS[k])); opsSet(); });
+    $$(`[data-op="${k}"]`, el).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === OPS[k]));
+    if (k === 'air' && $('#airAuth')) $('#airAuth').hidden = OPS.air !== 'מוגבל';
+    opsSet(); });
+  if ($('#airAdd')) $('#airAdd').onclick = () => { const i = $('#airOther'), v = i.value.trim().replace(/\s+/g, ' ');
+    if (!v || OPS.air_auth.includes(v)) return; OPS.air_auth.push(v); i.value = '';
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.dataset.v = v; c.textContent = v; c.setAttribute('aria-pressed', 'true');
+    c.onclick = () => { const a = OPS.air_auth, j = a.indexOf(v); j < 0 ? a.push(v) : a.splice(j, 1); c.setAttribute('aria-pressed', j < 0); opsSet(); };
+    $('#airAuth .chips').append(c); opsSet(); };
   $$('[data-opm]', el).forEach(c => c.onclick = () => { const a = OPS[c.dataset.opm], v = c.dataset.v, i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1);
     c.setAttribute('aria-pressed', i < 0); if (c.dataset.opm === 'hazards') $('#obstBox').hidden = !a.length && !(form.obstacles_text || '').trim(); opsSet(); });
   // הקלטה קולית להערות (כשהדפדפן תומך) — מדברים, הטקסט נכנס לשדה
@@ -932,6 +945,8 @@ export async function renderBuilding(el, slug, bid) {
     $('#sv').onclick = () => save(false);
     $('#dn').onclick = async () => {
       if (!(Number(form.days_expected) > 0)) { toast('חסר: ימי עבודה צפויים (יותר מ-0)'); days.focus(); return; }
+      if (form.method !== 'סנפלינג' && !OPS.air) { toast('חסר: מרחב אווירי. האם האתר באזור אסור לטיסה?', 2600, 'error'); $('#secops')?.scrollIntoView({ block: 'center' }); return; }
+      if (OPS.air === 'מוגבל' && !OPS.air_auth.length) { toast('אזור מוגבל: לבחור לפחות גוף מפקח אחד', 2600, 'error'); $('#airAuth')?.scrollIntoView({ block: 'center' }); return; }
       const dn = $('#dn'); if (dn.disabled) return; dn.disabled = true;
       await geoSilent(6000);
       const miss = [!restricted(s) && !(NPH.site + NPH.facade + NPH.obstacle) && 'אין תמונות', !s.lat && 'אין מיקום'].filter(Boolean);

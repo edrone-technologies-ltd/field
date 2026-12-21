@@ -71,7 +71,7 @@ export async function projectSection(box, p) {
     let S; try { S = await scopeData(p.id); } catch { box.innerHTML = ''; return; }
     const B = p.site_id ? (await sb.from('buildings').select('id,name').eq('site_id', p.site_id).order('sort')).data || [] : [];
     const L = S.items || [];
-    if (!L.length && !S.can_add) { box.innerHTML = ''; return; }
+    if (!L.length) {   // 475: שינוי חדש = הטופס "משהו השתנה בשטח", שפותח את הטיוטה כאן box.innerHTML = ''; return; }
     const row = x => {
       const [lbl, tone] = ST[x.status] || [x.status, ''];
       const who = x.status === 'approved' || x.status === 'rejected' ? [x.client_name, x.client_role].filter(Boolean).join(', ') : '';

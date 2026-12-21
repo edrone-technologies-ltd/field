@@ -73,7 +73,7 @@ export async function openDayAdmin(id, after) {
     + (preDr.length ? `<div class="lrow"><span class="mic">${icon('drone', 18)}</span><div class="chips grow">${preDr.map((d, i) => `<button type="button" class="chip ${i ? '' : 'primary'}" data-predr="${d.id}">${esc(d.name)} במקום</button>`).join('')}</div></div>` : '');
   const done = (msg, close) => { close(); toast(msg, 2200, 'success'); after?.(); };
   const again = (msg, close) => { done(msg, close); openDayAdmin(id, after); };   // נשארים בגיליון, מעודכן
-  sheet(`<div class="stack tight"><h3 class="sh">${esc(w.projects?.name || '')}<span id="da-dtt">${dtTag(w)}</span></h3><small class="muted">${isNight(w) ? nightTag(w) + ' ' + esc(nightRange(w)) + (w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : '') : `${dayLabel(w.day)}${w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : ''}${w.site_arrival ? ' · באתר ' + w.site_arrival.slice(0, 5) + (w.site_end ? '–' + w.site_end.slice(0, 5) : '') : ''}`}</small></div>
+  sheet(`<div class="stack tight"><div class="row"><h3 class="sh grow">${esc(w.projects?.name || '')}<span id="da-dtt">${dtTag(w)}</span></h3>${w.project_id ? `<button type="button" class="btn sm" data-ppl="${w.project_id}">${icon('users', 16)} אנשי קשר</button>` : ''}</div><small class="muted">${isNight(w) ? nightTag(w) + ' ' + esc(nightRange(w)) + (w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : '') : `${dayLabel(w.day)}${w.report_time ? ' · יציאה ' + w.report_time.slice(0, 5) : ''}${w.site_arrival ? ' · באתר ' + w.site_arrival.slice(0, 5) + (w.site_end ? '–' + w.site_end.slice(0, 5) : '') : ''}`}</small></div>
     ${preHtml}<div id="da-rd"></div>${started ? '' : wx}
     ${dtPickHtml('da-dt', w.day_type).replace('chips dtpick', 'chips dtpick mini')}
     ${started ? '' : `<div class="lrow da-mv"><span class="mic">${icon('calendar', 18)}</span><div class="chips grow">
@@ -147,10 +147,11 @@ export async function openDayAdmin(id, after) {
     travelFrom(lat, lng).then(x => { tv = x; if (s.isConnected) recalc(); });
     $$('[data-shift]', s).forEach(b => b.onclick = async () => { if (b.disabled) return; b.disabled = true;
       const { data: n, error: e } = await sb.rpc('shift_days', { w: id, n: 1 }); if (e) { b.disabled = false; return toast(errText(e, 'הימים לא הוזזו — נסו שוב'), 6000); }
-      done(`${n} ימי שטח זזו יום קדימה · מ${sd(nextWork(w.day))} · הצוות קיבל עדכון`, close); });
+      done(`${n} ימי שטח זזו יום קדימה · מ${sd(nextWork(w.day))} · הצוות קיבל עדכון`, close); tell(); });
     $$('[data-mvd]', s).forEach(b => b.onclick = async () => { if (b.disabled) return; b.disabled = true;
       const { error: e, cancelled } = await rpcWarn('move_day', { w: id, d: b.dataset.mvd }); if (cancelled) { b.disabled = false; return; } if (e) { b.disabled = false; return toast(errText(e, 'היום לא הועבר — נסו שוב'), 5000); }
-      done(`הועבר ל${dayLabel(b.dataset.mvd)} · הצוות קיבל עדכון`, close); });
+      done(`הועבר ל${dayLabel(b.dataset.mvd)} · הצוות קיבל עדכון`, close); tell(); });
+    function tell() { setTimeout(() => import('../lib/daytell.js').then(m => m.tellClient(w.project_id, () => {})).catch(() => {}), 250); }   // 471: אחרי שהגיליון נסגר
     $('#da-save', s).onclick = async e => {
       const un = busy(e.target), d = $('#da-day', s).value, dr2 = $('#da-drone', s).value || null, ch = timesChanged();
       if (dr2 !== (w.drone_id || null)) {
@@ -161,7 +162,7 @@ export async function openDayAdmin(id, after) {
       // נשמר. בעיית כשירות (רחפן / רכב / צוות) שעוד לא אושרה → הגיליון נפתח מחדש עם האזהרה, לא נסגר בשקט
       const msg = d && d !== w.day ? `הועבר ל${dayLabel(d)} · הצוות קיבל עדכון` : ch && crew.length ? 'נשמר · הצוות קיבל עדכון' : 'נשמר';
       if (needsLook(await dayReadiness(id).catch(() => null))) return again(msg + ' · יש בעיית כשירות', close);
-      done(msg, close);
+      done(msg, close); if (d && d !== w.day) tell();
     };
   });
 }

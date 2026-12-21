@@ -235,10 +235,10 @@ export async function renderClient(el, id, sec0 = '') {
   const kpis = (() => { const k = [[isGroup ? 0 : ids.length - 1, 'חברות'], [S.size, 'אתרים'], [P.length, 'עבודות'], [active.length, 'פעילות עכשיו'], [avg ? avg.toFixed(1) + '★' : 0, 'שביעות רצון']].filter(([v]) => v); return k.length > 1 ? `<div class="kpis">${k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''; })();
   const tabs = SECTIONS.filter(([k]) => secOk(k));
   const pane = (k, html) => `<div class="stack lg cl-pane" data-pane="${k}"${k === sec ? '' : ' hidden'}>${html}</div>`;
-  el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : back0)}<h1 class="grow">${esc(c.name)}</h1>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button><button class="chip sm" id="cmore" type="button" aria-label="עוד פעולות">⋯</button>' : ''}</header>
+  el.innerHTML = `<header class="phead">${backBtn(ups[0] ? '#/client/' + ups[0].id : back0)}<h1 class="grow">${esc(c.name)}</h1><button type="button" class="hbtn" data-forms="client:${c.id}" aria-label="טופס">${icon('clipboard', 20)}</button>${isPartner() ? '<button class="chip sm" id="cedit" type="button">עריכה</button><button class="chip sm" id="cmore" type="button" aria-label="עוד פעולות">⋯</button>' : ''}</header>
     <div class="stack lg">
       <div id="cbg"></div>
-      ${kpis}
+      ${kpis}<div id="cfm"></div>
       <div class="tabs scroll-x cl-tabs" role="tablist" aria-label="חלקי התיק">${tabs.map(([k, l]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="${k === sec}">${l}</button>`).join('')}</div>
       ${pane('general', `${crumbs || facts.length > 1 ? `<div class="card stack tight cl-info">${crumbs}<div class="cl-facts">${facts.join('')}</div></div>` : `<div class="cl-facts cl-kind">${facts.join('')}</div>`}
         ${isGroup ? `<section class="stack"><div class="sh-row"><h3 class="sh grow">חברות בקבוצה</h3>${kids.length ? `<span class="count">${kids.length}</span>` : ''}${isPartner() ? `<button class="chip sm" id="ckid" type="button">${icon('plus', 14)} חברה</button>` : ''}</div>
@@ -263,6 +263,7 @@ export async function renderClient(el, id, sec0 = '') {
   // 432: "⋯" — איחוד לקוח כפול (שותפים)
   $('#cmore') && ($('#cmore').onclick = () => sheet(`<h3>${esc(c.name)}</h3><div class="sx-stlist"><button type="button" class="lrow" id="cmrg"><span class="grow"><b>לאחד עם לקוח אחר</b></span><span class="chev">${icon('chev', 18)}</span></button></div>
     <div class="row-btns"><button class="btn ghost" data-close>ביטול</button></div>`, (sh, close) => { $('#cmrg', sh).onclick = () => { close(); mergeSheet(c, A); }; }));
+  import('../lib/forms.js').then(m => m.formsBox($('#cfm', el), 'client', c.id)).catch(() => {});   // 470
   import('../lib/bgnote.js').then(m => m.bgNote($('#cbg', el), c)).catch(() => {});   // v183: רקע על הלקוח בראש התיק (עריכה במקום)
   $('#ckid') && ($('#ckid').onclick = () => addChildSheet(c, A, re));
   $$('[data-site]', el).forEach(b => { b.onclick = e => { if (!e.target.closest('[data-stop]')) siteSheet(S.get(b.dataset.site), names, re); }; b.onkeydown = e => { if (e.key === 'Enter') b.onclick(e); }; });

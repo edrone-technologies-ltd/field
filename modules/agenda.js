@@ -2,6 +2,7 @@
 // מקור אחד לכרטיס "היום שלי" בבית (עובד ומנהל) ולמסך המלא (#/my, ולעובד גם הלשונית לו״ז).
 // בלי RPC חדש: שלוש קריאות במקביל, כל אחת דרך ה-RLS הקיים (רק השורות שלי). בלי קליטה — מהמטמון של הפעם האחרונה.
 import { sb, state, cache, $, $$, esc, icon, isoDay, dm, HE_DOW, HE_D1 } from '../lib/core.js';
+import { pplBtn } from '../lib/people.js';
 import { myDays, dayRow, needsOk, bindConfirm, pendingConfirms, fillGlance, meOn, PQ } from './home.js';
 import { isNight, nightRange } from '../lib/night.js';
 
@@ -69,7 +70,7 @@ function row(it, full = false) {
   if (it.k === 'w' && full) return dayRow(it.w, new Map(), full === 'c', true);   // יום שטח במסך המלא: אישור הגעה, צוות ותחזית — אותה שורה של הלו״ז
   const box = (b, s, tone = '') => `<span class="agt ${tone}"><b>${b}</b><small>${s}</small></span>`;
   if (it.k === 'w') { const w = it.w, p = w.projects || {};
-    return `<a class="lrow slim" href="#/day/${w.id}">${box(w.report_time ? ltr(hm(w.report_time)) : '—', 'יציאה')}<span class="grow"><b>${bd(p.name || 'יום שטח')}</b><small>${[w.kind === 'report' ? 'סיכום היום' : 'יום שטח', isNight(w) ? ltr(esc(nightRange(w))) : '', w.crew_lead_id === state.user.id ? 'ראש צוות' : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }
+    return `<a class="lrow slim" href="#/day/${w.id}">${box(w.report_time ? ltr(hm(w.report_time)) : '—', 'יציאה')}<span class="grow"><b>${bd(p.name || 'יום שטח')}</b><small>${[w.kind === 'report' ? 'סיכום היום' : 'יום שטח', isNight(w) ? ltr(esc(nightRange(w))) : '', w.crew_lead_id === state.user.id ? 'ראש צוות' : ''].filter(Boolean).join(' · ')}</small></span>${pplBtn(w.project_id, p.name)}<span class="chev">${icon('chev', 18)}</span></a>`; }
   if (it.k === 'v') { const v = it.v;
     return `<a class="lrow slim" href="${esc(it.href)}">${box(v.visit_time ? ltr(hm(v.visit_time)) : '—', 'סיור')}<span class="grow"><b>${bd(v.name || '')}</b><small>${['סיור אפיון', v.address ? bd(v.address) : ''].filter(Boolean).join(' · ')}</small></span><span class="chev">${icon('chev', 18)}</span></a>`; }
   const x = it.x, where = x.projects?.name || x.sites?.name || '';

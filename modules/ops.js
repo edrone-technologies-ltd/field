@@ -2,6 +2,7 @@
 // סדר קבוע: מדדים · דורש טיפול (רשימה אחת) · לאישורך · היום בשטח · מחר · המשימות שלי · אתמול.
 // היום ומחר בשטח (צוות, מי החתים, מי אישר הגעה, מזג אוויר) · בעיות (מחושבות מהנתונים, שבוע קדימה) · לאישורך (תיקוני שעות, היעדרויות, בקשות למשרד, רכש).
 import { sb, state, isManager, $, $$, esc, icon, isoDay, dm, HE_D1, HE_DOW, toast, ask, confirmBox, timeAgo, can, initials, sheet, leadMark, shortName, dayLabel, haptic } from '../lib/core.js';
+import { pplBtn } from '../lib/people.js';
 import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { act } from '../lib/track.js';
 import { mon } from '../lib/core.js';
@@ -130,12 +131,7 @@ export async function renderOps(el) {
   const D14 = new Date(Date.now() - 14 * 864e5).toISOString(), miss = missAll.filter(m => m.created_at >= D14), inCrit = new Set(crit.map(i => i.id));
   const OLD = [...(issAll || []).filter(i => !inCrit.has(i.id)).map(i => ({ id: i.id, tb: 'issues', at: i.created_at, t: i.body, p: i.projects?.name, h: i.work_day_id ? '#/day/' + i.work_day_id : i.project_id ? '#/p/' + i.project_id : '' })),
     ...missAll.filter(m => m.created_at < D14).map(m => ({ id: m.id, tb: 'missing_items', at: m.created_at, t: 'חסר: ' + m.item + (m.qty > 1 ? ' ×' + m.qty : ''), p: m.work_days?.projects?.name, h: m.work_day_id ? '#/day/' + m.work_day_id : '' }))].sort((a, b) => a.at < b.at ? 1 : -1);
-  if (OLD.length) issues.push({ tone: 'warn', ic: 'alert', t: OLD.length === 1 ? 'תקלה או חוסר פתוח' : `${OLD.length} תקלות וחוסרים פתוחים`, s: 'לסמן מה טופל', act: () => sheet(`<h3>תקלות וחוסרים פתוחים</h3><div class="list">${OLD.map((o, i) => `<div class="lrow"><a class="grow old-a"${o.h ? ` href="${o.h}" data-close` : ''}><b>${esc(o.t)}</b><small>${esc([shortName(o.p || ''), timeAgo(o.at)].filter(Boolean).join(' · '))}</small></a><button type="button" class="btn ghost sm" data-old="${i}">טופל</button></div>`).join('')}</div>
-      <div class="row-btns"><button class="btn primary" data-close>סיום</button></div>`, (s2, close) => { let left = OLD.length;
-      $$('[data-old]', s2).forEach(b => b.onclick = async () => { const o = OLD[+b.dataset.old]; b.disabled = true;
-        const { error } = o.tb === 'issues' ? await sb.from('issues').update({ status: 'closed', resolution: 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() }).eq('id', o.id) : await sb.from('missing_items').update({ status: 'handled' }).eq('id', o.id);
-        if (error) { b.disabled = false; return toast(errText(error), 3000, 'error'); }
-        b.closest('.lrow').remove(); haptic('success'); if (!--left) { close(); renderOps(el); } else toast('סומן', 1200, 'success'); }); }) });
+  if (OLD.length) issues.push({ tone: 'warn', ic: 'alert', t: OLD.length === 1 ? 'תקלה או חוסר פתוח' : `${OLD.length} תקלות וחוסרים פתוחים`, s: OLD.length === 1 ? OLD[0].t : 'לסמן מה טופל', href: '#/issues' });
   // חסר בשטח: קבוצה לכל יום שטח. "סופק" לכל פריט, או הכל בלחיצה
   [...new Map(miss.map(m => [m.work_day_id, miss.filter(x => x.work_day_id === m.work_day_id)])).values()].forEach(ms => { const wd = ms[0].work_days, it = m => m.item + (m.qty > 1 ? ' ×' + m.qty : '');
     const mark = async ids => { const { error } = await sb.from('missing_items').update({ status: 'handled' }).in('id', ids); if (error) { toast(errText(error)); return false; } return true; };
@@ -207,7 +203,7 @@ export async function renderOps(el) {
     const fixIt = nc && w.status === 'planned', tag = fixIt ? 'button' : 'a';   // מישהו לא יגיע → הלחיצה פותחת ישר את ניהול היום
     const plan = !fixIt && w.status === 'planned' && w.day > t;   // מחר: עיפרון בשורה = צוות ושעות, בלי להיכנס ליום
     const row = `<${tag} class="${plan ? 'grow dr-a' : 'lrow'}" ${fixIt ? `type="button" data-da="${w.id}"` : `href="#/day/${w.id}"`}><span class="timebox"><b>${w.report_time ? w.report_time.slice(0, 5) : '—'}</b></span><span class="grow"><b>${esc(shortName(w.projects?.name))}${nightTag(w)}</b><small>${ppl.map(u => (cc(u) ? `<s>${esc(name(u))}</s>` : esc(name(u))) + (u === w.crew_lead_id ? leadMark() : '')).join(' · ') || 'לא שובץ צוות'}</small>
-      <span class="tags">${LIVE[w.status] ? `<span class="pill ${w.status === 'done' ? 'ok' : w.status === 'issue' ? 'bad' : 'lime'}">${LIVE[w.status]}</span>` : ''}${w.projects?.site_id && w.status === 'planned' ? `<span data-wx="${w.projects.site_id}|${wxKey(w)}"></span>` : ''}${nc ? `<span class="pill bad">${nc > 1 ? nc + ' לא יגיעו' : 'לא יגיע'}</span>` : ''}${miss ? `<span class="pill warn">${miss} ${isCurrent(w, t) ? 'לא החתימו' : 'לא אישרו'}</span>` : ''}</span></span></${tag}>`;
+      <span class="tags">${LIVE[w.status] ? `<span class="pill ${w.status === 'done' ? 'ok' : w.status === 'issue' ? 'bad' : 'lime'}">${LIVE[w.status]}</span>` : ''}${w.projects?.site_id && w.status === 'planned' ? `<span data-wx="${w.projects.site_id}|${wxKey(w)}"></span>` : ''}${nc ? `<span class="pill bad">${nc > 1 ? nc + ' לא יגיעו' : 'לא יגיע'}</span>` : ''}${miss ? `<span class="pill warn">${miss} ${isCurrent(w, t) ? 'לא החתימו' : 'לא אישרו'}</span>` : ''}</span></span>${pplBtn(w.project_id, w.projects?.name)}</${tag}>`;
     return plan ? `<div class="lrow dr">${row}<button type="button" class="hbtn" data-da="${w.id}" aria-label="שינוי צוות ושעות">${icon('pen', 18)}</button></div>` : row; };
 
   // ---- השבוע במבט אחד: 7 ימים, כמה ימי שטח וצבע לפי הבעיה הכי חמורה. לחיצה = היום הזה (בעיות + ימי שטח + שיבוץ) ----

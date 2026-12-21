@@ -12,8 +12,10 @@ import { sb, state, can, isManager, cache, enqueue, signedUrls, covers, coverArt
 const ARCHIVE = 'group_mm5052gw';
 const ADMIN = () => can('finance');   // סכומים (מחיר, עלות, הוצאות) — 234: can_see_money() = שותף פעיל. לא admin שאינו שותף, לא מנהל תפעול
 // rc180: התוויות שאפשר לבחור (אותה רשימה כמו project_set_status בשרת, db/250)
-const ST_ALL = ['קביעת מועד', 'אושר מול לקוח', 'תואם - ממתין לביצוע', 'בביצוע', 'תקוע', 'הסתיים — להוצאת חשבונית', 'הסתיים — ממתין לתשלום', 'שולם ✓', 'פיילוט הסתיים'];
-const TONE = { 'בביצוע': 'lime', 'תקוע': 'bad', 'הסתיים — ממתין לתשלום': 'ok', 'הסתיים — להוצאת חשבונית': 'ok' };   // שלבי עבודה = אפור
+const ST_ALL = ['קביעת מועד', 'אושר מול לקוח', 'תואם - ממתין לביצוע', 'בביצוע', 'תקוע', 'הסתיים — להוצאת חשבונית', 'הסתיים — חשבונית לשליחה', 'הסתיים — ממתין לתשלום', 'שולם ✓', 'פיילוט הסתיים'];
+// 478: סטטוס "גמור" לעבודה שלא נסגרה סוגר אותה (ימים מתוכננים יורדים). כך מעדכנים למצב האמיתי בלי לעבור את שלבי התפעול
+const ST_FIN = new Set(['הסתיים — להוצאת חשבונית', 'הסתיים — חשבונית לשליחה', 'הסתיים — ממתין לתשלום', 'שולם ✓', 'פיילוט הסתיים']);
+const TONE = { 'בביצוע': 'lime', 'תקוע': 'bad', 'הסתיים — ממתין לתשלום': 'ok', 'הסתיים — להוצאת חשבונית': 'ok', 'הסתיים — חשבונית לשליחה': 'warn' };   // שלבי עבודה = אפור
 const T_STATUS = { todo: ['לביצוע', ''], in_progress: ['בעבודה', 'lime'], done: ['בוצע', 'ok'], blocked: ['נתקע', 'bad'], dropped: ['בוטל', ''] };
 const NEXT = { todo: 'in_progress', in_progress: 'done', done: 'todo', blocked: 'in_progress', dropped: 'todo' };
 const KIND_HE = { equipment: 'ציוד', site: 'אתר', safety: 'בטיחות', near_miss: 'כמעט תאונה', other: 'אחר' };
@@ -146,10 +148,10 @@ export async function renderProject(el, id, tab = 'o') {
   const showSpec = p.site_id && (M || can('specs'));
   const BG = p.client_id && (seesMoney() || hasSales());   // v183: רקע על הלקוח — שותפים ומכירות (it-security: לא למנהל תפעול, הסינון של כסף בטקסט חופשי הוא הערכה)
   el.innerHTML = `<div class="pj">
-    <header class="phead pjhead">${backBtn('#/projects')}<span class="grow"><h1>${esc(p.name)}</h1><small class="pjsub">${esc([p.client_name, p.service].filter(Boolean).join(' · '))}</small></span>
-      <button type="button" class="hbtn" id="pjnew" aria-label="חדש">${icon('plus', 22)}</button></header>
+    <header class="phead pjhead">${backBtn('#/projects')}<span class="grow"><h1>${esc(p.name)}${M || isPartner() ? ` <button type="button" class="hbtn sm" id="pjren" aria-label="שינוי שם">${icon('pen', 16)}</button>` : ''}</h1><small class="pjsub">${esc([p.client_name, p.service].filter(Boolean).join(' · '))}</small></span>
+      <button type="button" class="hbtn" data-ppl="${p.id}" aria-label="אנשי קשר">${icon('users', 20)}</button><button type="button" class="hbtn" data-forms="project:${p.id}" aria-label="טופס">${icon('clipboard', 20)}</button><button type="button" class="hbtn" id="pjnew" aria-label="חדש">${icon('plus', 22)}</button></header>
     ${BG ? '<div id="pjbg"></div>' : ''}
-    <div class="pjstat" id="pjstat"></div>
+    <div class="pjstat" id="pjstat"></div><div id="pjfm"></div>
     <div class="pjcnt" id="pjcnt"></div>
     <div class="pjgrid">
       <div class="pjcol stack" id="pjmain">
@@ -167,6 +169,7 @@ export async function renderProject(el, id, tab = 'o') {
       </div>
       <div class="pjcol stack" id="pjdays"></div>
     </div></div>`;
+  import('../lib/forms.js').then(m => m.formsBox($('#pjfm', el), 'project', p.id)).catch(() => {});   // 470
   import('../lib/waiting.js').then(m => m.nowStrip($('#pjstat', el), { project: id })).catch(() => {});   // 458: איפה זה עומד
   // צ׳אט: כמה לא נקראו (צוות שטח + לפני ביצוע של האתר)
   import('./chat.js').then(async m => { const n = m.unreadOf(await m.workUnread(), { project: p }); const b = $('#fchatb', el); if (n && b) b.innerHTML = m.ubadge(n); }).catch(() => {});
@@ -335,6 +338,9 @@ export async function renderProject(el, id, tab = 'o') {
   let SIGNED = !!D.days.some(d => d.signoff);
   // דוחות יומיים ישנים (מלפני ימי השטח באפליקציה) = ימי עבודה שבוצעו
   const legacyReps = () => { const pushed = new Set(D.days.map(d => d.monday_item_id).filter(Boolean)), L = live(); return D.reps.filter(r => !pushed.has(r.monday_item_id) && !L.some(d => d.day === r.report_date)); };
+  { const rb = $('#pjren', el); if (rb) rb.onclick = () => import('../lib/rename.js').then(m => m.renameItem('project', id, p.name)).then(v => { if (v) { p.name = v; const h = $('.pjhead h1', el); if (h) h.firstChild.textContent = v + ' '; } }); }   // 479
+  let AIR = null;   // 477: אזור מוגבל לטיסה. נטען פעם אחת, אחרי הציור הראשון
+  if (p.site_id) sb.rpc('airspace_gate', { p_site: p.site_id }).then(({ data: g }) => { if (g?.restricted && el.isConnected) { AIR = g; drawStatus(); } }, () => {});
   function drawStatus() {
     const work = live().filter(d => isWorkDay(d)), lg = legacyReps().length, doneW = work.filter(isPast).length + lg, up = upcoming(), nx = up[0], tot = work.length + lg;
     const cur = Math.min(tot, doneW + (up.some(d => isWorkDay(d)) ? 1 : 0));
@@ -345,14 +351,28 @@ export async function renderProject(el, id, tab = 'o') {
     const dayTxt = tot ? (doneW >= tot ? (tot === 1 ? 'יום העבודה בוצע' : `${mono(String(tot))} ימי עבודה בוצעו`) : `יום ${mono(String(cur))} מתוך ${mono(String(tot))} ימי עבודה`) : '';
     $('#pjstat', el).innerHTML = `${tot ? ring(Math.round(Math.min(doneW, tot) / tot * 100), { size: 44, stroke: 5, label: `${Math.min(doneW, tot)} מתוך ${tot} ימי עבודה בוצעו` }) : ''}${p.engagement === 'פיילוט' ? '<b class="sttxt pilot">פיילוט</b>' : ''}${pill}
       ${dayTxt ? `<button type="button" class="slink" data-goday="${curDay?.id || ''}">${dayTxt}</button>` : ''}
+      ${AIR ? `<a class="slink ${AIR.ok ? '' : 'strong'}" href="#/air/${p.site_id}">${icon(AIR.ok ? 'check' : 'alert', 15)} אזור מוגבל · ${esc(AIR.s)}</a>` : ''}
+      ${p.status_label === 'הסתיים — חשבונית לשליחה' && isPartner() ? '<button type="button" class="slink strong" id="pjsent">החשבונית נשלחה ללקוח</button>' : ''}
       ${nx ? `<a class="slink strong" href="#/day/${nx.id}">${nx.day === T0 ? 'היום' : 'הבא: ' + esc(dayLabel(nx.day))}${nx.report_time ? ', יציאה ' + mono(nx.report_time.slice(0, 5)) : ''}${nx.site_arrival ? ' · באתר ' + mono(nx.site_arrival.slice(0, 5)) : ''}</a>` : ''}`;
     const g = $('[data-goday]', el); if (g) g.onclick = () => focusDay(g.dataset.goday);
     const st = $('[data-setst]', el); if (st) st.onclick = () => sheet(`<h3>סטטוס הפרויקט</h3><div class="list">${ST_ALL.map(x => `<button type="button" class="lrow" data-st="${esc(x)}"><b class="grow">${esc(x)}</b>${p.status_label === x ? `<span class="pill ok">${icon('check', 16)}</span>` : ''}</button>`).join('')}</div><button class="btn ghost block" data-close>סגירה</button>`, (s, close) => {
       $$('[data-st]', s).forEach(y => y.onclick = async () => {
         if (!navigator.onLine) return toast('שינוי סטטוס רק עם קליטה', 2400, 'error');
-        const { data: r, error } = await sb.rpc('project_set_status', { p: id, label: y.dataset.st });
+        const lab = y.dataset.st; let reason = null;
+        if (ST_FIN.has(lab) && !p.closed_summary) {   // 478: מה ייסגר, לפני שסוגרים
+          const { data: pv } = await sb.rpc('project_set_status_preview', { p: id }).then(r => r, () => ({}));
+          const n = pv?.days || 0;
+          reason = await ask(lab, { multiline: true, ok: 'לעדכן', placeholder: 'למשל: בוצע ב-10/12, החשבונית הונפקה',
+            hint: `העבודה תיסגר עכשיו, בלי לעבור את שלבי התפעול${n ? `. ${n === 1 ? 'יום מתוכנן אחד יורד' : n + ' ימים מתוכננים יורדים'}` : ''}. מה קרה בפועל?` });
+          if (!reason) return;
+        }
+        const { data: r, error } = await sb.rpc('project_set_status', reason ? { p: id, label: lab, reason } : { p: id, label: lab });
         if (error || !r?.ok) return toast(r?.reason === 'monday_on' ? 'הסטטוס מתעדכן ממאנדי' : 'לא נשמר — נסו שוב', 2400, 'error');
-        p.status_label = y.dataset.st; close(); toast('עודכן'); refresh(); }); });
+        p.status_label = lab; close(); toast(r.closed ? 'עודכן · העבודה נסגרה' : 'עודכן'); refresh(); }); });
+    // 478: חשבונית שהונפקה ולא נשלחה
+    const snt = $('#pjsent', el); if (snt) snt.onclick = () => { const td = isoDay(); sheet(`<h3>החשבונית נשלחה ללקוח</h3><label class="field">תאריך השליחה<input type="date" id="snd" value="${td}" max="${td}"></label><div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="snok">נשלחה</button></div>`, (s3, c3) => {
+      $('#snok', s3).onclick = async ev => { const k = ev.currentTarget; k.disabled = true; const { error: e } = await sb.rpc('invoice_mark_sent', { p_project: id, p_on: $('#snd', s3).value || td }).then(r => r, z => ({ error: z }));
+        if (e) { k.disabled = false; return toast(e.message || 'לא נשמר', 3000, 'error'); } c3(); toast('נשלחה · ממתין לתשלום', 1800, 'success'); p.status_label = 'הסתיים — ממתין לתשלום'; refresh(); }; }); };
     const C = counts(), ns = nextStep();
     const cnt = (k, n, t, tone) => n ? `<button type="button" class="cnt ${tone}" data-cnt="${k}"><b>${mono(String(n))}</b><span>${t}</span></button>` : `<div class="cnt zero"><b>${mono('0')}</b><span>${t}</span></div>`;   // 0 = אין מקור ללחוץ אליו → טקסט
     $('#pjcnt', el).innerHTML = `${cnt('issue', C.issueN, C.issueN > C.issue ? `תקלות · ${mono(String(C.issue))} נושאים` : 'תקלות', 'bad')}${cnt('miss', C.miss, 'חוסרים', 'warn')}${cnt('task', C.task, 'משימות', 'blue')}

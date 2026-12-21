@@ -114,11 +114,12 @@ function render(box, D, ctx, id, reload) {
   if (!n && !G.length && !(D.lead_ids || []).length) { box.innerHTML = ''; return; }
   const meta = [Q.length && `${Q.length} הצעות`, S.length && `${S.length} אפיונים`, P.length && `${P.length} פרויקטים`, L.length && `${L.length} לידים`].filter(Boolean).join(' · ');
   box.innerHTML = `${sug}<details class="fold sx-z li-all"><summary><span class="sh">כל המידע</span><span class="fmeta">${esc(meta)}</span></summary>
-    ${list('quotes', 'הצעות', Q.map(q => quoteRow(q, ctx)))}${list('surveys', 'אפיונים', S.map(surveyRow))}${list('projects', ctx === 'lead' ? 'פרויקטים באתר ובלקוח' : 'פרויקטים', P.map(projRow))}
+    ${list('quotes', 'הצעות', Q.map(q => quoteRow(q, ctx)))}${ctx === 'lead' && D.decide && Q.some(q => q.self && q.doc) ? '<button type="button" class="chip sm nh-b" data-nh>הצעה לא של הליד הזה?</button>' : ''}${list('surveys', 'אפיונים', S.map(surveyRow))}${list('projects', ctx === 'lead' ? 'פרויקטים באתר ובלקוח' : 'פרויקטים', P.map(projRow))}
     ${list('leads', ctx === 'lead' ? 'לידים קודמים' : 'לידים', L.map(leadRow))}<div class="li-files"></div></details>`;
   files(box.querySelector('.li-files'), D.lead_ids);
   box.onclick = async ev => {
     const m = ev.target.closest('[data-more]'); if (m) { m.previousElementSibling.hidden = false; m.remove(); return; }
+    if (ev.target.closest('[data-nh]')) { const m2 = await import('../lib/quotefix.js'); m2.notHere(id, Q.filter(q => q.self && q.doc).map(q => ({ doc: q.doc, t: ['הצעה ' + (q.no || ''), q.amt != null ? '₪' + Math.round(Number(q.amt)).toLocaleString('he-IL') : '', yr(q.date)].filter(Boolean).join(' · ') })), reload); return; }   // 474
     const h = ev.target.closest('[data-href]'); if (h) { location.hash = h.dataset.href; return; }
     const sv = ev.target.closest('[data-sv]'); if (sv) { surveyFull(S[+sv.dataset.sv]); return; }
     const ok = ev.target.closest('[data-ok]'); if (!ok) return;

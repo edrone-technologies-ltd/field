@@ -216,7 +216,8 @@ export async function renderDay(el, id) {
       ${logi().length && !opsStrip() ? `<section><h3 class="sh">לפני היציאה</h3><div class="list">${logi().map(l => `<div class="lrow info"><span class="grow">${esc(l)}</span></div>`).join('')}</div></section>` : ''}
       ${dayList().length ? `<section id="dtasks"><div class="sh-row"><h3 class="sh">משימות היום</h3>${planOk() ? `<a class="more" href="#/plan/${P.id}">תכנית עבודה</a>` : ''}</div><div class="list">${dayList().map(t => { const go = planOk() && t.day_no; return `<${go ? `a href="#/plan/${P.id}"` : 'div'} class="lrow"><span class="grow"><b>${esc(tTitle(t))}</b>${t.risk ? `<small class="issue">${esc(t.risk)}</small>` : ''}${t.instructions ? `<small>${esc(noMoney$(t.instructions))}</small>` : ''}</span>${t.phase ? `<span class="pill">${esc(t.phase)}</span>` : ''}${go ? `<span class="chev">${icon('chev', 16)}</span>` : ''}</${go ? 'a' : 'div'}>`; }).join('')}</div></section>` : ''}
       ${canClose() && !isCoord(D.day) && TT.sun ? sunCard() : ''}
-      ${contactCard(site.contact_name, site.contact_phone)}
+      ${P.id ? `<button type="button" class="btn block" data-ppl="${P.id}">${icon('users', 18)} אנשי קשר במתחם</button>` : contactCard(site.contact_name, site.contact_phone)}
+      <button type="button" class="btn ghost block" data-forms="day:${D.day.id}">${icon('clipboard', 18)} משהו השתנה? למלא טופס</button>
       ${site.map_path ? '<div class="card sitemap compact" id="daymap"></div>' : ''}`;
   }
   // משימות היום בסקירה — בלי ההכנות שכבר מופיעות לסימון ב"לפני היציאה"
@@ -401,7 +402,8 @@ export async function renderDay(el, id) {
       ${secs().map(pulseCard).join('')}
       ${opsStrip(true)}
       ${isWorkDay(D.day) ? baBlock({ after: false }) : ''}
-      ${contactCard(site.contact_name, site.contact_phone)}`;
+      ${P.id ? `<button type="button" class="btn block" data-ppl="${P.id}">${icon('users', 18)} אנשי קשר במתחם</button>` : contactCard(site.contact_name, site.contact_phone)}
+      <button type="button" class="btn ghost block" data-forms="day:${D.day.id}">${icon('clipboard', 18)} משהו השתנה? למלא טופס</button>`;
   }
   function sWork() {
     const L = dayList(), done = L.filter(t => t.status === 'done').length, tot = L.filter(t => t.status !== 'dropped').length;
@@ -457,7 +459,9 @@ export async function renderDay(el, id) {
     const m = [];
     // יום טסטים/תיאום/הכנה: סגירה פשוטה — בלי תמונת אחרי וגלונים (שעות וחתימה — כרגיל)
     if (isWorkDay(D.day) && !light() && !D.photos.some(p => p.kind === 'after')) m.push(['תמונת אחרי', 'label.addph:has(input[data-kind="after"])']);
-    if (isWorkDay(D.day) && C.gallons == null) m.push(['גלונים', '#gal']);
+    // יום ניסוי: רק אם נבחר חומר בפועל. בלי זה הוא יוצא מהמחסן ולא יורד מהמלאי (Mall 7, 14/12)
+    const picked = D.local.close?.material, tested = !isWorkDay(D.day) && !isCoord(D.day) && !!picked && picked !== 'מים בלבד';
+    if ((isWorkDay(D.day) || tested) && C.gallons == null) m.push(['גלונים', '#gal']);
     if ((REPORT || (dry() && !isNight(D.day))) && C.start >= C.end) m.push(['שעות התחלה/סיום', '#re']);
     const noH = crewRows().filter(c => C.hours[c.user_id] == null);
     if (noH.length) m.push([noH.length === 1 ? `שעות · ${(noH[0].profiles?.full_name || '').split(' ')[0]}` : 'שעות צוות', noH.map(c => `.hrs[data-u="${c.user_id}"]`).join(',')]);
@@ -1048,6 +1052,10 @@ export async function renderDay(el, id) {
           if (orig) await addFieldPhoto(orig, { kind: 'issue', work_day_id: D.day.id, project_id: D.day.project_id, issue_id: row.id, ...fk, caption: 'מקור' }); } catch { phErr = true; }
         if (crit) await save('work_days', { status: 'issue' });
         close(); phErr ? toast('התקלה דווחה · התמונה לא נשמרה', 4000, 'warn') : toast(sentTxt('התקלה דווחה למשרד')); draw();
+        // העבודה נעצרה (470): התקלה לבדה לא קבעה יום השלמה ולא עדכנה את הלקוח. שאלה אחת, והטופס כבר מלא
+        if (crit) { const what = kind === 'רחפן' || row.kind === 'equipment' ? 'תקלה בציוד' : row.kind === 'safety' ? 'עצרו אותנו על בטיחות' : null, m = await import('../lib/forms.js').catch(() => null);
+          if (m && await confirmBox('העבודה נעצרה. עוצרים להיום?', { body: 'התפעול יקבל משימה לקבוע יום השלמה, והלקוח יעודכן.', ok: 'עוצרים להיום' }))
+            await m.fillForm('field_change', 'day', D.day.id, { ...(what ? { what } : {}), effect: 'עוצרים להיום', detail: body }) || toast('הטופס לא נטען. התקלה נשמרה', 3500, 'warn'); }
       };
     });
   }

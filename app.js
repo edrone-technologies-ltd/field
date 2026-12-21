@@ -26,10 +26,10 @@ const TABS = [
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
 const REP_TABS = [{ k: 'sales', t: 'מכירות', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['flow', 'sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
+const REP_OK = new Set(['forms', 'form', 'flow', 'sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['flow', 'auto', 'logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
+const WITH_NAV = new Set(['forms', 'money', 'invoice', 'air', 'issues', 'flow', 'auto', 'logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -92,6 +92,7 @@ function renderMenu() {
       ['#/hours', 'clock', 'השעות שלי', 'כניסה, יציאה ובקשות תיקון'],
       ['#/myfile', 'file', 'התיק שלי', 'תלושים ומסמכים'],
       ['#/expenses', 'receipt', 'הוצאות', 'דלק, חניה, אוכל ולינה'],
+      ['#/forms', 'clipboard', 'טפסים', isManager() ? 'מה בטיפול, ובניית טופס' : 'למלא ולראות מה קורה עם זה'],   // 470
       ['#/news', 'inbox', 'עדכוני הנהלה', 'עדכונים והוקרה'],
       !isManager() && ['#/requests', 'send', 'בקשה למשרד', 'שכר, ציוד, מסמכים'],
       p.role !== 'admin' && myRepKnown() && ['#/myreports', 'bug', 'הדיווחים שלי', 'בעיות באפליקציה ששלחתי'],   // רק כשיש (שותפים: דיווחי תקלות)
@@ -118,6 +119,7 @@ function renderMenu() {
       isManager() && ['#/compliance', 'shield', 'תוקף ותעודות', 'רישיונות, תעודות, ביטוח וטיפולים'],
       hasSales() && ['#/sales', 'activity', 'מכירות', 'לידים, הצעות ולקוחות'],   // שותפים ואיש מכירות (my_sales_access), לא כל admin
       isPartner() && ['#/bids', 'report', 'מכרזים ומענקים', 'מכרזים, מענקים ומועדי הגשה'],
+      isPartner() && ['#/money', 'cash', 'כסף שצריך להיכנס', 'תשלומים באיחור וחשבוניות לקשר'],   // 472
       can('finance') && ['#/costs', 'cash', 'עלויות', 'עלות לכל יום שטח ולפרויקט'],
       hasSales() && ['#/decks', 'send', 'מצגות', 'מי פתח, מתי ובאילו שקפים'],   // איש מכירות: המצגות שהשרת מתיר לו
       state.profile.role === 'admin' && ['#/activity', 'clock', 'פעילות', 'מי מחובר ומה קורה'],
@@ -129,7 +131,7 @@ function renderMenu() {
     ]],
   ].map(([t, r]) => [t, r.filter(Boolean)]).filter(([, r]) => r.length);
   const lean = isLeanRep();
-  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי'], ['#/flow', 'clipboard', 'איפה כל עבודה עומדת', 'הלידים שלי, עד התשלום']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
+  if (lean) groups.splice(0, groups.length, ...(hasSales() ? [['משותף', [['#/clients', 'folder', 'לקוחות', 'הלקוחות שלי'], ['#/flow', 'clipboard', 'איפה כל עבודה עומדת', 'הלידים שלי, עד התשלום'], ['#/forms', 'clipboard', 'טפסים', 'שינוי בתשלום, תיקון ומה שקורה איתם']]]] : []));   // איש מכירות: לידים ומצגות כבר בלשוניות. כאן תיק הלקוח, פרופיל, התראות, יציאה וגרסה
   // שותף: ~27 אריחים. בראש מה שבשימוש (ביקורת 07/12, 60 יום); השאר מקופל ב"ניהול ועוד". שום אריח לא הוסר
   const TOP = new Set(['#/my', '#/specs', '#/sales', '#/decks', '#/attendance', '#/kb', '#/clients', '#/equipment', '#/purchase']);
   let more = [], moreT = 'ניהול ועוד';
@@ -422,6 +424,12 @@ async function routeInner() {
     case 'mgmt': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderMgmt(app);
     case 'auto': if (!isPartner()) return deny(); return (await import('./modules/auto.js')).renderAuto(app);   // 458: מה קורה לבד
     case 'flow': return (await import('./modules/flow.js')).renderFlow(app, h[1]);   // 459: לוח העבודה לפי מצב (השרת אוכף מי רואה מה)
+    case 'air': return (await import('./modules/airspace.js')).renderAirspace(app, h[1]);   // 477: אזור מוגבל לטיסה (השרת בודק הרשאה)
+    case 'invoice': if (!isPartner()) return deny(); return (await import('./modules/invoice.js')).renderInvoice(app, h[1]);   // 471: הכנת חשבונית
+    case 'money': if (!isPartner()) return deny(); return (await import('./modules/money.js')).renderMoney(app, h[1]);   // 472: מה לגבות ומה לקשר
+    case 'forms': return (await import('./modules/forms.js')).renderForms(app, h[1], h[2]);   // 470: טפסים (השרת אוכף מי רואה מה)
+    case 'form': { const m = await import('./modules/forms.js'); return h[1] === 'new' ? m.renderFill(app, h[2], h[3], h[4]) : m.renderSub(app, h[1]); }
+    case 'issues': if (!isManager()) return deny(); return (await import('./modules/issues.js')).renderIssues(app);   // 468: תקלות וחוסרים פתוחים
     case 'sreq': return (await import('./modules/survey-req.js')).renderSurveyQueue(app);   // 393: בקשות אפיון (המאשר: שותף / ops_survey_notify — השרת אוכף)
     case 'branches': if (!isPartner()) return deny(); return (await import('./modules/mgmt.js')).renderBranches(app);
     case 'ops': return (await import('./modules/ops.js')).renderOps(app);
@@ -645,6 +653,12 @@ initNav();
   addEventListener('pageshow', () => setTimeout(heal, 300));
   setTimeout(heal, 500);
 }
+// אנשי קשר מכל שורה (469): נתפס לפני הקישור / הכפתור של השורה עצמה
+// טופס מכל חלון (470): data-forms="ctx:ref"
+addEventListener('click', e => { const b = e.target.closest?.('[data-forms]'); if (!b) return; e.preventDefault(); e.stopPropagation(); haptic('tap'); const [c, r] = b.dataset.forms.split(':'); import('./lib/forms.js').then(m => m.chooseForm(c, r)).catch(er => { noteErr(er); toast('לא נפתח — נסו שוב'); }); }, true);
+const ppl = e => { const b = e.target.closest?.('[data-ppl]'); if (!b || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); e.stopImmediatePropagation(); haptic('tap'); import('./lib/people.js').then(m => m.peopleSheet(b.dataset.ppl)); };
+document.addEventListener('click', ppl, true); document.addEventListener('keydown', ppl, true);
 document.addEventListener('click', e => {
   const a = e.target.closest('a.back'); if (!a || e.defaultPrevented || a.dataset.hard) return;
   e.preventDefault(); if (a.dataset.up) goUp(a.getAttribute('href')); else goBack(a.getAttribute('href') || '#/');   // data-up: חזרה למסך האב (יום שטח → הפרויקט), גם כשהגיעו מהבית

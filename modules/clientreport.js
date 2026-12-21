@@ -6,6 +6,10 @@ import { draftSend } from '../lib/clientmsg.js';
 import { shareIcon, shareFile, sharePrint, pdfFrom } from '../lib/share.js';
 import { terms, serviceOf, siteCtx, fixWorks, cleanPlace, isPilot } from '../lib/service.js';
 import { visitDefault, visitPhotos } from './visits.js';
+import { staffNames, isStaffSigner } from '../lib/signer.js';
+// מה שהצוות כתב ומעיד שמשהו השתבש: מי שמאשר חייב לראות את זה לפני שהדוח אומר ללקוח "הכול בוצע"
+const TROUBLE = /נזק|נפגע|פגיע|פיגמנט|שבור|נשבר|סדק|כתם|שריט|לא התקבל|לא הצליח|תוצאה לא|יש לבצע תיקון|לתיקון/;
+const ownWords = s => String(s || '').split('\n').filter(l => l.trim() && !/^(תמונות|שעות|אישור לקוח|חסר|למחר|נשאר פתוח|בתהליך|הושלם|בוצע \d)/.test(l.trim()) && !/^[^·]{2,20}( · [\d.]+ גלונים)?$/.test(l.trim())).join('\n').trim();
 
 // עוטפים רצפים לטיניים/מספריים בטקסט הגולמי ורק אז מבריחים — אחרת ישות כמו &quot; נחתכת (בע&quot;מ)
 const bdi = t => String(t ?? '').split(/([+−~≤≥]?[0-9A-Za-z][0-9A-Za-z.,%°~+−≤≥–—/ -]*[0-9A-Za-z%°])/g).map((x, i) => i % 2 ? `<bdi dir="ltr">${esc(x)}</bdi>` : esc(x)).join('');
@@ -244,7 +248,7 @@ export async function renderClientReport(el, pid) {
   if (!p) { el.innerHTML = `<header class="phead">${backBtn('#/')}<h1>דוח ללקוח</h1></header><div class="empty-line">הפרויקט לא נמצא</div>`; return; }
   // דוחות ביקור (מנהלים — RLS) → "סיכום הפיילוט" / "ממצאי ביקור"; השירות קובע את השפה של כל הדוח
   const visits = await q(sb.from('project_visits').select('id,kind,visit_date,findings,summary,summary_client').eq('project_id', pid).order('visit_date'));
-  const t = await svcFor(p, visits), fw = l => fixWorks(l, t);
+  const [t, staff] = await Promise.all([svcFor(p, visits), staffNames()]), fw = l => fixWorks(l, t).filter(w => w !== 'אחר');   // "אחר" = לא נבחר סוג עבודה. לא כותבים את זה ללקוח
   const pilot = isPilot(p, visits.flatMap(vText));
   // החתימה האחרונה קובעת את ברירת המחדל (ימים, תמונות, משימות, מקטעים). חתימה שנשמרה בטלפון ועוד לא הגיעה לשרת — משמשת מיד
   let so = sos[0] || null;
@@ -269,7 +273,7 @@ export async function renderClientReport(el, pid) {
   const PH0 = [...ph.map(x => ({ id: x.id, b: 'field', p: x.storage_path, k: x.kind, d: wdDay.get(x.work_day_id) || isoDay(new Date(x.created_at)) })),
     ...reps.flatMap(r => (r.photos || []).filter(Boolean).map(path => ({ b: 'media', p: path, k: 'doc', d: r.report_date })))];
   for (const x of inc?.photos || []) if (!PH0.some(y => pk(y) === pk(x))) PH0.push(x);
-  const defPh = new Set(inc && !sec.photos ? [] : inc?.photos?.length ? inc.photos.map(pk) : PH0.filter(x => x.k !== 'general').map(pk));
+  const defPh = new Set(inc && !sec.photos ? [] : inc?.photos?.length ? inc.photos.map(pk) : (PH0.some(x => x.k !== 'general') ? PH0.filter(x => x.k !== 'general') : PH0).map(pk));   // רק תמונות "מהעבודה": עדיף מדוח בלי אף תמונה
   const sigPath = so?.signature_path && !so.sigData ? [so.signature_path] : legacy?.signature_path ? [legacy.signature_path] : [];
   const vDef = new Map((Array.isArray(inc?.visits) ? inc.visits : visits.map(visitDefault)).map(x => [x.id, x]));
   const vphAll = visits.flatMap(v => (v.findings || []).flatMap(f => visitPhotos(f)));
@@ -293,6 +297,7 @@ export async function renderClientReport(el, pid) {
     ...(x.fix_note ? [{ k: 'dfn:' + x.id, l: 'מה תוקן: ' + x.fix_note, on: false }] : [])]);
   const on = (k, d) => DR.sel[k] ?? d, tx = (k, d) => DR.txt[k] ?? d;
   const rating = so?.rating || null, ok = so ? so.full_ok !== false : legacy ? legacy.satisfied !== false : null;
+  const byStaff = isStaffSigner(so?.signer_name || legacy?.name, staff);   // חתימת עובד שלנו לא מוצגת כאישור לקוח
   const signer = so?.signer_name || legacy?.name || '', role = so?.signer_role || legacy?.role || '', signedAt = (so?.created_at || legacy?.at) ? isoDay(new Date(so?.created_at || legacy?.at)) : '';   // תאריך ישראל, לא UTC
   const place = cleanPlace(p.sites?.name || p.name.replace(/^[^—]*—\s*/, ''));
   const co = me?.value || {}, coLine = [co.phone, co.email, co.web].filter(Boolean).map(x => `<bdi dir="ltr">${esc(x)}</bdi>`).join(' · ');
@@ -310,11 +315,13 @@ export async function renderClientReport(el, pid) {
       ${pg.map(([b, a], j) => `<div class="cr-bap"><div class="row2 cr-pair">${baShot(b, 'לפני')}${baShot(a, 'אחרי')}</div><button type="button" class="cr-x cr-ed" data-bax="${i * 2 + j}" aria-label="הסרת הזוג מהדוח">×</button></div>`).join('')}
       ${i === Math.ceil(BA.length / 2) - 1 ? '<button type="button" class="btn ghost cr-ed cr-add" data-baadd>+ זוג לפני / אחרי</button>' : ''}</div>${foot()}</div>`).join('');
   // מה בוצע — בשפת השירות: חזיתות לפי הימים; פנלים/הצללה/סריקה — מונח השירות + הקשר האתר ("על גגות הלולים")
-  const whatOf = works => ['facade', 'windows'].includes(t.key) ? (works.join(', ') || t.work) : t.key === 'other' ? (works.filter(w => w !== 'אחר').join(', ') || 'את העבודה') : [t.workFull, ...works.filter(w => w !== t.day)].join(', ');
+  const whatOf = works => ['facade', 'windows'].includes(t.key) ? (works.join(', ') || t.work) : t.key === 'other' ? works.join(', ') : [t.workFull, ...works.filter(w => w !== t.day)].join(', ');
   const whatAll = whatOf([...new Set(allDates.flatMap(d => (D.get(d).work || '').split(/\s*[·,]\s*/).filter(Boolean)))]);
-  const sumDef = [pilot ? 'הפיילוט בוצע בהתאם לתכנית שתואמה' + (visits.length ? ', והמסקנות המקצועיות מפורטות בדוח.' : '.') : 'העבודה בוצעה בהתאם לתכנית ובלוח הזמנים שתואם.', t.safety, t.care].join('\n');
+  // הצוות דיווח על בעיה: לא כותבים "בוצע בהתאם לתכנית". מי שמאשר מנסח
+  const field = days.map(w => ({ d: w.day, t: ownWords(w.report_text) })).filter(x => x.t), trouble = field.filter(x => TROUBLE.test(x.t));
+  const sumDef = [trouble.length ? (pilot ? 'הפיילוט בוצע.' : 'העבודה בוצעה.') : pilot ? 'הפיילוט בוצע בהתאם לתכנית שתואמה' + (visits.length ? ', והמסקנות המקצועיות מפורטות בדוח.' : '.') : 'העבודה בוצעה בהתאם לתכנית ובלוח הזמנים שתואם.', t.safety, t.care].join('\n');
   const introOf = (what, dates, vb) => inc?.text && !/\n/.test(inc.text.trim()) && inc.text.length > 60 ? inc.text
-    : `E-Drone ביצעה ${pilot ? 'פיילוט ל' : ''}${what} ב${place}${dates.length ? (dates.length > 1 ? `, בין ${fmt(dates[0])} ל-${fmt(dates.at(-1))}` : `, ב-${fmt(dates[0])}`) : ''}. העבודה בוצעה באמצעות רחפן ייעודי ובצוות מוסמך, תוך שמירה על בטיחות האתר והפרעה מינימלית לשגרה.${pilot && vb ? ' ממצאי הפיילוט והמסקנות המקצועיות מפורטים בהמשך.' : ''}`;
+    : `E-Drone ביצעה ${what ? (pilot ? 'פיילוט ל' : '') + what : pilot ? 'פיילוט' : 'עבודה'} ב${place}${dates.length ? (dates.length > 1 ? `, בין ${fmt(dates[0])} ל-${fmt(dates.at(-1))}` : `, ב-${fmt(dates[0])}`) : ''}. העבודה בוצעה באמצעות רחפן ייעודי ובצוות מוסמך, תוך שמירה על בטיחות האתר והפרעה מינימלית לשגרה.${pilot && vb ? ' ממצאי הפיילוט והמסקנות המקצועיות מפורטים בהמשך.' : ''}`;
 
   function build() {
     const wk = (DR.txt.work || '').trim();
@@ -335,12 +342,12 @@ export async function renderClientReport(el, pid) {
     const SC = SCI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, x.l) })), DF = DFI.filter(x => on(x.k, x.on)).map(x => ({ k: x.k, t: tx(x.k, x.l) }));
     const RTs = allDates.filter(d => RT.has(d) && on('r:' + d, false)).map(d => ({ d, k: 'r:' + d, t: tx('r:' + d, RT.get(d)) })).filter(x => x.t.trim());
     const qty = sec.qty ? (snap?.qty || { gallons: L.reduce((s, x) => s + (x.gal || 0), 0), material: [...new Set(L.map(x => x.mat).filter(Boolean))] }) : null;
-    const showSo = signer && on('so', hasSo);
+    const showSo = signer && on('so', hasSo && !byStaff);
     const intro = tx('intro', introOf(wk || whatOf(works), dates, VB.length));
     let pn = 1;
     const html = `<div class="pg"><div class="hero"><img src="${esc(hero)}" alt=""><div class="hero-top"><div class="wordmark"><div class="w">E-DRONE</div><div class="t">TECHNOLOGIES</div></div><div class="kicker">PROJECT REPORT</div></div>
         <div class="hero-txt"><div class="lbl">${pilot ? 'דוח סיכום פיילוט' : 'דוח סיכום פרויקט'}</div><h1 data-ek="title">${bdi(tx('title', place))}</h1><div class="sub" data-ek="client">${bdi(tx('client', p.client_name || ''))}</div></div></div>
-        <div class="stats"><div class="stat"><div class="n">${dates.length || '—'}</div><div class="c">ימי עבודה</div></div><div class="stat"><div class="n">${T.length || works.length || '—'}</div><div class="c">${T.length ? 'משימות שבוצעו' : 'סוגי עבודה'}</div></div>
+        <div class="stats"><div class="stat"><div class="n">${dates.length || '—'}</div><div class="c">ימי עבודה</div></div><div class="stat"><div class="n">${T.length || works.length || 1}</div><div class="c">${T.length ? 'משימות שבוצעו' : 'סוגי עבודה'}</div></div>
           <div class="stat"><div class="n">${PH.length + inBA.size || '—'}</div><div class="c">תמונות תיעוד</div></div><div class="stat"><div class="n">${showSo && rating ? `${rating}<em>/5</em>` : showSo && ok != null ? '✓' : '—'}</div><div class="c">${showSo && rating ? 'שביעות רצון' : 'אישור לקוח'}</div></div></div>
         <div class="intro"><div class="cr-tx" data-ek="intro">${pp(intro)}</div></div>
         <div class="meta"><div><div class="k">לקוח</div><div class="v" data-ek="mclient">${bdi(tx('mclient', p.client_name || '—'))}</div></div><div><div class="k">אתר</div><div class="v" data-ek="addr">${bdi(tx('addr', p.sites?.address || place || '—'))}</div></div><div><div class="k">מועד ביצוע</div><div class="v">${dates.length ? `<bdi dir="ltr">${dm(dates[0])}${dates.length > 1 ? '–' + dm(dates.at(-1)) : ''}</bdi>` : '—'}</div></div></div>
@@ -356,7 +363,7 @@ export async function renderClientReport(el, pid) {
       ${pilot ? '' : visitPage(VB, x => fu[x], false, () => foot(++pn))}
       ${notesPage(RTs, () => foot(++pn))}
       <div class="pg"><div class="pad"><div class="rsec">SCOPE</div><h2>פירוט העבודה</h2><div class="rule"></div>
-        ${scopeTable(scopeRows(T, works, DR, on, tx), T.some(x => x.b), tx)}
+        ${scopeTable(scopeRows(T, works.length ? works : [pilot ? 'פיילוט' : 'עבודה באתר'], DR, on, tx), T.some(x => x.b), tx)}
         ${L.length ? `<div class="rsec" style="margin-top:11mm">FIELD LOG</div><h2 class="cr-h3">יומן ימי העבודה</h2>
           <table class="cr-log"><tr><th>תאריך</th><th>עבודה</th>${qty ? '<th>כמות</th>' : ''}</tr>${L.map(x => `<tr><td class="cr-d"><bdi dir="ltr">${dm(x.d)}</bdi></td><td data-ek="${x.k}">${bdi(x.work || 'עבודה באתר')}</td>${qty ? `<td>${x.gal ? `<bdi dir="ltr">${x.gal}</bdi> גל׳` : ''}</td>` : ''}</tr>`).join('')}</table>
           ${qty && (qty.gallons || qty.material?.length) ? `<div class="cr-qty">${qty.gallons ? `<span><b><bdi dir="ltr">${qty.gallons}</bdi></b> גלונים בסה״כ</span>` : ''}${qty.material?.length ? `<span>${esc(qty.material.join(' · '))}</span>` : ''}</div>` : ''}` : ''}
@@ -372,9 +379,9 @@ export async function renderClientReport(el, pid) {
           <div class="cr-sig">${sigUrl ? `<img src="${esc(sigUrl)}" alt="חתימה">` : ''}<span>חתימת הלקוח</span></div></div>
           <div class="cr-sign cr-rep"><div class="cr-sv"><div class="k">נציג E-Drone</div><div class="v" data-ek="rep">${bdi(tx('rep', repName || ''))}&nbsp;</div><div class="k">חברה</div><div class="v"><bdi dir="ltr">E-Drone Technologies</bdi></div></div>
             <div class="cr-sig"><span>חתימת נציג E-Drone</span></div></div>
-          <div class="note"><div class="cr-tx" data-ek="sonote">${pp(tx('sonote', `${ok === false ? 'העבודה אושרה עם הערות.' : 'העבודה בוצעה במלואה ולשביעות רצון הלקוח.'}${so?.notes || legacy?.notes ? ` ${so?.notes || legacy?.notes}` : ''}`))}</div></div>`
-        : !hasSo ? '<div class="rsec">CLIENT APPROVAL</div><h2>אישור הלקוח</h2><div class="rule"></div><div class="note"><p>טרם נחתם על ידי הלקוח.</p></div>' : ''}
-        <div class="rsec" style="margin-top:${showSo || !hasSo ? 12 : 0}mm">SUMMARY</div><h2>סיכום</h2><div class="rule"></div>
+          <div class="note"><div class="cr-tx" data-ek="sonote">${pp(tx('sonote', `${ok === false ? 'העבודה אושרה עם הערות.' : pilot ? 'הפיילוט בוצע ואושר על ידי הלקוח.' : 'העבודה בוצעה במלואה ולשביעות רצון הלקוח.'}${so?.notes || legacy?.notes ? ` ${so?.notes || legacy?.notes}` : ''}`))}</div></div>`
+        : !hasSo || byStaff ? '<div class="rsec">CLIENT APPROVAL</div><h2>אישור הלקוח</h2><div class="rule"></div><div class="note"><p>טרם נחתם על ידי הלקוח.</p></div>' : ''}
+        <div class="rsec" style="margin-top:${showSo || !hasSo || byStaff ? 12 : 0}mm">SUMMARY</div><h2>סיכום</h2><div class="rule"></div>
         <ul class="cl" data-ek="summary">${lis(tx('summary', sumDef))}</ul>
         <div class="end"><div class="l"><b>E-Drone Technologies</b>${coLine ? `<br>${coLine}` : ''}</div><img src="logo.png" alt="E-Drone"></div></div>${foot(++pn)}</div>`;
     return { html, PH, afterAll, BA };
@@ -391,9 +398,21 @@ export async function renderClientReport(el, pid) {
     { t: 'תקלות שטופלו', items: ISI.map(x => ({ k: x.k, l: x.l, s: x.r, on: x.on })) },
     { t: 'שינויי היקף שאושרו', items: SCI.map(x => ({ k: x.k, l: x.l, on: x.on })) },
     { t: 'הערות שטופלו', items: DFI.map(x => ({ k: x.k, l: x.l, on: x.on })) },
-    { t: 'חתימת הלקוח', items: signer ? [{ k: 'so', l: signer + (role ? ' · ' + role : ''), s: signedAt ? fmt(signedAt) : '', on: hasSo }] : [] },
+    { t: 'חתימת הלקוח', items: signer ? [{ k: 'so', l: signer + (role ? ' · ' + role : ''), s: signedAt ? fmt(signedAt) : '', on: hasSo && !byStaff }] : [] },
   ];
   const save = draftSaver(pid, 'final', DR), ref = {};
+  // לפני אישור: רק מה שבאמת חסר בדוח הזה, עם הפעולה בשורה. לא נכנס להדפסה, ל-PDF או לקישור
+  function checks() {
+    const box = $('#crq'); if (!box) return;
+    const noWork = !(DR.txt.work || '').trim() && !allDates.some(d => D.get(d).work) && !TI.length, L = [];
+    if (trouble.length) L.push(`<div class="crq-r"><span class="grow"><b>הצוות דיווח על בעיה</b>${trouble.map(x => `<span class="crq-t">${esc(x.t)}</span>`).join('')}</span></div>`);
+    if (noWork) L.push(`<form class="crq-r" id="crqw"><label class="grow"><b>מה בוצע?</b><input id="crqi" maxlength="80" autocomplete="off" placeholder="למשל: הסרת צמנט מחזית"></label><button class="btn sm">הוספה</button></form>`);
+    if (byStaff || !hasSo) L.push(`<div class="crq-r"><span class="grow"><b>${byStaff ? 'חתם עובד שלנו, לא הלקוח' : 'הלקוח עוד לא חתם'}</b><small>בדוח כתוב שטרם נחתם</small></span><a class="btn sm" href="#/signoff/${pid}">להחתים</a></div>`);
+    if (baOn && !(DR.ba || []).length && PH0.some(x => x.k === 'before') && PH0.some(x => x.k === 'after')) L.push(`<div class="crq-r"><span class="grow"><b>יש תמונות לפני ואחרי</b><small>עוד לא נבחר זוג</small></span><button type="button" class="btn sm" id="crqb">לבחור</button></div>`);
+    box.innerHTML = L.length ? `<section class="card crq" aria-label="לפני שליחה"><h3 class="sh">לפני שליחה</h3>${L.join('')}</section>` : '';
+    const f = $('#crqw', box); if (f) f.onsubmit = e => { e.preventDefault(); const v = $('#crqi', f).value.trim(); if (!v) return $('#crqi', f).focus(); DR.txt.work = v; save.soon(); draw(); checks(); };
+    const b = $('#crqb', box); if (b) b.onclick = () => pickPair([...byId.values()].filter(url), url, DR.ba, x => { DR.ba.push(x); save.soon(); draw(); checks(); });
+  }
   let cur;
   const draw = () => { cur = build(); const cr = $('#cr'); if (!cr) return; const y = cr.closest('.app')?.scrollTop; cr.innerHTML = cur.html; bindEdits(cr, DR, save, k => ref.pk?.sync(k)); bindScope(cr, DR, save, draw);
     $$('[data-baadd]', cr).forEach(b => b.onclick = () => pickPair([...byId.values()].filter(url), url, DR.ba, pr => { DR.ba.push(pr); save.soon(); draw(); }));
@@ -409,8 +428,8 @@ export async function renderClientReport(el, pid) {
       <button class="btn ghost sm" id="rpkb">${icon('check', 16)}<span class="rt-l"> מה נכנס</span></button>
       <button class="btn ghost sm" id="collage">קולאז׳</button><button class="btn ghost sm" id="print">הדפסה</button>
       ${M ? `<button class="btn ghost sm" id="crsave" aria-label="שמירה לתיק הפרויקט">${icon('folder', 16)}<span class="rt-l"> לתיק</span></button>` : ''}<button class="btn ${mainBtn && stv !== 'sent' ? 'ghost' : 'primary'} sm" id="crsh" aria-label="שיתוף PDF">${shareIcon(16)} PDF</button>${mainBtn}</div>
-    <div class="creport" id="cr"></div>`;
-  draw();
+    <div id="crq"></div><div class="creport" id="cr"></div>`;
+  draw(); if (CAN && stv === 'draft') checks();
   document.body.classList.add('printing-report');
   addEventListener('hashchange', () => document.body.classList.remove('printing-report'), { once: true });
   $('#print').onclick = () => { const tt = document.title; document.title = `E-Drone · ${place}`; window.print(); setTimeout(() => document.title = tt, 500); };
@@ -429,6 +448,7 @@ export async function renderClientReport(el, pid) {
     if (okb.disabled) return; okb.disabled = true;
     try {
       await save.now();
+      if (trouble.length && !(await confirmBox('הצוות דיווח על בעיה בעבודה. הדוח כבר אומר את זה ללקוח?', { ok: 'כן, לאשר' }))) return;
       if (ST?.open_defects && !(await confirmBox(ST.open_defects > 1 ? `${ST.open_defects} ליקויים עוד פתוחים` : 'ליקוי אחד עוד פתוח', { ok: 'אישור הדוח' }))) return;
       const { error } = await sb.rpc('client_report_approve', { p: pid }); if (error) return toast(errText(error, 'לא אושר — נסו שוב'));
       toast('הדוח אושר'); sendReport(p, () => renderClientReport(el, pid)); renderClientReport(el, pid);   // אותו אדם, אותו רגע: לא שני צעדים

@@ -5521,3 +5521,34 @@ body.ws .sx-v3 .sx-act2>.sx-opt{padding-inline:16px}
 .sxp-chip{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:var(--r-md);background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;min-height:64px}
 .sxp-chip b{font:600 1.3rem var(--f-display)}.sxp-chip span{font-weight:600;font-size:.86rem}.sxp-chip small{color:var(--muted);font-size:.78rem}
 .pr-choose{display:flex;flex-direction:column;gap:10px;margin-block-start:10px}
+/* 468 תקלות פתוחות ורכש */
+.is-r{gap:10px}.is-o{border:0;background:transparent;font:inherit;color:inherit;text-align:start;padding:0;min-width:0;min-height:44px;cursor:pointer}.is-o b,.is-o small{display:block}.is-o b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.is-o small{color:var(--muted)}
+#isall{margin-block-end:10px}.pr-who{font-weight:600}.pr-next .btn+.btn{margin-block-start:8px}
+#pb .arow small{white-space:normal;overflow:visible;text-overflow:clip}
+/* 469 אנשי קשר מכל מקום */
+.ppl-b{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;color:var(--green);background:var(--surface-2);cursor:pointer}.ppl-b:active{filter:brightness(.94)}.ppl-b:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.ppl-m{margin-block-start:10px}
+.bline .ppl-b{background:var(--card)}
+/* דוח ללקוח: לפני שליחה */
+.crq{max-width:760px;margin:12px auto;padding:14px 16px;display:flex;flex-direction:column;gap:2px}.crq-r{display:flex;align-items:center;gap:12px;padding:10px 0;border-block-start:1px solid var(--line)}.crq-r b,.crq-r small{display:block}.crq-r small{color:var(--muted)}.crq-t{display:block;white-space:pre-line;margin-block-start:4px;color:var(--ink)}.crq-r input{width:100%;margin-block-start:6px}
+@media print{#crq{display:none!important}}
+
+/* 470 טפסים */
+.fm-at{display:flex;align-items:center;gap:6px;color:var(--muted);font-weight:600;margin-block:-4px 12px}
+.fm-form,.fm-b{max-width:760px}.fm-q>span{font-weight:600}.fm-q>span small{font-weight:400}
+.fm-q.need .chip,.fm-q.need input,.fm-q.need textarea,.fm-q.need .btn{border-color:var(--red)}
+.fm-plan{padding:14px 16px;display:flex;flex-direction:column;gap:8px}.fm-plan ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.fm-plan li{display:flex;gap:10px;padding:9px 0;border-block-start:1px solid var(--line)}.fm-plan li:first-child{border-block-start:0}.fm-plan li>b{flex:none;min-width:62px}.fm-plan li.then{color:var(--muted)}.fm-plan small{color:var(--muted)}
+.fm-now{color:var(--ink)!important;font-weight:600}.fm-dim{opacity:.6}.fm-note{white-space:normal!important;color:var(--ink)!important}
+.fm-kv{padding:4px 16px}.fm-kv>div{padding:10px 0;border-block-start:1px solid var(--line)}.fm-kv>div:first-child{border-block-start:0}.fm-kv small,.fm-kv span{display:block}.fm-kv small{color:var(--muted)}.fm-kv span{white-space:pre-wrap;overflow-wrap:anywhere}
+.fm-dec{padding:16px}.fm-f{gap:6px}.fm-o{color:inherit;text-decoration:none;min-height:44px}.fm-o b,.fm-o small{display:block}.fm-f small,.fm-b .lrow small{white-space:normal}
+.fm-e{padding:14px;border:1px solid var(--green)}.fm-e .row{align-items:flex-end;gap:10px}.fm-e .fm-rq{flex:none;min-height:44px}.fm-d{width:84px}.fm-n{flex:none;min-width:22px;color:var(--muted);font-weight:700}
+.fm-c{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:var(--r-md);background:var(--surface-2)}
+body:not(.has-nav) .fm-end,body:not(.has-nav) .fm-form{padding-block-end:76px}
+/* 471 הכנת חשבונית */
+.iv{max-width:760px}.iv-r{width:100%;text-align:start}.iv-r small,.iv-r b{display:block}.iv-r b{white-space:normal;overflow-wrap:anywhere}.iv-c{flex:none;color:var(--muted);font-size:.82rem}.iv-r.ok .iv-c{color:var(--green);font-weight:600}.iv-miss{padding:14px 16px}
+/* 472 כסף שצריך להיכנס */
+.mn{max-width:760px}.mn-l,.mn-t,.iv-may{padding:14px 16px}.mn-l>div:first-child small{display:block}.mn-d{display:flex;align-items:center;gap:10px;padding-block-start:10px;border-block-start:1px solid var(--line)}.mn-d b,.mn-d small{display:block}.mn-d small{color:var(--muted)}.mn-d small.ok{color:var(--green);font-weight:600}.mn-d .btn{flex:none}
+.mn-n{font:600 2rem/1.1 var(--f-display)}.mn .lrow small{white-space:normal}.iv-may{border:1px solid var(--amber)}
+/* 474 */
+.nh-b{margin-block-start:8px;align-self:flex-start}

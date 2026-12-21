@@ -1,5 +1,6 @@
 // לוח שיבוץ שבועי (מנהלים): מי עובד איפה בכל יום. התנגשויות (שני פרויקטים באותו יום) והיעדרויות מסומנות. הקשה על תא ריק = שיבוץ.
 import { sb, isManager, sheet, icon, $, $$, esc, toast, confirmBox, HE_D1, isoDay, dm, replaceHash, leadMark, isOpenProject, heAnd } from '../lib/core.js';
+import { pplBtn } from '../lib/people.js';
 import { errText } from '../lib/audit.js';
 import { rpcWarn } from '../lib/movewarn.js';
 import { availability, okDouble } from '../lib/avail.js';
@@ -128,7 +129,7 @@ export async function renderDispatch(el, start, o = {}) {
     if (t.d !== d && t.u !== u) return toast('גוררים ליום אחר באותה שורה, או לאדם אחר באותו יום');
     if (t.d === d) { const { error } = await sb.rpc('swap_crew', { w, out_u: u, in_u: t.u }); if (error) return toast(errText(error, 'ההחלפה לא נשמרה'), 5000); toast(`${NM(t.u)} במקום ${NM(u)} · שניהם קיבלו עדכון`, 2200, 'success'); return reload(); }
     if (new Date(t.d + 'T12:00').getDay() === 6) return toast('לא עובדים בשבת');
-    const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
+    const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload(); import('../lib/daytell.js').then(m => m.tellClient((wds || []).find(x => x.id === w)?.project_id, reload)).catch(() => {});
   });
   $$('td[data-u]', el).forEach(td => td.onclick = () => {
     const p = staff.find(x => x.id === td.dataset.u), d = td.dataset.d, mine = (wds || []).filter(w => w.day === d && (w.crew_lead_id === p.id || (w.work_day_crew || []).some(c => c.user_id === p.id)));
@@ -170,7 +171,7 @@ export async function renderDispatch(el, start, o = {}) {
     dnd('td[data-pd]', td => { const [pid, d] = td.dataset.pd.split('|'); return { pid, d }; }, async (src, t) => {
       const [w, pid, d] = src.split('|'); if (t.d === d) return; if (t.pid !== pid) return toast('גוררים ליום אחר באותה שורה');
       if (new Date(t.d + 'T12:00').getDay() === 6) return toast('לא עובדים בשבת');
-      const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload();
+      const { error, cancelled } = await rpcWarn('move_day', { w, d: t.d }); if (cancelled) return; if (error) return toast(errText(error, 'היום לא הועבר'), 5000); toast(`הועבר ל-${HE_D1[new Date(t.d + 'T12:00').getDay()]} ${dm(t.d)} · הצוות קיבל עדכון`, 2200, 'success'); reload(); import('../lib/daytell.js').then(m => m.tellClient((wds || []).find(x => x.id === w)?.project_id, reload)).catch(() => {});
     });
     $$('[data-pw]', el).forEach(b => b.onclick = () => b.dataset.st === 'planned' ? openAdmin(b.dataset.pw, reload) : (location.hash = '#/day/' + b.dataset.pw));
     import('../lib/wx.js').then(m => m.fillWx($('#db'))).catch(() => {});
@@ -187,7 +188,7 @@ export async function renderDispatch(el, start, o = {}) {
       return `<section data-fday="${d}" class="dday ${d === isoDay() ? 'today' : ''} ${free ? 'free' : ''}"><div class="ddh"><b>${HE_D1[dow]} ${dm(d)}</b>${d === isoDay() ? '<span class="pill lime">היום</span>' : ''}${free ? '<span class="muted">פנוי</span>' : ''}<span class="grow"></span>${dow < 6 ? `<button class="hbtn" type="button" data-add="${d}" aria-label="שיבוץ">${icon('plus', 18)}</button>` : ''}</div>
         ${wd.map(w => { const crew = [...new Set([w.crew_lead_id, ...(w.work_day_crew || []).map(c => c.user_id)].filter(Boolean))];
           const nc = w.status === 'planned' ? crew.filter(u => noCome(w, u)) : [], tag = nc.length ? 'button' : 'a';
-          return `<${tag} class="dline ${w.status === 'done' ? 'done' : ''}" ${nc.length ? `type="button" data-da="${w.id}"` : `href="#/day/${w.id}"`}><span class="grow"><b>${esc(w.projects?.name || '')}${dtTag(w)}${nightTag(w)}</b><small>${crew.map(u => (noCome(w, u) ? `<s>${esc(NM.get(u) || '')}</s>` : esc(NM.get(u) || '')) + (u === w.crew_lead_id ? leadMark() : '') + ((busy.get(u) || 0) > 1 ? `<span class="dwarn" title="משובץ פעמיים" aria-label="משובץ פעמיים">${icon('alert', 14)}</span>` : '')).join(' · ') || 'בלי צוות'}${w.weather_alerted ? ' · רוח חריגה' : ''}</small></span>${nc.length ? `<span class="pill bad">${nc.length > 1 ? nc.length + ' לא יגיעו' : 'לא יגיע'}</span>` : w.status === 'done' ? '<span class="pill ok">בוצע</span>' : w.projects?.site_id ? `<span data-wx="${w.projects.site_id}|${d}"></span>` : ''}</${tag}>`; }).join('')}
+          return `<${tag} class="dline ${w.status === 'done' ? 'done' : ''}" ${nc.length ? `type="button" data-da="${w.id}"` : `href="#/day/${w.id}"`}><span class="grow"><b>${esc(w.projects?.name || '')}${dtTag(w)}${nightTag(w)}</b><small>${crew.map(u => (noCome(w, u) ? `<s>${esc(NM.get(u) || '')}</s>` : esc(NM.get(u) || '')) + (u === w.crew_lead_id ? leadMark() : '') + ((busy.get(u) || 0) > 1 ? `<span class="dwarn" title="משובץ פעמיים" aria-label="משובץ פעמיים">${icon('alert', 14)}</span>` : '')).join(' · ') || 'בלי צוות'}${w.weather_alerted ? ' · רוח חריגה' : ''}</small></span>${nc.length ? `<span class="pill bad">${nc.length > 1 ? nc.length + ' לא יגיעו' : 'לא יגיע'}</span>` : w.status === 'done' ? '<span class="pill ok">בוצע</span>' : w.projects?.site_id ? `<span data-wx="${w.projects.site_id}|${d}"></span>` : ''}${pplBtn(w.project_id, w.projects?.name)}</${tag}>`; }).join('')}
         ${sv.map(v => `<a class="dline spec ${svDone(v) ? 'done' : ''}" href="#/site/${esc(v.slug)}"><span class="svic">${icon('clipboard', 16)}</span><span class="grow"><b>${esc(v.name)}<span class="svtag">אפיון</span></b>${v.visit_time || v.visit_by ? `<small>${esc([v.visit_time ? String(v.visit_time).slice(0, 5) : '', svWho(v)].filter(Boolean).join(' · '))}</small>` : ''}</span>${svDone(v) ? '<span class="pill ok">בוצע</span>' : ''}</a>`).join('')}
         ${ab.map(a => `<a class="dline abs" href="#/attendance/${a.user_id}/${a.date_from.slice(0, 7)}"><span class="grow"><small>${esc(NM.get(a.user_id) || '')}: ${ABS[a.kind]}${a.status === 'pending' ? ' (ממתין לאישור)' : ''}</small></span><span class="chev">${icon('chev', 16)}</span></a>`).join('')}
 </section>`;

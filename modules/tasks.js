@@ -142,6 +142,7 @@ const I_ARCH = 'M3 5h18v4H3z M5 9v11h14V9 M10 13h4';
 const fn = n => String(n || '').split(/\s+/)[0];
 // טלפון / שעה / מזהה בתוך טקסט עברי — מבודד LTR (אחרי esc, הקלט כבר בטוח)
 const ltrNums = h => h.replace(/\+?\d[\d\-:./]*\d/g, m => `<bdi dir="ltr">${m}</bdi>`);
+const FORM_GO = /^#\/form\/(new\/|.*\?d=1$)/;   // 470: אישור או מילוי: "בוצע" = לפתוח את הטופס
 const safeUrl = u => /^#\/[\w\-/.?=&%]*$/.test(u || '') ? u : /^https:\/\/[^\s"'<>]+$/.test(u || '') ? u : null;
 const isWsMode = () => document.body.classList.contains('ws');
 const nowIso = () => new Date().toISOString();
@@ -304,6 +305,7 @@ function swipe(w, right, left) {
 }
 
 async function markDone(t, node, after) {
+  if (FORM_GO.test(t.source_url || '')) { location.hash = t.source_url; return; }
   if (t.project_id && t.photos?.before?.length && !t.photos?.after?.length) return completeTask(t, after);   // תיקון בשטח: עם תמונת אחרי
   if (node) node.classList.add('leaving');
   try { await enqueue({ kind: 'update', table: 'tasks', rowId: t.id, patch: { status: 'done', done_by: state.user.id, done_at: nowIso() } }); }
@@ -365,12 +367,13 @@ export async function renderTask(el, id) {
         <button class="lrow" id="tkdue" type="button"><span class="tkk">מועד</span><b class="grow">${t.due ? (late ? `<span class="err">באיחור · <bdi class="tnum">${dm(t.due)}</bdi></span>` : esc(dueLabel(t.due, td))) : '<span class="muted">ללא</span>'}${snoozed(t) ? ` <small class="muted">${icon('clock', 12)} ${esc(dueLabel(ilDay(t.snooze_until), td))}</small>` : ''}</b><span class="chev">${icon('chev', 16)}</span></button>
         <div class="lrow tkprow"><span class="tkk">עדיפות</span><div class="tabs tkpri grow" role="radiogroup" aria-label="עדיפות">${PRI.map(([v, l]) => `<button type="button" role="radio" data-pr="${v}" aria-checked="${t.priority === v}" aria-selected="${t.priority === v}">${l}</button>`).join('')}</div></div>
         ${c ? `<a class="lrow" href="${esc(c[1])}"><span class="tkk">קשור ל</span><b class="grow">${esc(c[0])}</b><span class="chev">${icon('chev', 16)}</span></a>` : ''}
-        ${su ? `<a class="lrow" href="${esc(su)}"${su.startsWith('https') ? ' target="_blank" rel="noopener"' : ''}><span class="tkk">מקור</span><b class="grow">${esc(SRC[t.source] || 'פתיחה')}</b><span class="chev">${icon('chev', 16)}</span></a>` : ''}
+        ${su?.startsWith('#/form/') ? `<a class="lrow" href="${esc(su)}"><span class="tkk">טופס</span><b class="grow">${su.includes('/new/') ? 'למילוי' : 'כל הפרטים ומה הלאה'}</b><span class="chev">${icon('chev', 16)}</span></a>` : su ? `<a class="lrow" href="${esc(su)}"${su.startsWith('https') ? ' target="_blank" rel="noopener"' : ''}><span class="tkk">מקור</span><b class="grow">${esc(SRC[t.source] || 'פתיחה')}</b><span class="chev">${icon('chev', 16)}</span></a>` : ''}
         ${(f => f ? `<div class="lrow"><span class="tkk">מאת</span><span class="grow">${esc(f)}</span></div>` : '')(t.created_by ? (t.created_by !== t.assignee_id ? names.get(t.created_by) : '') : SRC[t.source])}
         ${t.tags?.length ? `<div class="lrow"><span class="tkk">תגיות</span><span class="grow chips">${t.tags.map(x => `<span class="pill">${esc(x)}</span>`).join('')}</span></div>` : ''}
       </div>
       ${t.instructions ? `<div class="tkins">${ltrNums(esc(noMoney$(t.instructions))).replace(/\n/g, '<br>')}</div>` : ''}
       <div class="row tkact">${closed ? `<button class="btn ghost grow" id="tkre" type="button">להחזיר לפתוחות</button>`
+        : FORM_GO.test(su || '') ? `<a class="btn primary grow" href="${esc(su)}">${su.includes('/new/') ? 'למילוי הטופס' : 'להחלטה'}</a><button class="btn ghost" id="tkz" type="button">${icon('clock', 18)} דחייה</button>`
         : `<button class="btn primary grow" id="tkdone" type="button">${icon('check', 18)} בוצע</button><button class="btn ghost" id="tkz" type="button">${icon('clock', 18)} דחייה</button>`}
         ${t.status !== 'dropped' ? `<button class="btn ghost tkarch" id="tkarch" type="button" aria-label="ארכוב">${icon(I_ARCH, 18)}</button>` : ''}</div>
     </div>`;

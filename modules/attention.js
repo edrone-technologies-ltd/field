@@ -1,6 +1,6 @@
 // "מחכה לך": כל מה שדורש את תשומת הלב של המשתמש — ברשימה אחת קומפקטית בראש הבית, במקום ערימת כרטיסים.
 // הוקרה › הודעת הנהלה › קליטה (כוללת הדרכות חובה) › הדרכה › התראות. שורה אחת לכל דבר, לחיצה = לשם.
-import { sb, state, icon, esc, toast, pushState, enablePush, sheet, isOpenProject } from '../lib/core.js';
+import { sb, state, icon, esc, toast, pushState, enablePush, sheet, isOpenProject, isPartner } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 
 async function newsRows() {
@@ -146,9 +146,13 @@ async function pushRows() {
 }
 
 // כל מה שמחכה למשתמש עצמו (הודעות, הדרכות, קליטה, התראות, שיבוץ שחסר)
+// 475: מה שכבר ב"מחכה לך" (השרשרת בשרת: אחראי אחד, נסגר לבד) לא מוצג כאן שוב, וגם לא נשלף: ימים שלא נסגרו, שיבוץ, תעודות, ביטוח כלים, דוחות ללקוח, ליקויים פתוחים, מי בלי התראות.
+// השרשרת לא נטענה (אין קליטה / שרת ישן): הרשימה המלאה, כמו קודם
+const CHAINED = new Set(['defect-open']);
 export async function attentionItems() {
-  const parts = await Promise.all([noPushRows(), tourRows(), unclosedRows(), schedRows(), weeklyRows(), certRows(), equipRows(), import('./repairs.js').then(m => m.repairRows()), import('./defects.js').then(m => m.attnRows()), import('./clientreport.js').then(m => m.dueRows()), newsRows(), onbRows(), kbRows(), pushRows(), chatRows()].map(p => p.catch(() => [])));   // תיקונים: ממתינים לאישור / הוחזרו (db/112) · ליקויים ודוחות ללקוח לשליחה (rc189)
-  let items = parts.flat();
+  const on = !!(await import('../lib/waiting.js').then(m => m.loadWaiting()).catch(() => null)), no = async () => [];
+  const parts = await Promise.all([(on && isPartner() ? no : noPushRows)(), tourRows(), (on ? no : unclosedRows)(), (on ? no : schedRows)(), weeklyRows(), (on ? no : certRows)(), (on ? no : equipRows)(), import('./repairs.js').then(m => m.repairRows()), import('./defects.js').then(m => m.attnRows()), on ? no() : import('./clientreport.js').then(m => m.dueRows()), newsRows(), onbRows(), kbRows(), pushRows(), chatRows()].map(p => p.catch(() => [])));   // תיקונים: ממתינים לאישור / הוחזרו (db/112) · ליקויים ודוחות ללקוח לשליחה (rc189)
+  let items = parts.flat().filter(x => !(on && CHAINED.has(x.k)));
   if (items.some(x => x.k === 'onb')) items = items.filter(x => x.k !== 'kb');   // הקליטה כבר מפנה להדרכות החובה
   return items;
 }

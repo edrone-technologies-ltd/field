@@ -6,6 +6,8 @@
 // הזזת יום → "להכין הודעה ללקוח?" — טיוטה בלבד. שום הודעה לא יוצאת בלי שהמנהל לוחץ שליחה בוואטסאפ שלו.
 // שורה תחתונה: עמידה בתכנית ב-4 השבועות האחרונים (כולל ובלי מזג אוויר) וימים שאבדו לפי סיבה. בלי מ"ר ובלי כסף.
 import { sb, $, $$, esc, icon, isoDay, dm, HE_D1, HE_DOW, toast, sheet, replaceHash, isOpenProject, leadMark, state } from '../lib/core.js';
+import { pplBtn } from '../lib/people.js';
+import { tellClient } from '../lib/daytell.js';   // 471
 import { errText } from '../lib/audit.js';
 import { rpcWarn } from '../lib/movewarn.js';
 import { dtTag, cancelWhy, CANCEL_R } from '../lib/daytype.js';
@@ -157,7 +159,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
     const pil = crewOf(w).filter(u => PIL.has(u)).map(u => NM.get(u)), dr = DR.get(w.drone_id);
     return `<div class="bline ${w.status === 'done' ? 'done' : ''}" style="--pc:${hue(w.project_id)}"><button type="button" class="grow bl-main" data-w="${w.id}" data-st="${w.status}"><b>${esc(pshort(w.projects?.name))}${dtTag(w)}${nightTag(w)}</b>
       <small>${esc([pil.join(', ') || (crewOf(w).length ? crewOf(w).map(u => NM.get(u)).join(', ') : 'בלי צוות'), dr ? dr.name.split('(')[0].trim() : 'בלי רחפן'].join(' · '))}${whyTxt(w)}</small></button>${dot(w)}
-      ${w.status === 'planned' ? `<button type="button" class="hbtn" data-mv="${w.id}" aria-label="העברה ליום אחר">${icon('calendar', 18)}</button>` : ''}</div>`;
+      ${pplBtn(w.project_id, w.projects?.name)}${w.status === 'planned' ? `<button type="button" class="hbtn" data-mv="${w.id}" aria-label="העברה ליום אחר">${icon('calendar', 18)}</button>` : ''}</div>`;
   };
   const phoneList = () => days.filter(d => dow(d) < 6 && (!isNow || d >= t0)).map(d => {
     const ws = winDays.filter(w => w.day === d), sv = svOn(d);
@@ -184,7 +186,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
     if (cancelled) return;
     if (error) return toast(errText(error, 'היום לא הועבר'), 5000);
     toast(`הועבר ל${sd(d)} · הצוות קיבל עדכון`, 2200, 'success');
-    clientMsg({ pid: w.project_id, name: w.projects?.name, siteId: w.projects?.site_id, from: w.day, to: d, at: w.site_arrival || w.report_time }, reload);
+    tellClient(w.project_id, reload); reload();
   }
   async function swapPilot(id, outU, inU) {
     if (offline()) return;
@@ -208,8 +210,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
     if (cancelled) return;
     if (error) return toast(errText(error, 'היום לא הועבר'), 5000);
     toast(`נקבע ל${sd(d)} · הצוות קיבל עדכון`, 2200, 'success');
-    const p = PJ.get(x.pid);
-    clientMsg({ pid: x.pid, name: x.name, siteId: p?.site_id, from: x.day, to: d }, reload);
+    tellClient(x.pid, reload); reload();
   }
   // בחירת יום (טלפון, או לחיצה במקום גרירה): הימים הקרובים עם עומס ומטיסים פנויים
   function pickDay(title, cur, go) {
@@ -267,22 +268,3 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
   return 'board';
 }
 
-// "להכין הודעה ללקוח?" — טיוטה שאפשר לערוך, להעתיק או לפתוח בוואטסאפ של המנהל. האפליקציה לא שולחת כלום בעצמה.
-export async function clientMsg(m, after) {
-  let ct = null;
-  if (m.siteId) { const { data } = await sb.from('sites').select('name,contact_name,contact_phone').eq('id', m.siteId).maybeSingle(); ct = data; }
-  const me = first(state.profile?.full_name), who = first(ct?.contact_name);
-  const site = ct?.name || String(m.name || '').split(/\s[—–·]\s/)[0].trim();
-  const txt = `שלום${who ? ' ' + who : ''}, ${me ? `כאן ${me} מ-` : ''}E-Drone. יום העבודה ב${site} עבר מיום ${HE_DOW[dow(m.from)]} ${dm(m.from)} ליום ${HE_DOW[dow(m.to)]} ${dm(m.to)}${m.at ? `, הגעה בסביבות ${String(m.at).slice(0, 5)}` : ''}. אם התאריך לא מתאים, נשמח לשמוע. תודה!`;
-  const digits = String(ct?.contact_phone || '').replace(/\D/g, '').replace(/^0/, '972');
-  sheet(`<h3>להכין הודעה ללקוח?</h3>
-    ${ct?.contact_phone ? `<div class="lrow"><span class="grow"><b>${esc(ct.contact_name || 'איש קשר באתר')}</b><small><bdi dir="ltr">${esc(ct.contact_phone)}</bdi></small></span></div>` : ''}
-    <label class="field">הנוסח<textarea id="cm-t" rows="5" dir="rtl">${esc(txt)}</textarea></label>
-    <div class="row-btns"><button class="btn ghost" data-close>לא עכשיו</button><button class="btn ghost" id="cm-copy">העתקה</button><button class="btn primary" id="cm-wa">וואטסאפ</button></div>`, (s, close) => {
-    const val = () => $('#cm-t', s).value.trim();
-    $('#cm-copy', s).onclick = async () => { try { await navigator.clipboard.writeText(val()); toast('הועתק', 1500, 'success'); } catch { toast('לא הועתק — סמנו והעתיקו ידנית'); } };
-    // נפתח בוואטסאפ של המנהל עם הנוסח. השליחה עצמה — רק בלחיצה שלו שם
-    $('#cm-wa', s).onclick = () => { window.open(`https://wa.me/${digits.length >= 11 ? digits : ''}?text=${encodeURIComponent(val())}`, '_blank', 'noopener'); close(); };
-  });
-  const sh = $('#sheet'); const obs = new MutationObserver(() => { if (sh.hidden) { obs.disconnect(); after?.(); } }); obs.observe(sh, { attributes: true, attributeFilter: ['hidden'] });
-}

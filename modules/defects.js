@@ -114,6 +114,7 @@ export async function projectSection(box, p) {
       sb.from('defects').select(SEL).eq('project_id', p.id).neq('status', 'cancelled').order('created_at'),
       p.site_id ? sb.from('buildings').select('id,name').eq('site_id', p.site_id).order('sort') : Promise.resolve({ data: [] })]);
     if (le) { box.innerHTML = ''; return; }   // השרת עוד בלי 330 / בלי קליטה: לא מציגים כפתור שלא יעבוד
+    if (!(L || []).length) { box.innerHTML = ''; return; }   // 475: ליקוי חדש = הטופס "לקוח לא מרוצה או צריך תיקון"
     const rows = L || [], nm = await names(rows.map(d => d.reported_by));
     const open = rows.filter(d => d.status !== 'verified'), ok = rows.filter(d => d.status === 'verified');
     const pill = d => d.status === 'open' ? `<span class="pill warn">פתוח · אצל הצוות${d.returns ? ` · הוחזר ${d.returns}×` : ''}</span>`

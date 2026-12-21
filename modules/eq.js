@@ -24,6 +24,7 @@ export async function renderEq(el, id, sub) {
 function draw(el, C, id) {
   const e = C.e, g = C.gate, M = isManager(), I = C.issues || [];
   el.querySelector('h1').textContent = e.name;
+  if (!el.querySelector('[data-forms]')) el.querySelector('.phead').insertAdjacentHTML('beforeend', `<button type="button" class="hbtn" data-forms="equipment:${id}" aria-label="טופס">${icon('clipboard', 20)}</button>`);
   const blocked = !!g?.blocked;
   const sub = [KIND1[e.kind] || '', e.model, e.serial ? 'מס׳ ' + e.serial : '', e.plate].filter(Boolean).join(' · ');
   $('#eqc').innerHTML = `
