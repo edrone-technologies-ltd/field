@@ -94,14 +94,14 @@ export async function renderPlan(el, pid, print = false) {
     sb.from('plan_days').select('*').eq('project_id', pid).order('day_no')]);
   if (!p) { el.innerHTML = `<header class="phead"><a class="back" href="#/p/${pid}" aria-label="חזרה">${icon('back', 20)}</a><h1 class="grow">תכנית עבודה</h1></header><div class="empty-line">הפרויקט לא נמצא</div>`; return; }
   // אין תכנית ויש אתר עם אפיון שהושלם → נבנית לבד (בדרך כלל השרת כבר בנה אותה בשיוך/בסיום האפיון); הטקסט נשאר לעריכה
-  if (M && !print && p.site_id && !(tasks || []).some(t => t.day_no) && !(rows || []).length && !el.dataset.autoplan) {
+  const FUp = p.site_id ? siteUnits(p.site_id).catch(() => null) : Promise.resolve(null), poolP = pool(p), zonesP = p.site_id ? sb.rpc('project_zones', { p: pid }).then(r => r.data, () => null) : null;
+  if (M && !print && p.site_id && !(tasks || []).some(t => t.day_no) && !(rows || []).length && !el.dataset.autoplan && (await FUp)?.units.length) {
     el.dataset.autoplan = pid;
     let n = 0; try { n = (await sb.rpc('generate_work_plan', { p: pid })).data; } catch { /* בלי קליטה — מוצג מה שיש */ }
     if (n > 0) return renderPlan(el, pid, print);
   }
   delete el.dataset.autoplan;
-  const [P, FU, Zs] = await Promise.all([pool(p), p.site_id ? siteUnits(p.site_id).catch(() => null) : null,
-    p.site_id ? sb.rpc('project_zones', { p: pid }).then(r => r.data, () => null) : null]);
+  const [P, FU, Zs] = await Promise.all([poolP, FUp, zonesP]);
   const FD = FU ? packDays(FU.units) : [];
   const doneK = new Map((Zs?.done || []).map(x => [zk(x.b, x.k), x.day]));
   const isDone = u => u.keys.every(k => doneK.has(k));
@@ -113,10 +113,10 @@ export async function renderPlan(el, pid, print = false) {
   const photosOf = n => { const r = R.get(n); if (r && (r.photos || []).length) return r.photos;
     const bs = new Set((tasks || []).filter(t => t.day_no === n).map(t => t.building_id).filter(Boolean));
     return P.filter(x => x.b && bs.has(x.b) && x.kind === 'facade').slice(0, 4).map(x => x.ref); };
-  const U = await urlsFor([...new Set(nums.flatMap(photosOf))]);
+  const loadP = loadout(p, nums.length, days || []).catch(() => ''), U = await urlsFor([...new Set(nums.flatMap(photosOf))]);
   const s = p.sites;
   const notes = [...new Set((tasks || []).map(t => noMoney$(t.instructions)).filter(Boolean))], risks = [...new Set((tasks || []).map(t => t.risk).filter(Boolean))];
-  const load = await loadout(p, nums.length, days || []).catch(() => '');
+  const load = await loadP;
   // התקדמות + בדיקת התאמה (מנהל): חזיתות שסומנו "בוצע" ביום השטח (work_days.zones_done), וסך הימים בתכנית מול האפיון
   const nU = FU?.units.length || 0, nDone = nU ? FU.units.filter(isDone).length : 0;
   const expDays = FU ? Math.ceil(FU.expected - 0.001) : 0;

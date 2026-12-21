@@ -453,7 +453,7 @@ async function routeInner() {
     case 'myreports': return (await import('./modules/appreports.js')).renderMyReports(app, h[1]);   // הדיווחים שלי (#/myreports/<id> = לפתוח דיווח)
     case 'weather': return (await import('./modules/weather.js')).renderWeather(app, h[1] || '');
     case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
-      return (await import('./modules/sales.js')).renderSales(app, h[1] || 'today', h[2] || null);   // #/sales/team/<משתמש>
+      return (await import('./modules/sales.js')).renderSales(app, h[1] || null, h[2] || null);   // 20/12: בלי לשונית = ברירת המחדל לפי תפקיד (שותף: תמונת מצב)   // #/sales/team/<משתמש>
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
     case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
     case 'fill': if (!hasSales()) return deny(); return (await import('./modules/datafill.js')).renderFill(app, h[1] || '');   // 410: שותף — הכל; נציג — הלידים שלו

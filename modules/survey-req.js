@@ -9,7 +9,7 @@ import { errText } from '../lib/audit.js';
 const ST = { requested: ['ממתין לאישור', 'warn'], counter: ['הוצע מועד אחר', 'warn'], approved: ['נקבע', 'ok'], rejected: ['לא אושר', 'bad'], cancelled: ['הוחלף', ''] };
 // 435: בקשה שנסגרה כי האפיון כבר בוצע (survey_auto_apply: cancelled + reason) — לא "הוחלף"
 const AUTO_R = ['אפיון זוהה אוטומטית', 'האפיון הושלם'];
-const stOf = r => r.status === 'cancelled' && AUTO_R.includes(r.reason) ? ['אפיון בוצע', 'ok'] : ST[r.status] || [r.status, ''];
+const stOf = r => r.status === 'requested' && !r.req_date ? ['בתפעול', 'warn'] : r.status === 'cancelled' && AUTO_R.includes(r.reason) ? ['אפיון בוצע', 'ok'] : ST[r.status] || [r.status, ''];
 const SPEC = { done: ['אפיון הושלם', 'ok'], draft: ['בטיוטה', 'warn'], new: ['טרם אופיין', ''] };
 const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const pill = ([t, k]) => `<span class="pill ${k}">${esc(t)}</span>`;
@@ -18,6 +18,7 @@ const slot = (d, t) => d ? `${dow(d)} ${dm(d)}${t ? ' · ' + t : ''}` : '';
 const isoTZ = (add = 0) => { const x = new Date(Date.now() + add * 864e5); return x.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jerusalem' }); };
 const nextWork = () => { for (let i = 1; i < 8; i++) { const d = isoTZ(i); if (new Date(d + 'T12:00').getDay() !== 6) return d; } return isoTZ(1); };
 const first = s => String(s || '').trim().split(/\s+/)[0];
+const PH = 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z';
 const MISS = { stage: 'אפשר לבקש סיור מליד חדש, בבירור או כשהוא כבר בשלב סיור', not_assigned: 'ליד שעוד לא הוקצה', owner_only: 'רק אחראי הליד', lead_only: 'רק לליד' };
 
 // ---------- הנציג: הבלוק בכרטיס הליד ----------
@@ -35,7 +36,7 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
 
   const reqLn = r => {
     if (!r) return '';
-    const base = `<div class="sx-ln sv-req"><span class="grow"><b>${esc(r.status === 'counter' ? 'הוצע: ' + slot(r.counter_date, r.counter_time) : r.status === 'approved' ? slot(r.booked_date, r.booked_time) : slot(r.req_date, r.req_time))}</b>
+    const base = `<div class="sx-ln sv-req"><span class="grow"><b>${esc(r.status === 'counter' ? 'הוצע: ' + slot(r.counter_date, r.counter_time) : r.status === 'approved' ? slot(r.booked_date, r.booked_time) : r.req_date ? slot(r.req_date, r.req_time) : 'קביעת סיור אפיון')}</b>
       <small>${esc([r.status === 'counter' ? 'ביקשת ' + slot(r.req_date, r.req_time) : '', r.status === 'approved' && r.surveyor ? 'סוקר: ' + r.surveyor : '', r.reason, r.decided_by && r.status !== 'requested' ? first(r.decided_by) : ''].filter(Boolean).join(' · '))}</small></span>${pill(stOf(r))}</div>`;
     const acts = r.status === 'counter' && r.mine && canReq
       ? `<div class="row-btns sv-acts"><button class="btn sm" type="button" data-sv="accept" data-id="${esc(r.id)}">${icon('check', 16)} מתאים לי</button><button class="btn ghost sm" type="button" data-sv="req">מועד אחר</button></div>` : '';
@@ -54,12 +55,12 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
       ${(x.photos || []).length ? `<div class="sv-ph" data-ph="${esc(x.id)}">${x.photos.slice(0, 12).map(p => `<button type="button" class="sv-th" data-p="${esc(p.path)}" aria-label="תמונה"></button>`).join('')}${x.photos.length > 12 ? `<span class="sv-more">+${x.photos.length - 12}</span>` : ''}</div>` : ''}`; };
 
   const visit = s?.visit_date ? `<div class="sx-ln"><span class="mic">${icon('calendar', 18)}</span><span class="grow"><b>סיור ${esc(slot(s.visit_date, s.visit_time))}</b><small>${esc((s.surveyors || []).join(', '))}</small></span></div>` : '';
-  const head = `<h5 class="sx-h5r"><span class="grow">אפיונים</span>${canReq && !open ? `<button class="chip sm" type="button" data-sv="req">${icon('plus', 14)} בקשת סיור</button>` : ''}</h5>`;
+  const head = `<h5 class="sx-h5r"><span class="grow">אפיונים</span>${canReq && !open ? `<button class="chip sm" type="button" data-sv="req">${icon('plus', 14)} סיור אפיון</button>` : ''}</h5>`;
   box.innerHTML = `<section class="sx-blk sv" aria-label="אפיונים">${head}${reqLn(last)}${visit}
     ${s ? `<div class="sx-ln"><span class="grow"><b>${esc(s.name || '')}</b><small>${esc([s.address, s.scope].filter(Boolean).join(' · '))}</small></span></div>` : !R.length ? '<div class="sx-ln muted small">עוד אין אתר לאפיון</div>' : ''}
     ${B.map((b, i) => `<details class="fold sx-z sv-b"${i === B.findIndex(z => z.spec?.status === 'done') || B.length === 1 ? ' open' : ''}><summary><span class="sh">${esc(b.name || 'מבנה')}</span>${pill(SPEC[b.spec?.status] || [b.spec?.status || 'אין אפיון', ''])}</summary>${spec(b)}</details>`).join('')}
     ${(s?.briefs || []).length ? `<details class="sx-tlm"><summary>הערות לאפיון (${s.briefs.length})</summary>${s.briefs.map(x => `<div class="small pre sv-note"><b>${esc(first(x.by))} · ${esc(dm(String(x.at).slice(0, 10)))}</b> ${esc(x.body)}</div>`).join('')}</details>` : ''}
-    ${R.length > 1 ? `<details class="sx-tlm"><summary>בקשות קודמות</summary>${R.filter(r => r !== last).map(r => `<div class="sx-ln"><span class="grow small">${esc(slot(r.req_date, r.req_time))}${r.reason ? ' · ' + esc(r.reason) : ''}</span>${pill(stOf(r))}</div>`).join('')}</details>` : ''}
+    ${R.length > 1 ? `<details class="sx-tlm"><summary>בקשות קודמות</summary>${R.filter(r => r !== last).map(r => `<div class="sx-ln"><span class="grow small">${esc(slot(r.req_date, r.req_time) || 'לתיאום')}${r.reason ? ' · ' + esc(r.reason) : ''}</span>${pill(stOf(r))}</div>`).join('')}</details>` : ''}
     ${Q.length ? `<h5 class="sv-qh">הצעות מחיר</h5>${Q.map(q => `<div class="sx-ln"><span class="grow"><b class="num">${q.amount_net != null ? '₪' + Math.round(q.amount_net).toLocaleString('he-IL') : 'בלי סכום'}</b><small>${esc([q.doc_no ? 'הצעה ' + q.doc_no : '', q.sent_at ? 'נשלחה ' + dm(String(q.sent_at).slice(0, 10)) : '', q.valid_until ? 'בתוקף עד ' + dm(q.valid_until) : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('')}` : ''}
   </section>`;
 
@@ -78,26 +79,30 @@ export async function surveyBlock(box, o, { canReq = false, onChange = null } = 
 // ---------- הנציג: גיליון הבקשה ----------
 export function requestSheet(o, after, prev = null) {
   if (!navigator.onLine) return toast('בקשת סיור דורשת קליטה', 2400, 'error');
-  const d0 = prev?.counter_date || nextWork(), t0 = prev?.counter_time || '10:00';
-  sheet(`<h3>בקשת סיור</h3><div class="muted small">${esc(String(o.title || '').split(':')[0])}</div>
-    <div class="sv-when"><label class="field">תאריך<input type="date" id="svd" min="${isoTZ(0)}" max="${isoTZ(120)}" value="${esc(d0)}" required></label>
+  const d0 = prev?.counter_date || nextWork(), t0 = prev?.counter_time || '10:00', fixed0 = !!prev;
+  sheet(`<h3>סיור אפיון</h3><div class="muted small">${esc(String(o.title || '').split(':')[0])}</div>
+    <div class="sv-coord" id="svco"${fixed0 ? ' hidden' : ''}><span class="mic">${icon(PH, 18)}</span><span class="grow"><b>קביעת סיור אפיון עוברת לתפעול</b><small>יצירת קשר עם הלקוח, תיאום וביצוע</small></span></div>
+    <button type="button" class="chip" id="svfix" aria-expanded="${fixed0}">${fixed0 ? 'בלי מועד: התפעול יתאם' : 'כבר סוכם מועד עם הלקוח'}</button>
+    <div id="svwhen"${fixed0 ? '' : ' hidden'}><div class="sv-when"><label class="field">תאריך<input type="date" id="svd" min="${isoTZ(0)}" max="${isoTZ(120)}" value="${esc(d0)}" required></label>
     <label class="field">שעה<input type="time" id="svt" step="900" min="06:00" max="20:00" value="${esc(t0)}" required></label></div>
-    <small class="muted" id="svdw">${esc(dow(d0))}</small>
+    <small class="muted" id="svdw">${esc(dow(d0))}</small></div>
     <label class="field">הערה לסוקר (רשות)<textarea id="svn" rows="3" maxlength="500" placeholder="חניה, אישור כניסה, גג, מפתח"></textarea></label>
     <div id="svph"></div>
-    <div class="row-btns"><button class="btn ghost" type="button" data-close>ביטול</button><button class="btn primary" type="button" id="svok">שליחה לאישור</button></div>`, (sh, close) => {
-    const D = $('#svd', sh), W = $('#svdw', sh);
+    <div class="row-btns"><button class="btn ghost" type="button" data-close>ביטול</button><button class="btn primary" type="button" id="svok">${fixed0 ? 'שליחה עם המועד' : 'להעביר לתפעול'}</button></div>`, (sh, close) => {
+    const D = $('#svd', sh), W = $('#svdw', sh); let fixed = fixed0;
+    $('#svfix', sh).onclick = e => { fixed = !fixed; $('#svwhen', sh).hidden = !fixed; $('#svco', sh).hidden = fixed; e.currentTarget.setAttribute('aria-expanded', fixed);
+      e.currentTarget.textContent = fixed ? 'בלי מועד: התפעול יתאם' : 'כבר סוכם מועד עם הלקוח'; $('#svok', sh).textContent = fixed ? 'שליחה עם המועד' : 'להעביר לתפעול'; };
     import('../lib/leadphotos.js').then(m => m.photoStrip($('#svph', sh), { opp: o.id, add: true, title: 'תמונות לסוקר' })).catch(() => {});   // 461
     D.oninput = () => { W.textContent = D.value && new Date(D.value + 'T12:00').getDay() === 6 ? 'שבת: לא עובדים' : dow(D.value); };
     $('#svok', sh).onclick = async () => {
-      const b = $('#svok', sh), d = D.value, t = $('#svt', sh).value;
-      if (!d || !t) return toast('חסר תאריך או שעה', 2200, 'error');
+      const b = $('#svok', sh), d = fixed ? D.value : null, t = fixed ? $('#svt', sh).value : null;
+      if (fixed && (!d || !t)) return toast('חסר תאריך או שעה', 2200, 'error');
       b.disabled = true;
       const { data: r, error } = await sb.rpc('survey_req_create', { p_opp: o.id, p_date: d, p_time: t, p_note: $('#svn', sh).value.trim() || null });
       b.disabled = false;
       if (error) return toast(errText(error, 'לא נשלח'), 3000, 'error');
       if (r?.ok === false) return toast(r.msg || (r.missing || []).map(x => MISS[x?.code] || x?.label || x?.code).join(' · ') || 'לא נשלח', 3200, 'error');
-      close(); haptic('success'); toast(`נשלח לאישור · ${slot(d, t)}`, 2600, 'success'); after?.();
+      close(); haptic('success'); toast(d ? `נשלח · ${slot(d, t)}` : 'עבר לתפעול', 2200, 'success'); after?.();
     };
   });
 }
@@ -118,10 +123,13 @@ export async function renderSurveyQueue(el) {
   if (!R.length && !C.length) { box.innerHTML = `<div class="empty-card card center"><span class="mic">${icon('check', 22)}</span><b>אין בקשות פתוחות</b></div>`; return; }
   const card = r => `<article class="card sv-card" data-id="${esc(r.id)}">
       <div class="sv-top"><span class="grow"><b>${esc(String(r.title || '').split(':')[0])}</b><small>${esc([r.client, r.address || r.site, r.service].filter(Boolean).join(' · '))}</small></span></div>
-      <div class="sv-slot"><span class="mic">${icon('calendar', 18)}</span><span class="grow"><b>${esc(slot(r.req_date, r.req_time))}</b><small>${esc(first(r.rep))} ביקש</small></span></div>
+      ${r.req_date ? `<div class="sv-slot"><span class="mic">${icon('calendar', 18)}</span><span class="grow"><b>${esc(slot(r.req_date, r.req_time))}</b><small>${esc(first(r.rep))} ביקש</small></span></div>`
+        : `<div class="sv-slot coord"><span class="mic">${icon(PH, 18)}</span><span class="grow"><b>קביעת סיור אפיון</b><small>${r.at ? 'מ-' + esc(dm(String(r.at).slice(0, 10))) : ''}</small></span></div>
+        ${r.phone ? `<div class="sv-call"><span class="grow"><b>${esc(r.contact || 'איש קשר')}</b><small class="num" dir="ltr">${esc(r.phone)}</small></span><a class="btn ghost sm" href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${icon(PH, 16)} חיוג</a><a class="btn ghost sm" href="https://wa.me/${esc(String(r.phone).replace(/\D/g, '').replace(/^0/, '972'))}" target="_blank" rel="noopener">וואטסאפ</a></div>` : `<a class="small" href="#/opp/${esc(r.opp_id)}">אין טלפון בליד · לכרטיס</a>`}`}
       ${r.note ? `<div class="small pre sv-note">${esc(r.note)}</div>` : ''}<div data-lp="${esc(r.opp_id)}"></div>
-      <div class="sv-day" data-day="${esc(r.req_date)}">${r.n_days || r.n_visits ? `<small class="muted">טוען את היום…</small>` : `<small class="sv-free">${icon('check', 14)} היום פנוי בלו״ז</small>`}</div>
-      <div class="sv-3"><button type="button" class="btn sm sv-ok" data-a="ok">${icon('check', 16)} לאשר</button><button type="button" class="btn ghost sm" data-a="counter">מועד אחר</button><button type="button" class="btn ghost sm sv-no" data-a="no">לא לאשר</button></div>
+      ${r.req_date ? '' : '<!--'}<div class="sv-day" data-day="${esc(r.req_date)}">${r.n_days || r.n_visits ? `<small class="muted">טוען את היום…</small>` : `<small class="sv-free">${icon('check', 14)} היום פנוי בלו״ז</small>`}</div>${r.req_date ? '' : '-->'}
+      ${r.req_date ? '' : `<div class="sv-3 two"><button type="button" class="btn sm sv-ok" data-a="book">${icon('calendar', 16)} קבעתי מועד</button><button type="button" class="btn ghost sm sv-no" data-a="no">לא רלוונטי</button></div>`}
+      <div class="sv-3"${r.req_date ? '' : ' hidden'}><button type="button" class="btn sm sv-ok" data-a="ok">${icon('check', 16)} לאשר</button><button type="button" class="btn ghost sm" data-a="counter">מועד אחר</button><button type="button" class="btn ghost sm sv-no" data-a="no">לא לאשר</button></div>
     </article>`;
   box.innerHTML = `${R.map(card).join('')}
     ${C.length ? `<h3 class="sh">ממתין לתשובת הנציג</h3><div class="list">${C.map(r => `<a class="lrow" href="#/opp/${esc(r.opp_id)}"><span class="grow"><b>${esc(String(r.title || '').split(':')[0])}</b><small>${esc(`הוצע ${slot(r.counter_date, r.counter_time)} · ${first(r.rep)} ביקש ${slot(r.req_date, r.req_time)}`)}</small></span>${pill(ST.counter)}</a>`).join('')}</div>` : ''}`;
@@ -140,7 +148,7 @@ export async function renderSurveyQueue(el) {
   const reload = () => renderSurveyQueue(el);
   $$('.sv-card', box).forEach(c => {
     const r = R.find(z => z.id === c.dataset.id);
-    $$('[data-a]', c).forEach(b => b.onclick = () => ({ ok: () => approveSheet(r, reload), counter: () => counterSheet(r, reload), no: () => rejectSheet(r, reload) })[b.dataset.a]());
+    $$('[data-a]', c).forEach(b => b.onclick = () => ({ ok: () => approveSheet(r, reload), book: () => bookSheet(r, reload), counter: () => counterSheet(r, reload), no: () => rejectSheet(r, reload) })[b.dataset.a]());
   });
 }
 
@@ -187,8 +195,30 @@ async function counterSheet(r, after) {
   });
 }
 
+// 463: אחרי השיחה עם הלקוח: מועד + סוקר, ונקבע. מה שכבר קבוע באותו יום מוצג מתחת
+async function bookSheet(r, after) {
+  const S = await surveyors();
+  sheet(`<h3>קבעתי מועד</h3><div class="muted small">${esc(String(r.title || '').split(':')[0])}</div>
+    <div class="sv-when"><label class="field">תאריך<input type="date" id="svd" min="${isoTZ(0)}" max="${isoTZ(120)}" value="${esc(nextWork())}"></label>
+    <label class="field">שעה<input type="time" id="svt" step="900" min="06:00" max="20:00" value="10:00"></label></div>
+    <div class="sv-day" id="svcd"></div>
+    ${survSel(S)}
+    <div class="row-btns"><button class="btn ghost" type="button" data-close>ביטול</button><button class="btn primary" type="button" id="svok">לקבוע</button></div>`, (sh, close) => {
+    const D = $('#svd', sh), box = $('#svcd', sh);
+    const day = async () => { const { data: d } = await sb.rpc('survey_req_day', { p_day: D.value, p_surveyor: $('#svs', sh)?.value || null }).then(x => x, () => ({ data: null }));
+      if (!d || !box.isConnected) return; const n = (d.work_days || []).length + (d.visits || []).length, hit = [...(d.work_days || []), ...(d.visits || [])].some(z => z.has_surveyor);
+      box.innerHTML = `<small class="${hit ? 'sv-hit' : n ? 'muted' : 'sv-free'}">${hit ? 'הסוקר כבר משובץ ביום הזה' : n ? `באותו יום: ${n}` : 'היום פנוי בלו״ז'}</small>`; };
+    D.onchange = day; $('#svs', sh) && ($('#svs', sh).onchange = day); day();
+    $('#svok', sh).onclick = async () => { const b = $('#svok', sh), t = $('#svt', sh).value; if (!D.value || !t) return toast('חסר תאריך או שעה', 2200, 'error'); b.disabled = true;
+      const { data: x, error } = await sb.rpc('survey_req_approve', { p_id: r.id, p_surveyor: $('#svs', sh)?.value || null, p_date: D.value, p_time: t });
+      b.disabled = false;
+      if (error || x?.ok === false) return toast(error ? errText(error, 'לא נקבע') : x.msg || 'לא נקבע', 3000, 'error');
+      close(); haptic('success'); toast(`נקבע סיור ${slot(x.date, x.time)}`, 2400, 'success'); after?.(); };
+  });
+}
+
 function rejectSheet(r, after) {
-  sheet(`<h3>לא לאשר</h3><div class="muted small">${esc(String(r.title || '').split(':')[0])} · ${esc(slot(r.req_date, r.req_time))}</div>
+  sheet(`<h3>לא לאשר</h3><div class="muted small">${esc(String(r.title || '').split(':')[0])}${r.req_date ? ' · ' + esc(slot(r.req_date, r.req_time)) : ''}</div>
     <label class="field">סיבה<input id="svr" maxlength="300" required placeholder="למשל: צריך קודם תכניות מהלקוח"></label>
     <div class="row-btns"><button class="btn ghost" type="button" data-close>ביטול</button><button class="btn danger" type="button" id="svok">לא לאשר</button></div>`, (sh, close) => {
     $('#svok', sh).onclick = async () => { const rs = $('#svr', sh).value.trim(); if (!rs) return toast('חובה סיבה', 2000, 'error');
@@ -205,6 +235,6 @@ export async function queueRow(box) {
   if (!box) return 0;
   const { data: n } = await sb.rpc('survey_req_count').then(r => r, () => ({ data: 0 }));
   if (!n || !box.isConnected) return 0;
-  box.innerHTML = `<a class="lrow mg-d sv-qrow" href="#/sreq"><span class="grow"><b>${n === 1 ? 'בקשת סיור אחת' : `${n} בקשות סיור`}</b><small>לאשר מועד לסיור</small></span><span class="chev">${icon('chev', 16)}</span></a>`;
+  box.innerHTML = `<a class="lrow mg-d sv-qrow" href="#/sreq"><span class="grow"><b>${n === 1 ? 'בקשת סיור אחת' : `${n} בקשות סיור`}</b><small>קביעת סיור אפיון</small></span><span class="chev">${icon('chev', 16)}</span></a>`;
   box.hidden = false; return n;
 }

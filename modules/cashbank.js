@@ -42,7 +42,7 @@ const num = n => `<bdi dir="ltr" class="num">${Number(n) || 0}</bdi>`;
 function matchBlocks(ms, ah) {
   if (!ms) return { top: '', side: '', up: '' };
   const pw = Number(ms.pay_waiting) || 0, cw = Number(ms.card_waiting) || 0;
-  const top = (pw ? `<a class="card cs-revc" href="#/cash/bank/pay"><div class="grow"><b>לאשר ${num(pw)} תשלומים מלקוחות</b><small class="muted">המערכת מצאה חשבונית, צריך "כן" או "לא"</small></div><span class="btn primary sm">לאשר</span></a>` : '')
+  const top = (pw ? `<a class="card cs-revc" href="#/cash/bank/pay"><div class="grow"><b>${pw === 1 ? 'תשלום אחד מלקוח לאישור' : `${num(pw)} תשלומים מלקוחות לאישור`}</b><small class="muted">המערכת מצאה חשבונית, צריך "כן" או "לא"</small></div><span class="btn primary sm">לאשר</span></a>` : '')
     + (cw ? `<a class="card cs-revc" href="#/cash/bank/cards"><div class="grow"><b>לסווג ${num(cw)} תנועות אשראי</b><small class="muted">לפי בית עסק: החלטה אחת לכל המקום</small></div><span class="btn primary sm">לסווג</span></a>` : '');
   const cards = (ms.cards || []).filter(c => c.cycle).map(c => { const y = c.cycle;
     return `<div class="cs-env"><div class="grow"><b>${esc(c.label)} <bdi dir="ltr" class="num">${esc(c.last4 || '')}</bdi></b>
@@ -78,7 +78,7 @@ function autoTable(ms, ah) {
 
 function paintBank(el, b, s, ms, ah) {
   const mb = matchBlocks(ms, ah);
-  const li = s.last_import, toReview = Number(li?.to_review) || 0, ce = s.chain_error, broken = s.state === 'chain_broken' && ce;
+  const li = s.last_import, toReview = Math.max(Number(li?.to_review) || 0, Number(ah?.waiting?.bank_review) || 0), ce = s.chain_error, broken = s.state === 'chain_broken' && ce;
   const accounts = (s.accounts || []).map(a => `<div class="cs-env"><div class="grow"><b>${esc(a.label || a.bank)}${a.restricted ? ' <small class="muted">· מוקפא, לא נספר</small>' : ''}</b>
       <small>${a.last_line_date ? `תנועה אחרונה ${D(a.last_line_date)}` : 'עוד אין קובץ'}${a.chain_ok === false ? ' · <span class="bad">השרשרת נשברה</span>' : ''}</small></div><span class="cs-v">${a.balance_agorot != null ? C.money(Number(a.balance_agorot) / 100) : ''}</span></div>`).join('');
   const brk = broken ? `<div class="card cs-break" role="alert"><b>${icon('alert', 18)} ${REASON[ce.reason] || 'השרשרת נשברה'}</b>
@@ -86,7 +86,7 @@ function paintBank(el, b, s, ms, ah) {
   const uploadPrimary = !toReview;
   const up = `<div class="card cs-up"><div class="grow"><b>קובץ בנק</b><small class="muted">${li ? `אחרון: ${D(li.date || String(li.at).slice(0, 10))} · <bdi dir="ltr" class="num">${Number(li.new_lines) || 0}</bdi> שורות חדשות` : 'Excel או HTML מהבנק'}</small></div>
       <label class="btn ${uploadPrimary ? 'primary' : 'ghost'}">${icon('file', 18)} להעלות קובץ<input type="file" id="csbf" accept=".xls,.xlsx,.html,.htm,.csv" hidden></label></div>`;
-  const rev = toReview ? `<a class="card cs-revc" href="#/cash/bank/review"><div class="grow"><b>לסקור <bdi dir="ltr" class="num">${toReview}</bdi> שורות</b><small class="muted">${li?.auto ? `<bdi dir="ltr" class="num">${Number(li.auto)}</bdi> זוהו לבד · ` : ''}שורה אחת בכל פעם</small></div><span class="btn primary sm">לסקור</span></a>` : '';
+  const rev = toReview ? `<a class="card cs-revc" href="#/cash/bank/review"><div class="grow"><b>${toReview === 1 ? 'שורה אחת לסיווג' : `${num(toReview)} שורות לסיווג`}</b><small class="muted">שורה אחת בכל פעם. מה שאושר פעם אחת נלמד</small></div><span class="btn primary sm">לסקור</span></a>` : '';
   const an = (s.anomalies || []).length ? `<h2 class="sh cs-h">חריגים</h2><div class="card cs-levs">${s.anomalies.slice(0, 8).map(a => `<div class="cs-env"><div class="grow"><b>${esc(a.label)}</b>
       <small>${a.kind === 'price_up' ? `עלה מ-${C.money(Number(a.prev_agorot) / 100)}` : 'מוטב חדש'} · ${D(a.date)}</small></div><span class="cs-v">${C.money(Number(a.amount_agorot) / 100)}</span></div>`).join('')}</div>` : '';
   b.innerHTML = `<div class="cs-grid2"><div class="cs-stack">${brk}${mb.top}${rev}${up}${mb.up}${mb.run || ''}</div><div class="cs-stack">${accounts ? `<div class="card cs-levs">${accounts}</div>` : ''}${mb.side}${an}</div></div>

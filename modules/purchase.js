@@ -17,25 +17,28 @@ const errMsg = e => ERR[(e?.message || '').trim()] || (/fetch|network|load faile
 
 export async function renderPurchase(el) {
   let mine = new Set();
-  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">מלאי ורכש</h1><button class="hbtn" id="padd" aria-label="בקשת רכש">${icon('plus', 20)}</button></header>
+  el.innerHTML = `<header class="phead">${backBtn('#/menu')}<h1 class="grow">מלאי ורכש</h1><button class="hbtn" id="padd" aria-label="הגיע חומר או צריך להזמין">${icon('plus', 20)}</button></header>
     <div id="pb" class="stack lg"><div class="skel"></div></div>`;
   const [{ data: reqs }, { data: cat }] = await Promise.all([
-    sb.from('purchase_requests').select('id,title,requested_by,project_id,needed_by,notes,status,monday_item_id,monday_stage,decided_at,decision_note,need_at,created_at,updated_at, purchase_lines(name,qty,unit), profiles:requested_by(full_name), projects(name)').order('created_at', { ascending: false }).limit(40),
+    sb.from('purchase_requests').select('id,title,requested_by,project_id,needed_by,notes,status,monday_item_id,monday_stage,decided_at,decision_note,need_at,created_at,updated_at, purchase_lines(name,qty,unit,catalog_monday_id), profiles:requested_by(full_name), projects(name)').order('created_at', { ascending: false }).limit(40),
     sb.from('catalog_items').select('monday_item_id,name,unit,order_unit,units_per_order,min_qty,stock,sku,supplier_name,is_material,in_app,category').eq('in_app', true).order('is_material', { ascending: false }).order('name'),
     isAdmin() ? sb.rpc('purchase_todo') : Promise.resolve({ data: [] }),   // רק מה שמחכה לי עכשיו (db/162)
   ]).then(([a, b, t]) => (mine = new Set(t.data || []), [a, b]));
-  const lows = (cat || []).filter(low);
-  const todo = (reqs || []).filter(r => mine.has(r.id)), rest = (reqs || []).filter(r => !todo.includes(r));
+  const onOrder = new Set((reqs || []).filter(r => ['submitted', 'pending', 'approved', 'sent', 'partial'].includes(r.status)).flatMap(r => (r.purchase_lines || []).map(l => l.catalog_monday_id)).filter(Boolean));
+  const lows = (cat || []).filter(c => low(c) && !onOrder.has(c.monday_item_id));   // מה שכבר בבקשה פתוחה לא "להזמין" שוב
+  const toOrder = isManager() ? (reqs || []).filter(r => r.status === 'approved') : [], toRecv = isManager() ? (reqs || []).filter(r => ['sent', 'partial'].includes(r.status)) : [];
+  const todo = (reqs || []).filter(r => mine.has(r.id) || toOrder.includes(r) || toRecv.includes(r)), rest = (reqs || []).filter(r => !todo.includes(r)), OLD = ['received', 'rejected', 'cancelled', 'done', 'closed'], old = rest.filter(r => OLD.includes(r.status)), open = rest.filter(r => !OLD.includes(r.status));
   const reqRow = r => { const [t, c] = OPEN.includes(r.status) && r.need_at ? ['צורך אושר', 'warn'] : ST[r.status] || ['', ''];
     return `<button type="button" class="lrow" data-req="${r.id}"><span class="grow"><b>${esc(r.title)}</b><small>${dm(r.created_at.slice(0, 10))} · ${esc(r.profiles?.full_name || '')}${r.projects?.name ? ' · ' + esc(r.projects.name) : ''}</small>
       <small>${esc((r.purchase_lines || []).map(l => `${l.name} ×${l.qty}`).join(' · '))}</small></span><span class="pill ${c}">${t}</span></button>`; };
   $('#pb').innerHTML = `
-    ${isManager() && (cat || []).length ? `<button class="btn primary block" id="pin">${icon('plus', 18)} כניסה למלאי</button>` : ''}
-    ${todo.length ? `<section><div class="sh-row"><h3 class="sh">לאישורך</h3><span class="count">${todo.length}</span></div><div class="list">${todo.map(reqRow).join('')}</div></section>` : ''}
-    ${lows.length > 1 ? `<button class="btn primary block" id="plow">${icon('cart', 18)} הזמנת כל החסרים (${lows.length})</button>` : ''}
+    ${isManager() && (cat || []).length ? `<button class="btn ${todo.length || lows.length > 1 ? 'ghost' : 'primary'} block" id="pin">${icon('plus', 18)} כניסה למלאי</button>` : ''}
+    ${todo.length ? `<section><div class="sh-row"><h3 class="sh">לטיפולך</h3><span class="count">${todo.length}</span></div><div class="list">${todo.map(r => `<div class="lrow pr-act"><button type="button" class="grow pr-open" data-req="${r.id}"><b>${esc(r.title)}</b><small>${esc([r.profiles?.full_name, (r.purchase_lines || []).map(l => `${l.name} ×${l.qty}`).join(' · ')].filter(Boolean).join(' · '))}</small></button>${
+        toOrder.includes(r) ? `<button type="button" class="btn sm" data-ord="${r.id}">הוזמן</button>` : toRecv.includes(r) ? `<button type="button" class="btn sm" data-req="${r.id}">התקבל</button>` : `<button type="button" class="btn sm" data-req="${r.id}">לאשר</button>`}</div>`).join('')}</div></section>` : ''}
+    ${lows.length > 1 ? `<button class="btn ${todo.length ? '' : 'primary'} block" id="plow">${icon('cart', 18)} הזמנת כל החסרים (${lows.length})</button>` : ''}
     ${lows.length ? `<section><h3 class="sh">מתחת למינימום</h3><div class="alist">${lows.map(c => `<button class="arow warn" type="button" data-quick="${c.monday_item_id}"><span class="aic">${icon('alert', 18)}</span><span class="grow"><b>${esc(c.name)}</b><small>במלאי ${c.stock} ${esc(c.unit || '')} · מינימום ${c.min_qty}</small></span><span class="pill warn">להזמין</span></button>`).join('')}</div></section>` : ''}
-    ${rest.length ? `<section><h3 class="sh">הבקשות${isManager() ? '' : ' שלי'}</h3><div class="list">${rest.map(reqRow).join('')}</div></section>` : todo.length || lows.length ? '' : `<div class="ecta"><span class="ei">${icon('cart', 28)}</span><b>המלאי תקין</b><button class="btn primary" id="pnew">${icon('plus', 18)} בקשת רכש</button></div>`}
-    ${(cat || []).length || isManager() ? `<section><div class="sh-row"><h3 class="sh">מלאי</h3>${(cat || []).length ? `<span class="count">${cat.length}</span>` : ''}${isManager() ? `<button type="button" class="btn ghost sm more" id="pnewitem">${icon('plus', 16)} פריט חדש</button>` : ''}</div>
+    ${rest.length ? `${open.length ? `<section><h3 class="sh">בקשות פתוחות</h3><div class="list">${open.map(reqRow).join('')}</div></section>` : ''}${old.length ? `<details class="card pr-old"><summary><b class="grow">בקשות קודמות</b><span class="count">${old.length}</span></summary><div class="list">${old.map(reqRow).join('')}</div></details>` : ''}` : todo.length || lows.length ? '' : `<div class="ecta"><span class="ei">${icon('cart', 28)}</span><b>המלאי תקין</b><button class="btn primary" id="pnew">${icon('plus', 18)} בקשת רכש</button></div>`}
+    ${(cat || []).length || isManager() ? `<section><div class="sh-row"><h3 class="sh">מלאי</h3>${(cat || []).length ? `<span class="count">${cat.length}</span>` : ''}${isManager() ? `<button type="button" class="chip" style="margin-inline-start:auto" id="pnewitem">${icon('plus', 16)} פריט חדש</button>` : ''}</div>
       ${byCat(cat || []).map(([k, list], _, all) => `${all.length > 1 ? `<h4 class="pr-cat">${esc(k)}</h4>` : ''}<div class="list">${list.map(c => { const pct = c.min_qty ? Math.min(100, Math.round(Number(c.stock || 0) / (Number(c.min_qty) * 2) * 100)) : null;
       return `<button type="button" class="lrow stockrow" data-stock="${c.monday_item_id}"><span class="grow"><b>${esc(c.name)}</b>${pct != null ? `<span class="meter ${low(c) ? 'warn' : 'ok'}"><i style="width:${Math.max(4, pct)}%"></i></span>` : ''}</span><span class="pill ${low(c) ? 'warn' : 'ok'}">${c.stock ?? '—'} ${esc(c.unit || '')}</span></button>`; }).join('')}</div>`).join('')}</section>` : ''}`;
   if (/^#\/purchase\/new/.test(location.hash)) { replaceHash('#/purchase', false); newRequest(cat || []); }   // מה"+" — בלי כפתור במסך
@@ -45,7 +48,12 @@ export async function renderPurchase(el) {
   const pin = $('#pin'); if (pin) pin.onclick = () => stockSheet(null, cat || [], again);
   const pni = $('#pnewitem'); if (pni) pni.onclick = () => newItemSheet(again);
   $$('[data-req]').forEach(b => b.onclick = () => requestSheet((reqs || []).find(r => r.id === b.dataset.req), again));
-  ['#padd', '#pnew'].forEach(k => { const b = $(k); if (b) b.onclick = () => newRequest(cat || []); });
+  $$('[data-ord]').forEach(b => b.onclick = async () => { if (b.disabled) return; b.disabled = true;   // ההזמנה בוצעה בטלפון / וואטסאפ מול הספק: לחיצה אחת
+    const { error } = await sb.rpc('purchase_mark_ordered', { p_id: b.dataset.ord }); b.disabled = false;
+    if (error) return toast(errMsg(error), 4000, 'error'); toast('סומן: הוזמן', 1800, 'success'); again(); });
+  const choose = () => !isManager() || !(cat || []).length ? newRequest(cat || []) : sheet(`<h3>מה קרה?</h3><div class="pr-choose"><button type="button" class="btn primary block" data-ch="in">${icon('plus', 18)} הגיע חומר · להוסיף למלאי</button><button type="button" class="btn block" data-ch="buy">${icon('cart', 18)} צריך להזמין · בקשת רכש</button></div>`, (s, close) => {
+    $$('[data-ch]', s).forEach(b => b.onclick = () => { close(); b.dataset.ch === 'in' ? stockSheet(null, cat || [], again) : newRequest(cat || []); }); });
+  ['#padd', '#pnew'].forEach(k => { const b = $(k); if (b) b.onclick = choose; });
   const pl = $('#plow'); if (pl) pl.onclick = () => newRequest(cat || [], lows.map(c => c.monday_item_id));
 }
 
@@ -385,8 +393,10 @@ export async function newRequest(cat, preselect) {
   cat = [...cat].sort((a, b) => (Q[b.monday_item_id] ? 1 : 0) - (Q[a.monday_item_id] ? 1 : 0) || low(b) - low(a));
   const free = [];
   sheet(`<h3>בקשת רכש</h3>
+    ${cat.length > 8 ? '<input type="search" id="prq" placeholder="חיפוש פריט" aria-label="חיפוש פריט" autocomplete="off">' : ''}
     <div class="list" id="ci">${cat.map(c => `<div class="lrow"><span class="grow"><b>${esc(c.name)}</b><small>${[esc(c.order_unit || ''), `במלאי ${c.stock ?? '—'}`].filter(Boolean).join(' · ')}${low(c) ? ' · <span class="issue">נמוך</span>' : ''}</small></span>
       <span class="qty"><button type="button" data-m="${c.monday_item_id}">−</button><b id="q-${c.monday_item_id}">${Q[c.monday_item_id] || 0}</b><button type="button" data-p="${c.monday_item_id}">+</button></span>${per(c) > 1 && c.unit ? `<small class="qeq" id="qe-${c.monday_item_id}">${eq(c)}</small>` : ''}</div>`).join('')}</div>
+    <label class="field">משהו שלא ברשימה<input id="rfree" maxlength="120" placeholder="למשל: כפפות עבודה, 10 זוגות"></label>
     <label class="field">לאיזה פרויקט (לא חובה)<select id="rp"><option value="">כללי / מלאי</option>${(projects || []).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
     <label class="field">נדרש עד<input type="date" id="rd" value="${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}"></label>
     <label class="field">הערות<textarea id="rn" rows="2"></textarea></label>
@@ -395,9 +405,11 @@ export async function newRequest(cat, preselect) {
     $$('[data-p]', s).forEach(b => b.onclick = () => { const k = b.dataset.p; Q[k] = (Q[k] || 0) + 1; $('#q-' + k, s).textContent = Q[k]; upd(); });
     $$('[data-m]', s).forEach(b => b.onclick = () => { const k = b.dataset.m; Q[k] = Math.max(0, (Q[k] || 0) - 1); $('#q-' + k, s).textContent = Q[k]; upd(); });
     upd();
+    const cq = $('#prq', s); if (cq) cq.oninput = () => { const t = cq.value.trim().toLowerCase(); $$('#ci .lrow', s).forEach((r, i) => { const c = cat[i]; r.hidden = !!t && !String(c.name).toLowerCase().includes(t) && !(Q[c.monday_item_id] > 0); }); };
     $('#rgo', s).onclick = async () => {
+      const fr = $('#rfree', s).value.trim();
       const lines = cat.filter(c => Q[c.monday_item_id] > 0).map(c => ({ catalog_monday_id: c.monday_item_id, name: c.name, qty: Q[c.monday_item_id], unit: c.order_unit || c.unit }))   // מחיר וסכום — השרת ממלא (לא נשלח למכשיר)
-;
+        .concat(fr ? [{ catalog_monday_id: null, name: fr, qty: 1, unit: null }] : []);
       if (!lines.length) return toast('לא נבחרו פריטים');
       const go = $('#rgo', s); if (go.disabled) return; go.disabled = true;
       const proj = (projects || []).find(p => p.id === $('#rp', s).value);

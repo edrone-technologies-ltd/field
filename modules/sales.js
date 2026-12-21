@@ -412,43 +412,47 @@ async function deriveToday() {
 // סבב הפישוט (09/12, ביקורת UX): 6 לשוניות → 3 לשותף (היום · צנרת · לקוחות), אחת לנציג (היום).
 // "הלידים שלי" התמזג ל"היום" (קיפול "כל הלידים שלי" בתחתית). "בנק לידים" ו"בריאות" = דפים (SUB) שנפתחים משורה ב"היום", לא לשוניות
 const AREAS = {
-  sales: { base: '#/sales', title: 'מכירות', types: ['lead'], def: 'today', tabs: [['today', 'היום'], ['leads', 'לידים'], ['stats', 'מצב'], ['funnel', 'צנרת'], ['team', 'צוות'], ['orgs', 'ארגונים בצנרת']] },   // 14/12: "לידים" = הרשימה המסוננת להנהלה   // rc181: רשימה מסוננת שמובילה לתיק הלקוח המשותף
+  sales: { base: '#/sales', title: 'מכירות', types: ['lead'], def: 'today', tabs: [['pic', 'תמונת מצב'], ['today', 'היום'], ['leads', 'לידים'], ['stats', 'ניתוח'], ['funnel', 'צנרת'], ['team', 'צוות'], ['orgs', 'ארגונים']] },   // 20/12: למנכ"ל קודם תמונת מצב   // 14/12: "לידים" = הרשימה המסוננת להנהלה   // rc181: רשימה מסוננת שמובילה לתיק הלקוח המשותף
   bids: { base: '#/bids', title: 'מכרזים ומענקים', types: ['tender', 'grant'], def: 'today', tabs: [['today', 'מה מקדמים היום'], ['tenders', 'צנרת מכרזים'], ['grants', 'מענקים']] },
 };
 const areaOf = t => (t || 'lead') === 'lead' ? 'sales' : 'bids';
 const F0 = () => ({ owner: 'all', type: 'all', grp: null, sel: null, pstage: null, drop: null });
 // איש מכירות: "היום" בלבד (בלי לשוניות; תיק הלקוח שלו נפתח מהליד ומ"עוד" — rc181). שותף: היום · צנרת · ארגונים בצנרת
 // צוות (אביחי 10/12): שותפים בלבד — לא לנציג
-const tabsOf = A => isRep() && A.base === '#/sales' ? A.tabs.filter(t => t[0] === 'today') : A.tabs.filter(t => !['team', 'leads', 'stats'].includes(t[0]) || isPartner());
+const tabsOf = A => isRep() && A.base === '#/sales' ? A.tabs.filter(t => t[0] === 'today') : A.tabs.filter(t => !['team', 'leads', 'stats', 'pic'].includes(t[0]) || isPartner());
+// 20/12: "צנרת" ו"צוות" נכנסו לתמונת המצב (שלבים + שורה לכל איש מכירות). הכתובות נשארות, הלשוניות לא מוצגות
+const HIDE_T = new Set(['funnel', 'team']);
 // דפים בלי לשונית (שותפים בלבד, 196 / 206): חזרה = "היום"
 const SUB = { bank: 'בנק לידים', health: 'בריאות המכירות', sources: 'מאיפה הגיעו' };
 const FS = { sales: F0(), bids: F0() };
 let F = FS.sales;
 let KEYS = null;
 
-export const renderSales = (el, tab = 'today', sub = null) => renderArea(el, 'sales', tab, sub);
+export const renderSales = (el, tab = null, sub = null) => renderArea(el, 'sales', tab || (isPartner() ? 'pic' : 'today'), sub);
 export const renderBids = (el, tab = 'today') => renderArea(el, 'bids', tab);
 async function renderArea(el, area, tab, sub0 = null) {
   if (!isAdmin() || (area === 'bids' && !isPartner())) return deny(el);
   const A = AREAS[area]; F = FS[area];
   const TB = tabsOf(A);
-  if (tab === 'new') { replaceHash(A.base, false); tab = A.def; setTimeout(() => newLead({ type: A.types[0], types: A.types }), 0); }
+  const DEF = area === 'sales' && isPartner() ? 'pic' : A.def;
+  if (tab === 'new') { replaceHash(A.base, false); tab = DEF; setTimeout(() => newLead({ type: A.types[0], types: A.types }), 0); }
   if (area === 'sales' && ['quotes', 'mine'].includes(tab)) { replaceHash(A.base, false); tab = 'today'; }   // קישורים ישנים: "הצעות במעקב" / "הלידים שלי" → היום
   // #/sales/team/<משתמש> = "המבט של ליאון": דף בלי לשוניות, חזרה = הצוות
   const who = area === 'sales' && tab === 'team' && isPartner() && /^[0-9a-f-]{36}$/.test(sub0 || '') ? sub0 : null;
   const sub = who ? 'צוות' : area === 'sales' && SUB[tab] && isPartner() ? SUB[tab] : null;
-  if (!sub && !TB.some(t => t[0] === tab)) tab = A.def;
+  if (!sub && !TB.some(t => t[0] === tab)) tab = DEF;
   if (KEYS) { removeEventListener('keydown', KEYS); KEYS = null; }
   TOT = null;   // סיכומי הצנרת נטענים מחדש בכל כניסה / אחרי מעבר שלב
   if (!(area === 'sales' && tab === 'today')) DAYQ = [];   // סבב A: "לבא ›" רק כשהגיעו מ"היום"
   const again = () => renderArea(el, area, tab, ['leads', 'stats'].includes(tab) ? location.hash.split('/')[3] || '' : who);
-  el.innerHTML = `<div class="sx sx-${tab} sx-a-${area}"><header class="phead">${sub ? backBtn(who ? A.base + '/team' : A.base).replace('class="back"', 'class="back" data-up="1"') : backBtn('#/menu')}<h1 class="grow" id="sxh1">${sub || A.title}</h1>${sub ? '' : `<button class="btn ghost sm" id="snew">${icon('M12 5v14M5 12h14', 16)} חדש</button>`}</header>
-    ${sub ? '' : `<div class="tabs scroll-x sx-tabs" id="stabs"${TB.length < 2 ? ' hidden' : ''}>${TB.map(([k, l]) => `<button data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>`}
+  el.innerHTML = `<div class="sx sx-${tab} sx-a-${area}"><header class="phead">${sub ? backBtn(who && !isPartner() ? A.base + '/team' : A.base).replace('class="back"', 'class="back" data-up="1"') : backBtn('#/menu')}<h1 class="grow" id="sxh1">${sub || A.title}</h1>${sub ? '' : `<button class="btn ghost sm" id="snew">${icon('M12 5v14M5 12h14', 16)} חדש</button>`}</header>
+    ${sub ? '' : `<div class="tabs scroll-x sx-tabs" id="stabs"${TB.length < 2 ? ' hidden' : ''}>${TB.filter(([k]) => !HIDE_T.has(k) || k === tab).map(([k, l]) => `<button data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>`}
     <div id="sbody" class="sx-body"><div class="skel tall"></div><div class="skel"></div><div class="skel"></div></div></div>`;
   $('#snew') && ($('#snew').onclick = () => newLead({ type: tab === 'grants' ? 'grant' : A.types[0], types: A.types }));
   $$('#stabs [data-t]').forEach(b => b.onclick = () => replaceHash(A.base + '/' + b.dataset.t + (b.dataset.t === 'leads' && LQS ? '/' + LQS : b.dataset.t === 'stats' && statQs() ? '/' + statQs() : '')));
   const box = $('#sbody');
   try {
+    if (area === 'sales' && tab === 'pic') return await picView(box);   // 20/12: תמונת מצב למנכ"ל
     if (area === 'sales' && tab === 'today') return await dayView(box, again);   // סבב 1 (08/12): "היום" = בית המכירות, לנציג ולשותף
     if (tab === 'leads') return await leadsView(box, sub0 || '');   // 14/12: מסננים בכתובת
     if (tab === 'stats') return await (await import('./sales-stats.js')).statsView(box, sub0 || '', { statusData, admins, norm, stOf, svcList, SDEF, LSRC_LBL, REGIONS, first, ageLoad, regOf, regionLoad, share: shareQs });   // 14/12: תמונת מכירות
@@ -771,7 +775,7 @@ async function dayView(box, again) {
       b.innerHTML = `${gr('הצעות אצל הלקוח', QL)}${gr('בהמשך', OL)}${shut.length ? `<details class="fold sx-shut"><summary><span class="sh">נסגרו או בהמתנה</span><span class="count">${shut.length}</span></summary><div class="sx-lrs">${shut.slice(0, 80).map(row).join('')}</div></details>` : ''}`;
       bindRows(b, id => byId.get(id), again, { onPick: split ? id => { F.sel = id; paneShow(); } : null }); };
     if (D.open) fill();
-    D.ontoggle = e => { if (e.target !== e.currentTarget) return; dayView.all = e.target.open; if (dayView.all) { fill(); if (!isRep()) trackAct('sales:all-leads'); } }; return [...open.filter(o => QSTG.has(norm(o))), ...open.filter(o => !QSTG.has(norm(o)))]; };
+    D.ontoggle = e => { if (e.target !== e.currentTarget) return; dayView.all = e.target.open; if (dayView.all) fill(); }; D.querySelector(':scope>summary')?.addEventListener('click', () => { if (!D.open && !isRep()) trackAct('sales:all-leads'); }); return [...open.filter(o => QSTG.has(norm(o))), ...open.filter(o => !QSTG.has(norm(o)))]; };
   // פעולה מהשורה: גיליון (אם צריך) → השורה מתקפלת לפס ירוק עם ביטול → הקריאה יוצאת אחרי 8 שניות
   const commit = (r, action, payload, text) => {
     const id = r.opp_id;
@@ -1807,6 +1811,35 @@ async function statusData() {
   return { O, L, SM, QM, TM };
 }
 
+// ---------- תמונת מצב (אביחי 20/12: "בתור מנכ״ל אני לא מקבל תמונת מצב וגישה מהירה לכל מצב וסטטוס") ----------
+// מקור אחד: statusData, כמו רשימת הלידים. כל שורה = קישור לרשימה המסוננת, והמספר בשורה = מה שנפתח. בלי מספרים שלא נפתחים
+async function picView(box) {
+  const [{ L, SM }, AD, W] = await Promise.all([statusData(), admins('lead').catch(() => []), import('../lib/waiting.js').then(m => m.loadWaiting()).catch(() => null)]);
+  if (!box.isConnected) return;
+  const X = await facts(L, norm).catch(() => null); if (!box.isConnected) return;
+  const open = L.filter(o => SM.get(o.id).g !== 'closed'), sum = list => list.reduce((a, o) => a + (Number(o.est_value) || 0), 0);
+  const link = q => '#/sales/leads/' + new URLSearchParams(q).toString();
+  const row = (href, label, n, sub = '', tone = '') => `<a class="sxp-r${tone ? ' ' + tone : ''}" href="${href}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="sxp-n">${num(n)}</span>${icon('chev', 16)}</a>`;
+  const sec = (t, body) => body ? `<section class="sxp-s"><h3 class="sh">${t}</h3><div class="card sxp-c">${body}</div></section>` : '';
+  const stages = ['new', 'qualify', 'trial', 'quote'].map(k => { const l = open.filter(o => stOf(o) === k), v = sum(l); return row(link({ st: k }), SDEF[k].label, l.length, v ? amt(v) : ''); }).join('');
+  const stuck = open.filter(o => SM.get(o.id).stuck), act = open.filter(o => SM.get(o.id).g === 'act'), wait = open.filter(o => SM.get(o.id).g === 'wait');
+  const mo = today().slice(0, 7), ev = e => X ? L.filter(o => drill(o, X.get(o.id), { mo, ev: e })) : [];   // אותה הגדרה כמו הרשימה שנפתחת (mo + ev)
+  const nNew = ev('o').length, won = ev('w'), lost = ev('l');
+  const by = new Map(); for (const o of open) { const k = o.owner_id || NONE; const x = by.get(k) || { n: 0, s: 0, name: first(o.owner?.full_name) || 'בלי אחראי' }; x.n++; if (SM.get(o.id).stuck) x.s++; by.set(k, x); }
+  const people = [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([id, x]) => row(id === NONE ? link({ o: NONE }) : '#/sales/team/' + id, esc(x.name), x.n, x.s ? `<span class="bad">${num(x.s)} תקועים</span>` : 'אין תקועים')).join('');
+  const mine = W?.n ? `<a class="sxp-me" href="#/"><span class="grow"><b>${W.n === 1 ? 'דבר אחד מחכה לך' : `${num(W.n)} דברים מחכים לך`}</b><small>${esc((W.groups || []).slice(0, 2).map(g => g.t).join(' · '))}</small></span>${icon('chev', 16)}</a>` : '';
+  box.innerHTML = `<div class="sxp">
+    <a class="sxp-top" href="${link({ g: 'open' })}"><span><b class="num">${num(open.length)}</b><small>לידים פתוחים</small></span>${sum(open) ? `<span><b>${amt(sum(open))}</b><small>בצנרת</small></span>` : ''}</a>
+    ${mine}
+    ${sec('איפה זה עומד', stages)}
+    ${sec('דורש תשומת לב', row(link({ g: 'stuck' }), 'תקועים', stuck.length, 'בלי מגע זמן רב', stuck.length ? 'bad' : '') + row(link({ g: 'act' }), 'דורש פעולה', act.length, 'הצעד הבא הגיע או חסר') + row(link({ g: 'wait' }), 'ממתין ללקוח', wait.length, 'הצעד הבא בעתיד'))}
+    ${sec('החודש', row(link({ g: 'all', mo, ev: 'o' }), 'נפתחו', nNew) + row(link({ g: 'all', mo, ev: 'w' }), 'זכיות', won.length, sum(won) ? amt(sum(won)) : '', won.length ? 'ok' : '') + row(link({ g: 'all', mo, ev: 'l' }), 'הפסדים', lost.length))}
+    ${sec('לפי אחראי', people)}
+    <div class="sxp-more"><a class="btn ghost sm" href="#/sales/stats">ניתוח מלא</a><a class="btn ghost sm" href="#/sales/funnel">לוח שלבים</a></div>
+  </div>`;
+  void AD;
+}
+
 // ---------- רשימת הלידים להנהלה (#/sales/leads/<מסננים>) · שותפים בלבד ----------
 // מסננים בכתובת (חזרה מהכרטיס = אותה רשימה מסוננת, ואותו מקום גלילה): אזור · אחראי · שלב · שירות · מקור · מצב · חיפוש.
 // לכל אפשרות מונה = כמה יחזרו אם בוחרים בה (עם שאר המסננים). אפשרות בלי תוצאות לא מוצגת.
@@ -1975,7 +2008,9 @@ async function repView(box, id, again) {
     const open = n('act') + n('wait');
     const sum = `<div class="sx-lsum" id="sxrsum" data-open="${open}">${[`${num(open)} פתוחים`, `${num(n('act'))} דורשים פעולה`, `${num(n('wait'))} ממתינים ללקוח`, n('bank') ? `${num(n('bank'))} בבנק` : ''].filter(Boolean).join(' · ')}
       <a class="sx-lall" href="${leadsHref({ o: id, g: 'all' })}">כל הלידים של ${esc(nmf)} ברשימה</a></div>`;
-    box.innerHTML = `<div class="${split ? 'sx-split' : ''}"><div class="sx-lcol">${sum}<div id="sxtl">${REP_G.map(([g]) => sect(g)).join('') || `<div class="empty-line sx-empty">${icon('check', 20)} אין אצל ${esc(nmf)} לידים פתוחים.</div>`}</div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
+    // 20/12 (ישיבה עם ליאון): שלבים של האדם הזה בשורה אחת, כל שלב פותח את הרשימה שלו
+    const mineO = D.L.filter(o => o.owner_id === id && D.SM.get(o.id)?.g !== 'closed'), stg = isPartner() ? ['new', 'qualify', 'trial', 'quote'].map(k => { const l = mineO.filter(o => stOf(o) === k), v = l.reduce((a, o) => a + (Number(o.est_value) || 0), 0); return l.length ? `<a class="sxp-chip" href="${leadsHref({ o: id, st: k })}"><b>${num(l.length)}</b><span>${SDEF[k].label}</span>${v ? `<small>${amt(v)}</small>` : ''}</a>` : ''; }).join('') : '';
+    box.innerHTML = `${stg ? `<div class="sxp-chips" aria-label="שלבים">${stg}</div>` : ''}<div class="${split ? 'sx-split' : ''}"><div class="sx-lcol">${sum}<div id="sxtl">${REP_G.map(([g]) => sect(g)).join('') || `<div class="empty-line sx-empty">${icon('check', 20)} אין אצל ${esc(nmf)} לידים פתוחים.</div>`}</div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
     bind();
     if (split) { const shown = $$('#sxtl .sx-lr', box).map(w => w.dataset.id); if (!F.sel || !shown.includes(F.sel)) F.sel = shown[0] || null; pane(); }
   };
@@ -3077,7 +3112,7 @@ async function requestSurvey(c, S) {
 // 393: "בקש אפיון" = תאריך + שעה + הערה, לאישור טל (survey-req.js). שרת בלי 393 → הגיליון הקודם (בקשה לתפעול בלי מועד)
 async function surveyReqSheet(c, h) {
   const { data: has } = await sb.rpc('survey_req_count').then(r => r, () => ({ data: null }));
-  if (has !== null && has !== undefined) return import('./survey-req.js').then(m => m.requestSheet({ id: c.id, title: c.title }, () => h.stage?.('סיור אפיון: נשלח לאישור')));
+  if (has !== null && has !== undefined) return import('./survey-req.js').then(m => m.requestSheet({ id: c.id, title: c.title }, () => h.stage?.('סיור אפיון: עבר לתפעול')));
   return surveyReqSheetOld(c, h);
 }
 async function surveyReqSheetOld(c, h) {

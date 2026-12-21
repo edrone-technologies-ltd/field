@@ -8,7 +8,7 @@ import { shareIcon, shareLink, shareFile, kbShareUrl, ogIndex } from '../lib/sha
 
 // קהלי יעד: ריק = כולם. מנהלים רואים הכל תמיד
 const AUD = [['pilot', 'מטיסים'], ['operator', 'מפעילי מערכות'], ['crew_lead', 'ראשי צוות'], ['crew', 'כל צוות השטח'], ['surveyor', 'סוקר'], ['ops_manager', 'הנהלה ותפעול']];
-const audTxt = r => !r?.length ? '' : r.map(x => (AUD.find(a => a[0] === x) || [, x])[1]).join(', ');
+const audTxt = r => !r?.length ? '' : r.map(x => (AUD.find(a => a[0] === x) || [, x === 'admin' ? 'הנהלה' : 'אחר'])[1]).join(', ');
 // תוקף: אישור/מעבר/חתימה בתוך חודשי התוקף (אם הוגדרו)
 const until = (at, m) => !at ? null : m ? new Date(new Date(at).setMonth(new Date(at).getMonth() + m)) : new Date(8.64e15);
 export let PUSH_ON = false;
