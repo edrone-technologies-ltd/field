@@ -84,7 +84,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
     const dd = ds.map(w => w.day).sort(), a = dd[0], z = dd.at(-1), miss = [];
     if (p.planned_from) for (let d = p.planned_from >= t0 ? p.planned_from : t0; d <= (p.planned_to || p.planned_from); d = addDays(d, 1)) if (dow(d) < 5 && inPulse(p, d) && (!a || d < a || d > z)) miss.push(d);
     const n = exp != null ? Math.max(0, Math.ceil(exp - done - fut)) : miss.length;
-    if (n > 0) tray.push({ kind: 'p', pid: p.id, name: p.name, n, from: p.planned_from, to: p.planned_to, d: miss[0] || null, sort: '1' + (miss[0] || p.planned_from || '9') });
+    if (n > 0) tray.push({ kind: 'p', pid: p.id, name: p.name, n, had: ds.length, tot: exp != null ? Math.ceil(exp) : null, from: p.planned_from, to: p.planned_to, d: miss[0] || null, sort: '1' + (miss[0] || p.planned_from || '9') });
     else if (!fut && !p.planned_from && ACTIVE.includes(p.status_label)) tray.push({ kind: 'p', pid: p.id, name: p.name, n: null, sort: '2' + p.name });
   });
   tray.sort((x, y) => x.sort < y.sort ? -1 : 1);
@@ -147,7 +147,7 @@ export async function renderBoard(el, start, o = {}, { rangeBar, bindRange, spec
 
   // ---------- מגש: HTML ----------
   const trayRow = (x, i) => `<div class="btray-i" draggable="true" data-drag="t|${i}" style="--pc:${hue(x.pid)}">
-      <span class="grow"><b>${esc(pshort(x.name))}</b><small>${x.kind === 'cx' ? `בוטל ${mono(dm(x.day))}${x.why ? ' · ' + esc(x.why) : ''}` : x.n == null ? 'בלי תאריך' : `${x.n === 1 ? 'יום אחד' : mono(x.n) + ' ימים'}${x.from ? ` · ${mono(dm(x.from))}${x.to && x.to !== x.from ? '–' + mono(dm(x.to)) : ''}` : ''}`}</small></span>
+      <span class="grow"><b>${esc(pshort(x.name))}</b><small>${x.kind === 'cx' ? `בוטל ${mono(dm(x.day))}${x.why ? ' · ' + esc(x.why) : ''}` : x.n == null ? 'בלי תאריך' : x.had ? `${x.n === 1 ? 'נשאר יום אחד' : `נשארו ${mono(x.n)} ימים`}${x.tot ? ` מתוך ${mono(x.tot)}` : ''}` : `${x.n === 1 ? 'יום אחד' : mono(x.n) + ' ימים'}${x.from ? ` · ${mono(dm(x.from))}${x.to && x.to !== x.from ? '–' + mono(dm(x.to)) : ''}` : ''}`}</small></span>
       <button type="button" class="btn ${i === 0 ? 'primary' : 'ghost'} sm" data-ti="${i}">שיבוץ</button></div>`;
   const trayHtml = () => tray.length ? `<aside class="btray" aria-label="מחכים לשיבוץ"><div class="btray-h"><b>מחכים לשיבוץ</b><span class="count">${mono(tray.length)}</span></div>${tray.map(trayRow).join('')}</aside>` : '';
   const live = winDays.length, unc = winDays.filter(unconf).length;

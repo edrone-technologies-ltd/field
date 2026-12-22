@@ -5461,6 +5461,8 @@ body.ws .sx-v3 .sx-act2>.sx-opt{padding-inline:16px}
 .sx-prog{padding:10px 14px;min-height:0}.sx-prog .sx-n{font-size:1.15rem}
 #sxtrf .sx-day:first-child,#sxtrf h3:first-child{display:none}
 .hm-f .menu .lrow.danger{border-top:1px solid var(--line)}
+/* 22/12: "מחכה לך" ו"החלטות" באותו תא ברשת: הישנה מוסתרת מרגע שהחדשה מציגה משהו (בשרת איטי עלו אחת על השנייה). כשל = החדשה מוסרת והישנה חוזרת */
+.mg-wt:not(:empty)~.mg-dec{display:none}
 /* 459: הלוח ברוחב מלא במחשב */
 .fl-b{scrollbar-width:thin}.fl-col{flex:1 0 172px;max-width:none}.fl-age.late{color:var(--warn);font-weight:700}
 .au-top{flex-wrap:nowrap;flex-direction:row}.au-top>.grow{flex:1 1 auto;width:auto;text-align:start}
