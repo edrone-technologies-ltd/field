@@ -144,7 +144,30 @@ async function renderReview(el) {
     b.innerHTML = `<div class="oops" role="alert"><span class="oops-ic">${icon('alert', 28)}</span><b>הסקירה לא נטענה</b><button class="btn" data-retry>${icon('sync', 18)} לנסות שוב</button></div>`;
     b.querySelector('[data-retry]')?.addEventListener('click', () => renderReview(el)); return; }
   R.items = data.items || []; R.total = Number(data.total) || R.items.length; R.done = 0;
+  const { data: G } = R.skip ? {} : await sb.rpc('bank_groups').then(r => r, () => ({})); R.skip = false;
+  if (!el.isConnected) return;
+  if (G?.groups?.length) return groups(el, b, G);
   next(el, b);
+}
+// 487: קודם מה שאפשר לאשר יחד (העברות עם צד שני, משכורות של חודש), ואחר כך אחת אחת. מורידים סימון ממה שלא נכון
+function groups(el, b, G) {
+  const N = n => `<bdi dir="ltr" class="num">${n}</bdi>`, sum = g => g.k === 'pair' ? `${g.n} תנועות` : `${g.n} תשלומים · ${C.ils(g.out)}`, top = G.groups.slice(0, 3), more = G.groups.slice(3);
+  const card = (g, i) => `<div class="card bg-g" data-g="${esc(g.k)}"><b>${esc(g.title)}</b><small class="muted">${sum(g)}</small><small class="muted">${esc(g.why)}</small>
+    <details><summary>לראות מה בפנים</summary><div class="bg-l">${g.lines.map(l => `<label class="cs-chk2"><input type="checkbox" checked value="${l.id}"><span><b>${C.ils(l.amount)}</b> ${D(l.date)} · <span class="bg-t">${esc(l.text || '')}</span></span></label>`).join('')}</div></details>
+    <button type="button" class="btn ${i ? 'ghost' : 'primary'} block" data-ok>לאשר ${N(g.n)}</button></div>`;
+  b.innerHTML = `<div class="stack bg"><div class="card bg-top"><b>${G.rest_new ? `${N(G.rest_new)} תנועות חדשות מחכות${G.big ? `, מתוכן ${N(G.big)} גדולות` : ''}` : 'אין תנועות חדשות שמחכות'}</b><small class="muted">${G.rest_new ? 'אלה שמשפיעות על התחזית. אחת אחת, הגדולה קודם' : 'מה שנשאר הוא היסטוריה, ולא משפיע על התחזית'}</small>
+      ${G.rest ? `<button type="button" class="btn ${G.rest_new ? 'primary' : 'ghost'} block" data-one>${G.rest_new ? 'להתחיל' : 'לעבור על השאר'}</button>` : ''}</div>
+    <h3 class="sh">אפשר לאשר יחד</h3>${top.map((g, i) => card(g, G.rest_new ? 1 : i)).join('')}
+    ${more.length ? `<details class="fold"><summary><span class="sh">חודשים קודמים</span><span class="count">${more.length}</span></summary><div class="stack">${more.map(g => card(g, 1)).join('')}</div></details>` : ''}</div>`;
+  b.querySelector('[data-one]')?.addEventListener('click', () => { haptic('tap'); next(el, b); });
+  b.querySelectorAll('[data-g]').forEach(w => {
+    const btn = w.querySelector('[data-ok]'), pick = () => [...w.querySelectorAll('input:checked')].map(x => +x.value);
+    w.addEventListener('change', () => { const n = pick().length; btn.disabled = !n; btn.innerHTML = `לאשר ${N(n)}`; });
+    btn.onclick = async () => { if (!navigator.onLine) return toast('אישור קבוצה דורש קליטה', 2600, 'error');
+      btn.disabled = true; const { data, error } = await sb.rpc('bank_group_approve', { p_key: w.dataset.g, p_lines: pick() }); forget();
+      if (error) { btn.disabled = false; return toast(errText(error, 'לא נשמר'), 3000, 'error'); }
+      haptic('success'); toast(`אושרו ${data.n}. נשארו ${data.left}`, 2200, 'success'); renderReview(el); };
+  });
 }
 const R = { items: [], total: 0, done: 0, cur: null };
 function next(el, b) {

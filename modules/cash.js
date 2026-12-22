@@ -86,7 +86,14 @@ export async function renderCash(el, sub = '', arg = '') {
   if (sub === 'floor') { replaceHash('#/cash', true); return; }   // הלשונית הוסרה; קישור ישן → תזרים
   if (sub === 'books') return renderBooks(el);
   if (sub === 'all') return (await import('./cashexplore.js')).renderExplore(el, arg);   // 389: כל הכסף, סינון, כרטסות, ייצוא
-  return renderFlow(el);
+  if (sub === 'meet') return (await import('./cashmeet.js')).renderMeet(el, shell);   // 488
+  if (sub === 'if') return (await import('./cashif.js')).renderIf(el, shell);   // 491: מסגרות ומה אם
+  if (sub === 'full') return renderFlow(el);
+  // 488: #/cash = שלוש שורות. הפירוט המלא (גרף, שורות, מה-אם) ב-#/cash/full. שרת לפני 488 / בלי קובץ בנק: המסך הקודם
+  const b = shell(el, '', () => ({ screen: 'brief' })), box = document.createElement('div'); b.append(box);
+  const ok = await (await import('./cashmeet.js')).brief(box); if (!el.isConnected || !b.isConnected) return;
+  if (!ok) return renderFlow(el);
+  box.insertAdjacentHTML('beforeend', `<a class="btn ghost block cb-full" href="#/cash/full">${icon('chev', 16)} הפירוט המלא</a>`);
 }
 
 // =====================================================================================================
