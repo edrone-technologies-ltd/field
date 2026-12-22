@@ -421,11 +421,12 @@ async function priceCardOld(s, days, opts = []) {
 }
 
 // ---------- אתר: מבנים + צ׳אט ----------
-export async function renderSite(el, slug, tab = 'b') {
+export async function renderSite(el, slug, tab = 'b', go = false) {
   el.innerHTML = `<div class="skel"></div>`;
   const s = await fetchSite(slug);
   if (!s) { el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">אפיונים</h1></header><div class="empty-line">האתר לא נמצא</div>`; return; }
   const n = s.buildings.length, done = s.buildings.filter(b => b.spec?.status === 'done').length;
+  if (go) return replaceHash(n === 1 && !done ? `#/b/${slug}/${s.buildings[0].id}` : '#/site/' + slug);   // 22/12: מהרשימה ומהליד ישר לטופס. ב-87 מתוך 94 אתרים יש מבנה אחד
   const days = s.buildings.reduce((t, b) => t + Number(b.spec?.days_expected || 0), 0);
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);

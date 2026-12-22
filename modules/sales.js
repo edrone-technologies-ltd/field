@@ -718,7 +718,7 @@ async function dayView(box, again) {
       <div class="sx-list" id="sxlist"></div><details class="hm-f" id="sxtrf"><summary>הדגמות ופיילוטים</summary><div id="sxtr"></div></details><div id="sxall"></div></div>${split ? '<aside class="sx-pane" id="sxpane"></aside>' : ''}</div>`;
   let lime = true;
   // 456: מה שתקוע בשרשרת אצל הנציג (בקשת סיור שלא נשלחה, מועד לענות, מסירה). לידים להיום = הרשימה שמתחת
-  if (isRep()) import('../lib/waiting.js').then(async m => { m.pushRow($('#sxwt', box)).catch(() => {}); const b = $('#sxwt', box), d = await m.loadWaiting(); if (b && d?.groups?.some(g => g.k !== 'followup')) m.waitingBlock(b, { skip: ['followup'], badge: false }); }).catch(() => {});
+  if (isRep()) import('../lib/waiting.js').then(async m => { m.pushRow($('#sxwt', box)).catch(() => {}); const b = $('#sxwt', box), d = m.lastWaiting() || await m.loadWaiting(); if (b && d?.groups?.some(g => g.k !== 'followup')) m.waitingBlock(b, { skip: ['followup'], badge: false }); }).catch(() => {});
   const rowHtml = (r, g) => {
     const id = r.opp_id; IDX.set(id, r);
     const s = strips.get(id);
@@ -751,7 +751,7 @@ async function dayView(box, again) {
     const prog = of ? `<div class="sx-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${of}" aria-valuenow="${dn}" aria-label="${dn} מתוך ${of} טופלו היום"><div class="sx-progt"><b class="sx-n">${num(dn)}</b><span>מתוך <bdi dir="ltr">${num(of)}</bdi> טופלו היום</span></div><i><b style="inline-size:${pct}%"></b></i></div>` : '';
     $('#sxlist').innerHTML = dh + (prog || `<div class="sx-day">לפעולה עכשיו</div>`) + (html || `<div class="empty-line sx-empty">${icon('check', 20)} אין מה לעשות עכשיו.</div>`);
     const TOPQ = [...DEC_G, ...DAY_G].flatMap(([k]) => G.get(k)); decVis(); const REST = allLeads(new Set(TOPQ.map(r => r.opp_id))) || [];
-    DAYQ = [...TOPQ.filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title })), ...REST.map(o => ({ id: o.id, title: short(o.title) }))];   // סבב A: הסדר של "לבא ›"
+    DAYQ = [...TOPQ.filter(r => !strips.has(r.opp_id)).map(r => ({ id: r.opp_id, title: r.title })), ...REST.map(o => ({ id: o.id, title: short(o.title) }))]; keepQ();   // סבב A: הסדר של "לבא ›"
     bind();
     if (split) { const shown = $$('#sxlist .sx-w:not(.done)').map(w => w.dataset.id); if (!F.sel || !shown.includes(F.sel)) F.sel = shown[0] || null; paneShow(); }
   };
@@ -901,7 +901,14 @@ async function applyNext(c, [a, p], ch, after) {
 // בלי קפיצה אוטומטית. במחשב (רשימה + כרטיס בצד) אין "לבא": החיצים במקלדת כבר עושים את זה.
 // צעד הבא שהוא פגישה / סיור עם תאריך → "הוסף ליומן": אירוע Google Calendar ממולא (כל היום, בתאריך שנבחר). בכותרת: שם הליד וסוג הצעד.
 // בפרטים רק קישור לליד באפליקציה (דורש התחברות). בלי טלפון, מייל או סכום
-let DAYQ = [];   // [{id, title}] בסדר שבו "היום" מוצג (מתעדכן בכל ציור; מתאפס כשיוצאים מ"היום")
+let DAYQ = [];   // [{id, title}] בסדר שבו הרשימה מוצגת ("היום" בכל ציור; כל רשימה אחרת ברגע שפותחים ממנה ליד)
+// 22/12: "הבא" היה רק מ"היום", קטן, ונעלם כשהאפליקציה נפתחה מחדש. אף אחד לא לחץ עליו בשבועיים, וליאון חזר לרשימה 65 פעם. עכשיו: מכל רשימה, נשמר במכשיר עד סוף היום
+const QK = () => 'edrone-nextq:' + (me() || '');
+const keepQ = () => { try { localStorage.setItem(QK(), JSON.stringify({ d: isoDay(), q: DAYQ.slice(0, 300) })); } catch { /* */ } };
+const loadQ = id => { if (DAYQ.some(x => x.id === id)) return; try { const s = JSON.parse(localStorage.getItem(QK()) || 'null'); if (s?.d === isoDay() && s.q?.some(x => x.id === id)) DAYQ = s.q; } catch { /* */ } };
+const listQ = (root, id) => { if (DAYQ.some(x => x.id === id)) return keepQ();
+  const L = [...new Map($$('.sx-lr[data-id]', root).filter(w => !w.closest('.sx-shut,[data-grp=closed]')).map(w => [w.dataset.id, { id: w.dataset.id, title: ($('.sx-lr-a', w)?.textContent || 'ליד').trim().slice(0, 60) }])).values()];
+  if (L.length > 1 && L.some(x => x.id === id)) { DAYQ = L; keepQ(); } };
 const MEET_RE = /פגיש|סיור/, NOT_MEET = /^לתאם/;
 const gdate = d => d.replace(/-/g, '');
 const calUrl = (c, nx) => { const end = isoDay(new Date(new Date(nx.due + 'T12:00:00').getTime() + 864e5));
@@ -1163,7 +1170,7 @@ async function fixTasks() {
 // השלמת אפיון: לאתר הראשי של ההזדמנות (אם אין: לכרטיס)
 async function openSpec(c) {
   const { data } = await sb.from('opportunities').select('sites(slug)').eq('id', c.id).maybeSingle();
-  location.hash = data?.sites?.slug ? '#/site/' + data.sites.slug : '#/opp/' + c.id;
+  location.hash = data?.sites?.slug ? '#/site/' + data.sites.slug + '/go' : '#/opp/' + c.id;
 }
 
 // ---------- גיליונות פעולה ----------
@@ -1719,7 +1726,7 @@ function bindRows(root, get, after, { onPick = null, who = null } = {}) {
     $$('[data-qx]', w).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); rowRun(b.dataset.qx, o, after, who); });
     w.onclick = e => { if (e.target.closest('.sx-qa, .sx-ow, .sx-lck')) return; const a = $('.sx-lr-a', w);
       if (onPick) { e.preventDefault(); return onPick(o.id); }
-      if (!e.target.closest('a')) a.click(); };
+      listQ(root, o.id); if (!e.target.closest('a')) a.click(); };
   });
 }
 function rowRun(k, o, after, who) {
@@ -2907,8 +2914,9 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ex('close_lost') && ['op:close_lost', ex('close_lost')[1]]].filter(Boolean);
     const moreB = MORE.length ? `<button type="button" class="sx-mo3" id="omore" aria-label="עוד פעולות">${icon(QI.more, 22)}</button>` : '';
     // "הבא 3/12": מעבר לליד הבא ברשימת "היום" בלי לחזור (רק בטלפון; במחשב החיצים)
-    const qi = embedded || wide() ? -1 : DAYQ.findIndex(x => x.id === id), qn = qi >= 0 ? DAYQ[qi + 1] : null;
-    const nextB = qn ? `<button type="button" class="sx-nxc" id="onxl" aria-label="לליד הבא: ${esc(qn.title)}">הבא <bdi dir="ltr">${qi + 2}/${DAYQ.length}</bdi>${icon('chev', 16)}</button>` : '';
+    if (!embedded && !wide()) loadQ(id);
+    const qi = embedded || wide() ? -1 : DAYQ.findIndex(x => x.id === id), qn = qi >= 0 ? DAYQ[qi + 1] : null, qp = qi > 0 ? DAYQ[qi - 1] : null;
+    const nextB = qn || qp ? `<nav class="sx-nx" aria-label="מעבר בין לידים">${qp ? `<button type="button" class="sx-nxp" id="onxp" aria-label="לליד הקודם: ${esc(qp.title)}">קודם</button>` : ''}${qn ? `<button type="button" class="sx-nxc" id="onxl" aria-label="לליד הבא: ${esc(qn.title)}"><span class="grow"><small>הבא · <bdi dir="ltr">${qi + 2}/${DAYQ.length}</bdi></small><b>${esc(qn.title)}</b></span>${icon('chev', 18)}</button>` : '<span class="grow muted small">זה האחרון ברשימה</span>'}</nav>` : '';
     // היסטוריה: 3 שורות, ואז "כל ההיסטוריה (N)" פותח את ציר הזמן הקיים
     const tl = `<section class="sx-blk sx-hist" id="ohist"><h5 class="sx-h5r"><span class="grow">מה היה עד עכשיו</span>${ro ? '' : `<button type="button" class="chip sm" data-run="memo">${icon('plus', 14)} הערה</button>`}</h5><div id="otl"></div><button type="button" class="sx-more sx-hall" id="ohall" hidden></button></section>`;
     // 483: הרקע של הליד גלוי בכרטיס, לא קבור בהיסטוריה. חסר = שורה אחת להוספה, רק בליד פתוח
@@ -2966,7 +2974,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${isRep() ? '' : dates.map(([l, v]) => `<div class="sx-ln"><span class="grow">${l}</span><span class="sx-dv">${v}</span></div>`).join('')}
       ${o.url ? `<div class="sx-ln"><a class="small" href="${safeHref(o.url)}" target="_blank" rel="noopener" dir="ltr">${esc(o.url.replace(/^https?:\/\//, '').slice(0, 60))}</a></div>` : ''}
       ${o.evidence ? `<div class="small pre"><b>ראיה:</b> ${esc(o.evidence)}</div>` : ''}${isRep() ? '' : srcRows.map(([k, l]) => `<div class="small pre"><b>${l}:</b> ${esc(sval(SRC[k]))}</div>`).join('')}</details>`;
-    const top = embedded ? `<div class="sx-ph"><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a>${moreB}</div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${nextB}${lead ? `<button type="button" class="hbtn" data-forms="lead:${id}" aria-label="טופס">${icon('clipboard', 20)}</button>` : ''}${moreB}</header>`;
+    const top = embedded ? `<div class="sx-ph"><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a>${moreB}</div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${lead ? `<button type="button" class="hbtn" data-forms="lead:${id}" aria-label="טופס">${icon('clipboard', 20)}</button>` : ''}${moreB}</header>${nextB}`;
     return `<div class="sx sx-card sx-v2 sx-v3">${top}
       ${head1}${boxOpp ? famB : ''}${nbox}${acts}${lead && !boxOpp ? '<div id="oplace"></div><div id="ophotos"></div>' : ''}${invB}<div id="omq"></div><div id="ofm"></div>${bgB}${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
   };
@@ -3055,7 +3063,8 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
     <div class="row-btns sx-btns"><button class="btn ghost" data-close>ביטול</button></div>`, (sh, close) => { $$('[data-mi]', sh).forEach(b => b.onclick = () => { close(); RUN(MORE[+b.dataset.mi][0]); }); }));
   // סבב 1: "מה הלאה?" (אין צעד הבא) ו"בוצע" (יש) — opp_act note עם next (אירוע + משימת המשך; בלי קליטה — לתור), או טיפוח / סגירה
   $('#onxgo', el) && ($('#onxgo', el).onclick = () => setNext(c, after));
-  $('#onxl', el) && ($('#onxl', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i >= 0 ? DAYQ[i + 1] : null; if (n) { trackAct('sales:next'); replaceHash('#/opp/' + n.id); } });
+  $('#onxl', el) && ($('#onxl', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i >= 0 ? DAYQ[i + 1] : null; if (n) { trackAct('sales:next'); haptic('tap'); replaceHash('#/opp/' + n.id); scrollTo(0, 0); } });
+  $('#onxp', el) && ($('#onxp', el).onclick = () => { const i = DAYQ.findIndex(x => x.id === id), n = i > 0 ? DAYQ[i - 1] : null; if (n) { haptic('tap'); replaceHash('#/opp/' + n.id); scrollTo(0, 0); } });
   $('#osrc', el) && ($('#osrc', el).onclick = () => srcSheet(c, after));
   $('#odone', el) && ($('#odone', el).onclick = () => markDone(c, after));
   // 406: שירותים, נכסים, עדכון לכולם. אב שנפתח עכשיו — "פירוק לנכסים" מיד

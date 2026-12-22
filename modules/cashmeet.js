@@ -1,5 +1,5 @@
 // 488: תזרים בשלוש שורות (#/cash) ופגישת יום שני (#/cash/meet). לפי נוהל התזרים. שותפים בלבד; השרת אוכף (cash_brief / cash_meeting_*).
-// הכלל: מי שאין לו רקע בכספים מבין תוך כמה שניות מה המצב, מתי השבוע הכי קשה, ומה עושים. בלי P90, בלי "רצפה": "קו ביטחון" ו"קיר הבנק".
+// הכלל: מי שאין לו רקע בכספים מבין תוך כמה שניות מה המצב, מתי השבוע הכי קשה, ומה עושים. 23/12: גם "קו הביטחון" ו"קיר הבנק" ירדו. אומרים "המינימום שלנו" (עם הסבר בכרטיס) ו"סוף המסגרת".
 import { sb, state, $, $$, esc, icon, toast, haptic, sheet, isoDay, noteErr, replaceHash } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 import * as C from '../lib/cash.js';
@@ -8,13 +8,13 @@ const N = n => `<bdi dir="ltr" class="num">${n}</bdi>`, ils = n => C.ils(Math.ab
 const ST = { red: ['אדום', 'צריך להחליט היום'], yellow: ['צהוב', 'להביא פעולות לפגישה'], green: ['ירוק', 'ממשיכים כרגיל'], grey: ['אפור', 'המספר לא אמין'] };
 const when = d => { const n = Math.round((new Date(d + 'T12:00') - new Date(isoDay() + 'T12:00')) / 864e5); return n <= 0 ? 'כבר עכשיו' : n === 1 ? 'מחר' : n < 14 ? `בעוד ${N(n)} ימים` : `בעוד ${N(Math.round(n / 7))} שבועות`; };
 const line1 = b => b.state === 'grey' ? `קובץ הבנק עודכן עד ${C.D(b.bank_as_of)}. לא מחליטים לפי המספר עד שעולה קובץ חדש`
-  : b.state === 'green' ? 'בחודשיים הקרובים לא יורדים מתחת לקו הביטחון' : `יורדים מתחת לקו הביטחון ${when(b.cross)}${b.days > 0 ? `, ב-${C.D(b.cross)}` : ''}`;
-const line2 = l => Number(l.room) >= 0 ? `נשארים ${ils(l.room)} מעל קו הביטחון` : `חסרים ${ils(l.room)} עד קו הביטחון${l.wall ? ', ומתחת לקיר הבנק' : ''}`;
+  : b.state === 'green' ? 'בחודשיים הקרובים נשארים מעל המינימום שלנו' : `יורדים מתחת למינימום שלנו ${when(b.cross)}${b.days > 0 ? `, ב-${C.D(b.cross)}` : ''}`;
+const line2 = l => Number(l.room) >= 0 ? `נשארים ${ils(l.room)} מעל המינימום שלנו` : `חסרים ${ils(l.room)} למינימום שלנו${l.wall ? ', וגם עוברים את מסגרות הבנק' : ''}`;
 const acts = A => A.length ? A.map(a => `<a class="lrow" href="${esc(a.url)}"><span class="grow"><b>${esc(a.t)}</b><small>${ils(a.amount)} · ${esc([a.sub, a.who].filter(Boolean).join(' · '))}</small></span><span class="chev">${icon('chev', 16)}</span></a>`).join('') : '<p class="muted">אין פעולה דחופה השבוע</p>';
 const card = b => `<section class="card cb cb-${b.state}" aria-label="מצב התזרים"><div class="cb-1"><i class="cb-dot" aria-hidden="true"></i><span><b>${ST[b.state][0]} · ${ST[b.state][1]}</b><small>${line1(b)}</small></span></div>
     ${b.state === 'grey' ? `<a class="btn primary block" href="#/cash/bank">להעלות קובץ בנק</a>` : ''}
-    <div class="cb-2${b.state === 'grey' ? ' dim' : ''}"><small>השבוע הכי קשה</small><b>${C.D(b.low.date)} · ${line2(b.low)}</b>${b.low.why ? `<small>באותו שבוע יוצאים: ${esc(b.low.why)}</small>` : ''}${diff(b)}<small>קו הביטחון כולל לשני הבנקים</small></div>
-    ${b.banks?.length ? `<a class="cb-b" href="#/cash/if" aria-label="מסגרות הבנק">${b.banks.map(k => `<div class="${Number(k.room) < 0 ? 'neg' : ''}"><b>${esc(k.label)}</b><small>${Number(k.room) < 0 ? `חריגה של ${ils(k.room)} מעבר למסגרת` : `נשארו ${ils(k.room)} עד קיר הבנק`}</small>${k.next?.date ? `<small class="warn">ב-${C.D(k.next.date)} נגמרת מסגרת: ${Number(k.next.room) < 0 ? `יחסרו ${ils(k.next.room)}` : `יישארו ${ils(k.next.room)}`}</small>` : ''}</div>`).join('')}</a>` : ''}</section>`;
+    <div class="cb-2${b.state === 'grey' ? ' dim' : ''}"><small>השבוע הכי קשה</small><b>${C.D(b.low.date)} · ${line2(b.low)}</b>${b.low.why ? `<small>באותו שבוע יוצאים: ${esc(b.low.why)}</small>` : ''}${diff(b)}<small>המינימום שלנו: הסכום שלא רוצים לרדת ממנו. מספיק לשכר, למיסים ולהלוואות של חודש, בשני הבנקים יחד</small></div>
+    ${b.banks?.length ? `<a class="cb-b" href="#/cash/if" aria-label="מסגרות הבנק">${b.banks.map(k => `<div class="${Number(k.room) < 0 ? 'neg' : ''}"><b>${esc(k.label)}</b><small>${Number(k.room) < 0 ? `עברנו את המסגרת ב-${ils(k.room)}` : `נשארו ${ils(k.room)} עד סוף המסגרת`}</small>${k.next?.date ? `<small class="warn">ב-${C.D(k.next.date)} נגמרת מסגרת: ${Number(k.next.room) < 0 ? `יחסרו ${ils(k.next.room)}` : `יישארו ${ils(k.next.room)}`}</small>` : ''}</div>`).join('')}</a>` : ''}</section>`;
 const diff = b => { if (!b.prev?.room) return ''; const d = Number(b.low.room) - Number(b.prev.room); return Math.abs(d) < 1000 ? '<small>כמו בפגישה הקודמת</small>' : `<small>מאז הפגישה הקודמת: ${d > 0 ? 'השתפר' : 'ירד'} ב-${ils(d)}</small>`; };
 const wk = b => `<details class="fold"><summary><span class="sh">שישה שבועות קדימה</span></summary><div class="list">${(b.weeks || []).map(w => `<div class="lrow"><span class="grow"><b>שבוע ${C.D(w.start)}</b><small>נכנס ${ils(w.in)} · יוצא ${ils(w.out)}</small></span><span class="pill ${Number(w.low) < 0 ? 'bad' : 'ok'}">${Number(w.low) < 0 ? 'חסרים ' : 'מעל '}${ils(w.low)}</span></div>`).join('')}</div></details>`;
 // מה שהמערכת הוציאה מהחישוב כי כנראה כבר קרה (486). גלוי תמיד, עם מה שצריך לעשות
@@ -35,7 +35,7 @@ export async function brief(box) {
   if (error || !b) { if (error) noteErr(error, 'cash_brief'); box.innerHTML = ''; return false; }
   if (!ST[b.state] || !b.low?.date || !Array.isArray(b.actions)) { box.innerHTML = ''; return false; }   // אין קובץ בנק, או תשובה חלקית: המסך הקודם
   box.innerHTML = `<div class="stack">${card(b)}<section><h3 class="sh">מה עושים השבוע</h3><div class="list">${acts(b.actions)}</div></section>
-    <div class="cb-go"><a class="btn" href="#/cash/meet">${icon('calendar', 18)} פגישת יום שני</a><a class="btn" href="#/cash/if">מה אם · מסגרות</a></div>${heldRow(b)}${wk(b)}<p class="muted small cb-as">מעודכן לקובץ בנק מ-${C.D(b.bank_as_of)}</p></div>`;
+    <div class="cb-go"><a class="btn" href="#/cash/meet">${icon('calendar', 18)} פגישת יום שני</a><a class="btn" href="#/cash/if">מה יקרה אם…</a></div>${heldRow(b)}${wk(b)}<p class="muted small cb-as">מעודכן לקובץ בנק מ-${C.D(b.bank_as_of)}</p></div>`;
   bindHeld(box); return true;
 }
 
@@ -65,7 +65,7 @@ export async function renderMeet(el, shell) {
       ${prev.length ? `<section><h3 class="sh">קודם: מה סיכמנו בפעם הקודמת</h3><div class="list">${prev.map(task).join('')}</div></section>` : ''}
       ${sec(1, 3, 'מה המצב', card(B) + heldRow(B))}
       ${M.kind === 'urgent' ? '' : sec(2, 5, 'מה פספסנו', m.missed.length ? `<div class="list">${m.missed.map(x => { const v = miss[x.key]?.v; return `<div class="card cm-m"><b>${esc(x.t)}</b><small>${ils(x.amount)} · ${x.dir === 'in' ? 'היה אמור להיכנס' : 'היה אמור לצאת'} ב-${C.D(x.date)}</small>${miss[x.key]?.lesson ? `<small>לקח: ${esc(miss[x.key].lesson)}</small>` : ''}<div class="wt-btns"><button type="button" class="btn sm ${v === 'late' ? 'primary' : 'ghost'}" data-miss="${esc(x.key)}" data-v="late">רק התעכב</button><button type="button" class="btn sm ${v === 'never' ? 'primary' : 'ghost'}" data-miss="${esc(x.key)}" data-v="never">לא יגיע</button></div></div>`; }).join('')}</div>` : `<p class="muted">${m.last ? 'אין פערים מהפגישה הקודמת' : 'ההשוואה מתחילה מהפגישה הבאה'}</p>`)}
-      ${sec(3, 5, 'השבוע הכי קשה', `${wk(B)}<a class="btn ghost block" href="#/cash/if">מה אם: לנסות לפני שמחליטים</a><details class="fold"><summary><span class="sh">מה אפשר לעשות, מהזול ליקר</span></summary><ol class="cm-lev">${LEV.map(x => `<li>${x}</li>`).join('')}</ol></details>`)}
+      ${sec(3, 5, 'השבוע הכי קשה', `${wk(B)}<a class="btn ghost block" href="#/cash/if">מה יקרה אם… לנסות לפני שמחליטים</a><details class="fold"><summary><span class="sh">מה אפשר לעשות, מהזול ליקר</span></summary><ol class="cm-lev">${LEV.map(x => `<li>${x}</li>`).join('')}</ol></details>`)}
       ${sec(4, 5, 'כסף שצריך להגיע', m.late.length ? `<div class="list">${m.late.map(x => `<div class="lrow"><a class="grow wt-go" href="#/money/${x.doc}"><b>${esc(x.t)}</b><small>${ils(x.amount)} · חשבונית ${N(x.no)} · מועד ${C.D(x.due)}${x.risk ? ' · במחלוקת, לא נספר' : ''}</small></a><button type="button" class="btn ghost sm" data-call="${esc(x.t)}" data-no="${esc(x.no)}">פעולה</button></div>`).join('')}</div>` : '<p class="muted">אף אחד לא מאחר</p>')}
       ${sec(5, 2, 'החלטות ופעולות', `${[...openQ, ...doneQ.filter(d => d.now)].length ? `<div class="list">${[...openQ, ...doneQ.filter(d => d.now)].map(q).join('')}</div>` : ''}<button type="button" class="btn ghost block" data-newq>+ החלטה</button>
         ${now.length ? `<div class="list">${now.map(task).join('')}</div>` : ''}${now.length < 3 ? `<button type="button" class="btn block" data-newt>+ פעולה (${N(now.length)} מתוך 3)</button>` : '<p class="muted">שלוש פעולות, מספיק לשבוע</p>'}`)}

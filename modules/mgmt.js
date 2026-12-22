@@ -154,7 +154,7 @@ export async function renderMgmt(el) {
     paintCash();
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
     // 456: רשימה אחת מכל השרשרת במקום "החלטות". מכרזים והצעות מורנינג (אין להם בעלים בשרשרת) נשארים כשורה אחת בסוף
-    const wb = Object.assign(document.createElement('div'), { className: 'mg-wt' }), decS = el.querySelector('.mg-dec'); decS?.before(wb); pushRow(el.querySelector('.mg')).catch(() => {});
+    const wb = Object.assign(document.createElement('div'), { className: 'mg-wt' }), decS = el.querySelector('.mg-dec'); decS?.before(wb); if (decS) { decS.hidden = true; wb.innerHTML = '<div class="cs-sk"><i class="skb"></i></div>'; }   // הרשימה הישנה לא מהבהבת לפני החדשה pushRow(el.querySelector('.mg')).catch(() => {});
     const T = (d.decisions || []).filter(x => x.k === 'tender' && x.due && x.due >= isoDay()),   // מכרז ישן בלי מועד הגשה (19 כאלה) לא החלטה של הבוקר: נשאר במסך המכרזים
       mq = (d.decisions || []).find(x => x.k === 'morning');
     // כל שורה פותחת את הדבר עצמו: מכרז → הכרטיס שלו, הצעה ממורנינג → חלון השיוך כאן. לא מסך כללי
@@ -163,7 +163,8 @@ export async function renderMgmt(el) {
     const more = [];
     if (T.length) more.push({ k: 'tender', n: T.length, t: T.length === 1 ? 'מכרז להחלטה' : `${T.length} מכרזים להחלטה`, items: T.map(x => ({ t: x.t, url: x.href || '#/sales', sub: 'הגשה ' + dm(x.due) })) });
     if (mq) more.push({ k: 'morning', n: 1, t: 'ממורנינג', items: [{ t: Number(mq.n) === 1 ? 'הצעה אחת ממורנינג' : `${mq.n} הצעות ממורנינג`, url: '#/sales/health' }] });
-    waitingBlock(wb, { more, refresh: () => { if (el.isConnected) renderMgmt(el); } }).then(ok => { if (ok) decS?.remove(); else wb.remove(); });
+    waitingBlock(wb, { more, refresh: () => { if (el.isConnected) renderMgmt(el); } }).then(ok => { if (ok) decS?.remove(); else { wb.remove(); if (decS) decS.hidden = false; } });
+    import('../lib/shortcuts.js').then(m => m.shortcuts(wb)).catch(() => {});   // 493
     const fb = document.createElement('section'); fb.className = 'fl-home'; el.querySelector('.hm-all .hm-in')?.prepend(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {});   // 459: לוח העבודה
     const al = el.querySelector('.hm-all'); if (al) al.ontoggle = () => { try { localStorage.setItem('edrone-home-all', al.open ? '1' : '0'); } catch { /* */ } };
     // 393: בקשות אפיון שממתינות לאישור — שורה מתחת להחלטות (לא נספרת במספר שמגיע מהשרת)

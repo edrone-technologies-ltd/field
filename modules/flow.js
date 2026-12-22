@@ -7,11 +7,14 @@ export const COLS = [['lead', 'פנייה'], ['survey', 'סיור ואפיון']
 const TOP = 6, HTOP = 3, wide = () => innerWidth >= 900;
 const days = t => Math.max(0, Math.round((new Date(isoDay() + 'T12:00') - new Date(isoDay(new Date(t)) + 'T12:00')) / 864e5));
 const age = t => { if (!t) return ''; const n = days(t); return n === 0 ? 'מהיום' : n === 1 ? 'מאתמול' : `${n} ימים`; };
+const LK = () => 'edrone-flow:' + (state.user?.id || '');
+const recall = () => { if (!D) try { const v = JSON.parse(localStorage.getItem(LK()) || 'null'); if (v?.d?.cards && Date.now() - v.at < 3 * 864e5) D = v.d; } catch { /* */ } return D; };   // 23/12: מוצג מיד מהטלפון, ומתחדש
 let D = null; const V = { who: 'all', col: null, more: new Set() };
 
 async function load() {
   const { data, error } = await sb.rpc('flow_board').then(r => r, e => ({ error: e }));
   if (error || !Array.isArray(data?.cards)) { if (error && !['PGRST202', '42501'].includes(error.code)) noteErr(error, 'flow'); return null; }
+  try { localStorage.setItem(LK(), JSON.stringify({ at: Date.now(), d: data })); } catch { /* */ }
   return (D = data);
 }
 const mine = (x, w) => w === 'all' || x.who.some(p => p.id === w);
@@ -38,12 +41,12 @@ function paint(box, home = false) {
 // בבית: אותו לוח, תחת כותרת. אין פונקציה בשרת / אין הרשאה / אין כרטיסים = בלי כלום
 export async function flowBlock(box) {
   if (!box) return; const go = () => { box.innerHTML = '<div class="sh-row"><h2 class="sh">איפה כל עבודה עומדת</h2></div><div class="fl"></div>'; paint($('.fl', box), true); };
-  if (D?.cards.length) go();
+  if (recall()?.cards.length) go();
   const d = await load(); if (box.isConnected && d?.cards.length) go();
 }
 export async function renderFlow(el, col) {
   if (COLS.some(c => c[0] === col)) { V.col = col; V.who = 'all'; }
-  el.innerHTML = `<header class="phead"><h1>איפה כל עבודה עומדת</h1></header><div class="fl fl-page">${D ? '' : skeleton('list')}</div>`;
+  recall(); el.innerHTML = `<header class="phead"><h1>איפה כל עבודה עומדת</h1></header><div class="fl fl-page">${D ? '' : skeleton('list')}</div>`;
   const box = $('.fl', el); if (D) paint(box);
   const d = await load(); if (!box.isConnected) return;
   if (d) paint(box); else if (!D) box.innerHTML = `<div class="empty-line">${navigator.onLine ? 'הלוח לא נטען' : 'אין קליטה כרגע'}</div>`;

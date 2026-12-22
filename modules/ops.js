@@ -278,7 +278,7 @@ export async function renderOps(el) {
   // 456: הרשימה האחת של השרשרת. הרשימה הישנה (תקלות ואישורים של היום) נשארת מקופלת מתחת
   import('../lib/waiting.js').then(async m => { if (!await m.waitingBlock($('#wtop', el), { skip: ['issue_open', 'task'] })) return; const o = $('#sec-wait', el), n = $('#hnstep', el); 
     if (o) { const f = document.createElement('details'); f.className = 'fold'; f.innerHTML = `<summary><span class="sh">תקלות ואישורים מהשטח</span><span class="count">${W}</span></summary>`; o.before(f); o.querySelector('.sh-row')?.remove(); f.append(o); f.open = Nd.some(x => x.tone === 'bad'); } }).catch(() => {});
-  { const w = $('#wtop', el); if (w) { const fb = document.createElement('section'); fb.className = 'fl-home'; w.after(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {}); } }   // 459: לוח העבודה
+  { const w = $('#wtop', el); if (w) { const fb = document.createElement('section'); fb.className = 'fl-home'; w.after(fb); import('../lib/shortcuts.js').then(m => m.shortcuts(w)).catch(() => {}); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {}); } }   // 459: לוח העבודה
   import('./appreports.js').then(m => m.fixedHome($('#repfix', el))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
   $$('[data-wk]', el).forEach(b => b.onclick = () => wkSheet(b.dataset.wk));
 

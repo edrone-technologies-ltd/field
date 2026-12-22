@@ -217,7 +217,7 @@ export async function renderHome(el) {
   import('./agenda.js').then(m => m.todayCard($('#myday'), { skip: heroDays.map(w => w.id) })).catch(() => {});   // היום שלי: סיורים ומשימות לצד יום השטח
   bindConfirm(box); bindNext(box, heroDays); heroReady(box); extras(gone ? { label: `${(byId.get(gone.project_id)?.name || 'הצוות')} · הצוות ${gone.status === 'en_route' ? 'בדרך' : 'באתר'}`, project_id: gone.project_id } : null); pastOpen($('#openpast'));
   import('./appreports.js').then(m => m.fixedHome($('#repfix'))).catch(() => {});   // דיווח שתוקן ומחכה לאישור שלי
-  import('../lib/waiting.js').then(async m => { const b = $('#wtop'), d = await m.loadWaiting(); if (b && d?.groups?.length) m.waitingBlock(b, { badge: false }); }).catch(() => {});   // 456: רק כשיש משהו
+  import('../lib/waiting.js').then(async m => { const b = $('#wtop'), d = m.lastWaiting() || await m.loadWaiting(); if (b && d?.groups?.length) m.waitingBlock(b, { badge: false }); }).catch(() => {});   // 456: רק כשיש משהו
   othersPending().then(o => { const b = $('#qown'); if (b && o.length) b.innerHTML = o.map(othersCard).join(''); }).catch(() => {});
   fillGlance(box, P);
   pulse($('#pulse'), ahead.length + mine.filter(w => w.status !== 'done').length);
