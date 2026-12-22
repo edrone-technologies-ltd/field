@@ -2,6 +2,7 @@
 // הקשה על שורה = חלון התקלה (תמונות, יום, פרויקט, "טופל"). שום דבר לא נמחק: סגירה נרשמת עם מי ומתי.
 import { sb, state, isManager, sheet, icon, $, $$, esc, toast, haptic, backBtn, timeAgo } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
+import { planned, planTxt } from '../lib/issue.js';
 
 const OVER = 'הפרויקט הסתיים';
 const ended = p => !!p && (!!p.closed_summary || /^(הסתיים|פיילוט הסתיים)/.test(p.status_label || ''));
@@ -19,14 +20,15 @@ export async function renderIssues(el) {
   const I = (a.data || []).map(i => ({ ...i, m: false, p: i.projects, sub: i.equipment?.name || short(i.projects?.name) }));
   const M = (b.data || []).map(m => ({ id: m.id, m: true, body: `חסר: ${m.item}${m.qty > 1 ? ' ×' + m.qty : ''}`, created_at: m.created_at, p: m.work_days?.projects, sub: short(m.work_days?.projects?.name), href: m.work_day_id ? '#/day/' + m.work_day_id : '' }));
   const crit = i => i.severity === 'critical' || i.severity === 'high' || i.grounds;
-  const G = { eq: [], site: [], old: [] };
+  const G = { eq: [], site: [], old: [], plan: [] };
   // ציוד, בטיחות, קריטי או בדיקה שמחכה להחלטה לעולם לא בסגירה המרוכזת: תקלה בכלי נשארת גם אחרי שהפרויקט נגמר
-  for (const i of [...I, ...M]) (i.kind === 'equipment' || i.equipment_id ? G.eq : ended(i.p) && !crit(i) && i.kind !== 'safety' && i.kind !== 'near_miss' && !i.prestart ? G.old : G.site).push(i);
+  for (const i of [...I, ...M]) (!i.m && planned(i) ? G.plan : i.kind === 'equipment' || i.equipment_id ? G.eq : ended(i.p) && !crit(i) && i.kind !== 'safety' && i.kind !== 'near_miss' && !i.prestart ? G.old : G.site).push(i);
   G.eq.sort((x, y) => crit(y) - crit(x)); G.site.sort((x, y) => crit(y) - crit(x));
-  const all = [...G.eq, ...G.site, ...G.old], by = new Map(all.map(i => [i.id, i]));
-  const row = i => `<div class="lrow is-r"><button type="button" class="grow is-o" data-is="${i.id}"><b>${esc(i.body || 'תקלה')}</b><small>${esc([i.sub, timeAgo(i.created_at)].filter(Boolean).join(' · '))}</small></button>${crit(i) ? '<span class="pill bad">דחוף</span>' : ''}${isManager() ? `<button type="button" class="btn ghost sm" data-ok="${i.id}">${i.m ? 'סופק' : 'טופל'}</button>` : ''}</div>`;
+  G.plan.sort((x, y) => x.plan_due < y.plan_due ? -1 : 1);
+  const all = [...G.eq, ...G.site, ...G.plan, ...G.old], by = new Map(all.map(i => [i.id, i]));
+  const row = i => `<div class="lrow is-r"><button type="button" class="grow is-o" data-is="${i.id}"><b>${esc(i.body || 'תקלה')}</b><small>${esc([planTxt(i), i.sub, timeAgo(i.created_at)].filter(Boolean).join(' · '))}</small></button>${crit(i) ? '<span class="pill bad">דחוף</span>' : ''}${isManager() ? `<button type="button" class="btn ghost sm" ${i.m || planned(i) ? `data-ok="${i.id}">${i.m ? 'סופק' : 'טופל'}` : `data-is="${i.id}">להחליט`}</button>` : ''}</div>`;
   const sec = (t, L, extra = '') => L.length ? `<section><div class="sh-row"><h3 class="sh">${t}</h3><span class="count">${L.length}</span></div>${extra}<div class="list">${L.map(row).join('')}</div></section>` : '';
-  box.innerHTML = all.length ? sec('ציוד', G.eq) + sec('באתרים', G.site) + sec('מפרויקטים שהסתיימו', G.old, isManager() && G.old.length > 1 ? `<button type="button" class="btn block" id="isall">${icon('check', 18)} סגירת כל ה-${G.old.length}</button>` : '')
+  box.innerHTML = all.length ? sec('ציוד', G.eq) + sec('באתרים', G.site) + sec('הוחלט, מחכות לתאריך', G.plan) + sec('מפרויקטים שהסתיימו', G.old, isManager() && G.old.length > 1 ? `<button type="button" class="btn block" id="isall">${icon('check', 18)} סגירת כל ה-${G.old.length}</button>` : '')
     : `<div class="empty-card"><span class="ei">${icon('check', 24)}</span><span><b>אין תקלות פתוחות</b></span></div>`;
   const closeOne = (i, res) => i.m ? sb.from('missing_items').update({ status: 'handled' }).eq('id', i.id).select('id')
     : sb.from('issues').update({ status: 'closed', resolution: res, closed_by: state.user.id, closed_at: new Date().toISOString() }).eq('id', i.id).eq('status', 'open').select('id');

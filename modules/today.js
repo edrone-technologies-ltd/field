@@ -1,6 +1,7 @@
 // יום שטח: בוקר (כולל רשימת ההעמסה) ← באתר ← בעבודה ← סיום. השלב נגזר ממה שכבר נשמר, כל פעולה נכנסת לתור ונשלחת כשיש קליטה.
 // כפתור ליים אחד בתחתית שמשתנה לפי השלב: יוצאים ← הגענו ← מתחילים ← סיום יום (rc183, "שחרור הצוות").
 import { coverArt, icon, leadMark, navButtons, thumbUrls, notFoundErr, loadFail } from '../lib/core.js';
+import { EQ_FIELDS, eqPick, fixedPatch } from '../lib/issue.js';
 import { act } from '../lib/track.js';
 import { askKm, vehicles } from '../lib/km.js';   // 403: ק"מ ביציאה ובסגירה
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
@@ -1030,10 +1031,12 @@ export async function renderDay(el, id) {
     const today0 = D.issues.filter(i => i.status !== 'closed');   // כבר דווח היום — לא מדווחים שוב את אותה בעיה (כורדני: "חלון פתוח" ×4)
     sheet(`<h3>${fac ? `תקלה · ${bidi(fac.label)}` : 'דיווח תקלה'}</h3>${today0.length ? `<div class="small muted">כבר דווח היום: ${today0.map(i => esc(String(i.body || '').slice(0, 40))).join(' · ')}</div>` : ''}<div class="chips big" id="ikc">${K0.map((k, i) => `<button class="chip${i || kind ? '' : ' sugg'}" data-k="${esc(k)}" aria-pressed="${k === kind}">${esc(k)}</button>`).join('')}</div>
       <textarea id="ib" placeholder="מה קרה?"></textarea>
+      ${EQ_FIELDS}
       <label class="tog"><span>קריטי — העבודה נעצרה</span><span class="sw"><input type="checkbox" id="ic"><i></i></span></label>
       <label class="btn ghost block">${icon('photo', 18)} צילום התקלה<input type="file" accept="image/*" capture="environment" id="ip" hidden></label><div id="ipn" class="small muted"></div>
       <div class="row"><button class="btn ghost grow" data-close>ביטול</button><button class="btn primary grow" id="isend">דיווח תקלה</button></div>`, (s, close) => {
-      $$('[data-k]', s).forEach(b => b.onclick = () => { kind = kind === b.dataset.k ? null : b.dataset.k; $$('[data-k]', s).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind)); });
+      $$('[data-k]', s).forEach(b => b.onclick = () => { kind = kind === b.dataset.k ? null : b.dataset.k; $$('[data-k]', s).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind)); eqShow(); });
+      const eqShow = () => eqPick(s, ISSUE_KIND[kind] === 'equipment', kind === 'רחפן' ? D.day.drone_id : null); eqShow();   // 484
       $('#ic', s).onchange = e => crit = e.target.checked;
       // אחרי הצילום: סימון על התמונה (עיגול / חץ / תווית) — המקור נשמר גם הוא
       $('#ip', s).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1046,14 +1049,15 @@ export async function renderDay(el, id) {
         const body0 = text ? (kind === 'רחפן' || kind === 'לקוח' ? `${kind}: ${text}` : text) : ph && kind === 'אחר' ? 'תקלה (בתמונה)' : kind;
         const body = fac?.label ? `${fac.label} · ${body0}` : body0, fk = fac && fpOn() ? { building_id: fac.building_id, facade_key: fac.facade_key } : {};
         const row = { id: uid(), project_id: D.day.project_id, work_day_id: D.day.id, kind: ISSUE_KIND[kind] || 'other', severity: crit ? 'critical' : 'normal',
-          body, opened_by: state.user.id, equipment_id: kind === 'רחפן' ? D.day.drone_id : null, created_at: new Date().toISOString(), ...fk };   // גם לפני שנשלח — חלון התקלה מציג שעה
+          body, opened_by: state.user.id, equipment_id: ISSUE_KIND[kind] === 'equipment' ? $('#ieq', s).value || (kind === 'רחפן' ? D.day.drone_id : null) : null, created_at: new Date().toISOString(), ...fk };   // גם לפני שנשלח — חלון התקלה מציג שעה
         last.set('ikind', kind); D.issues.push(row); await insert('issues', row);
+        const fixed = $('#idn', s).checked; if (fixed) { const patch = fixedPatch(); await enqueue({ kind: 'update', table: 'issues', rowId: row.id, patch }); Object.assign(row, patch); }
         let phErr = false; if (ph) try { await addFieldPhoto(ph, { kind: 'issue', work_day_id: D.day.id, project_id: D.day.project_id, issue_id: row.id, ...fk, ...(orig ? { caption: 'מסומן' } : {}) });
           if (orig) await addFieldPhoto(orig, { kind: 'issue', work_day_id: D.day.id, project_id: D.day.project_id, issue_id: row.id, ...fk, caption: 'מקור' }); } catch { phErr = true; }
-        if (crit) await save('work_days', { status: 'issue' });
-        close(); phErr ? toast('התקלה דווחה · התמונה לא נשמרה', 4000, 'warn') : toast(sentTxt('התקלה דווחה למשרד')); draw();
+        if (crit && !fixed) await save('work_days', { status: 'issue' });
+        close(); phErr ? toast('התקלה דווחה · התמונה לא נשמרה', 4000, 'warn') : toast(sentTxt(fixed ? 'נרשם · טופל בשטח' : 'התקלה דווחה למשרד')); draw();
         // העבודה נעצרה (470): התקלה לבדה לא קבעה יום השלמה ולא עדכנה את הלקוח. שאלה אחת, והטופס כבר מלא
-        if (crit) { const what = kind === 'רחפן' || row.kind === 'equipment' ? 'תקלה בציוד' : row.kind === 'safety' ? 'עצרו אותנו על בטיחות' : null, m = await import('../lib/forms.js').catch(() => null);
+        if (crit && !fixed) { const what = kind === 'רחפן' || row.kind === 'equipment' ? 'תקלה בציוד' : row.kind === 'safety' ? 'עצרו אותנו על בטיחות' : null, m = await import('../lib/forms.js').catch(() => null);
           if (m && await confirmBox('העבודה נעצרה. עוצרים להיום?', { body: 'התפעול יקבל משימה לקבוע יום השלמה, והלקוח יעודכן.', ok: 'עוצרים להיום' }))
             await m.fillForm('field_change', 'day', D.day.id, { ...(what ? { what } : {}), effect: 'עוצרים להיום', detail: body }) || toast('הטופס לא נטען. התקלה נשמרה', 3500, 'warn'); }
       };

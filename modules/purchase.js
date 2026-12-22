@@ -82,6 +82,7 @@ async function requestSheet(r, done, hold = null) {
   const urls = await signedUrls('field', (th.events || []).map(e => e.photo_path).filter(Boolean), 3600);
   const lines = d?.lines || r.purchase_lines || [], status = d?.status || r.status, [t, c] = OPEN.includes(status) && (r.need_at || d?.need_done_by) ? ['צורך אושר', 'warn'] : ST[status] || ['', ''];   // כמו בשורה ברשימה
   const meta = [r.profiles?.full_name || d?.requester, r.projects?.name || d?.project, (d?.needed_by || r.needed_by) ? 'נדרש עד ' + dm(d?.needed_by || r.needed_by) : ''].filter(Boolean).map(esc).join(' · ');
+  const noPrice = (d?.lines || []).filter(l => l.id && !(Number(l.unit_price) > 0));   // 484: מחיר חסר נרשם כאן, בזמן האישור
   const canAct = !!d?.can_act && OPEN.includes(status), fin = !!d?.approve_final;
   // הסף ושמות המאשרים — מההגדרה בשרת (app_settings.purchase_approval), לא קשיחים
   const why = !isAdmin() || !OPEN.includes(status) ? ''
@@ -99,7 +100,8 @@ async function requestSheet(r, done, hold = null) {
   sheet(`<div class="pr-head"><h3 class="grow">${esc(r.title)}</h3><span class="pill ${c}">${t}</span></div>
     ${meta ? `<p class="pr-meta">${meta}</p>` : ''}
     <div class="list">${lines.map(l => `<div class="lrow"><span class="grow"><b>${esc(l.name)}</b>${l.stock != null ? `<small>במלאי ${Number(l.stock)} ${esc(l.stock_unit || '')}</small>` : ''}</span><b class="pr-q">×${Number(l.qty)} <small>${esc(l.unit || '')}</small></b></div>`).join('')}</div>
-    ${isAdmin() && d?.total != null ? `<p class="pr-tot"><span>סה״כ לפני מע״מ</span><b>${d.price_unknown ? 'מחיר לא ידוע' : nis(d.total)}</b></p>` : ''}
+    ${isAdmin() && d?.total != null ? `<p class="pr-tot"><span>סה״כ לפני מע״מ</span><b id="prtot">${noPrice.length ? 'מחיר לא ידוע' : nis(d.total)}</b></p>` : ''}
+    ${canAct && noPrice.length ? `<div class="pr-price">${noPrice.map(l => `<label class="field">מחיר ל${esc(l.unit && !/^[\d.\s]*$/.test(l.unit) ? l.unit : 'יחידה')} · ${esc(l.name)} (₪, לפני מע״מ)<input inputmode="decimal" dir="ltr" data-pr="${esc(l.id)}" data-q="${Number(l.qty)}" autocomplete="off" placeholder="אם ידוע"></label>`).join('')}</div>` : ''}
     ${(d?.notes || r.notes) ? `<p class="pr-note">${esc(d?.notes || r.notes)}</p>` : ''}
     ${status === 'rejected' && (d?.decision_note || r.decision_note) ? `<p class="pr-note bad">סיבת הדחייה: ${esc(d?.decision_note || r.decision_note)}</p>` : ''}
     ${why ? `<p class="pr-why">${why}</p>` : hold?.who && OPEN.includes(status) ? `<p class="pr-why">מחכה ל${esc(hold.who)} · ${ageD(hold.since)}</p>` : ''}
@@ -114,13 +116,18 @@ async function requestSheet(r, done, hold = null) {
     const decide = async (ok, btn) => {
       const note = ok ? null : $('#rjn', s).value.trim();
       if (!ok && !note) { $('#rjn', s).focus(); return toast('צריך לכתוב סיבה'); }
-      if (btn.disabled) return; btn.disabled = true; btn.classList.add('busy');
-      const { error } = await sb.rpc('purchase_decide', { p_id: r.id, p_approve: ok, p_note: note });
+      if (btn.disabled) return;
+      const PR = ok ? $$('[data-pr]', s).filter(x => x.value.trim()).map(x => ({ id: x.dataset.pr, price: x.value.replace(/[^\d.]/g, '') })) : [];
+      if (PR.some(x => !(Number(x.price) > 0))) return toast('מחיר לא תקין', 2200, 'error');
+      btn.disabled = true; btn.classList.add('busy');
+      if (PR.length) { const { error: pe } = await sb.rpc('purchase_price_set', { p_id: r.id, p_prices: PR }); if (pe) { btn.disabled = false; btn.classList.remove('busy'); return toast(errMsg(pe), 4000, 'error'); } }
+      const { data: dd, error } = await sb.rpc('purchase_decide', { p_id: r.id, p_approve: ok, p_note: note });
       btn.disabled = false; btn.classList.remove('busy');
       if (error) { toast(errMsg(error), 4000, 'error'); if (/already_decided/.test(error.message)) { close(); done(); } return; }
-      toast(!ok ? 'נדחה · המבקש קיבל הודעה' : fin ? 'אושר · המבקש קיבל הודעה' : `אושר צורך · עבר ל${d.senior_name || 'אישור סופי'}`); close(); done();
-      if (ok && fin) setTimeout(() => requestSheet({ ...r, status: 'approved' }, done), 250);   // מיד אחרי האישור הסופי: מה עכשיו
+      toast(!ok ? 'נדחה · המבקש קיבל הודעה' : fin || dd?.status === 'approved' ? 'אושר · המבקש קיבל הודעה' : `אושר צורך · עבר ל${d.senior_name || 'אישור סופי'}`); close(); done();
+      if (ok && (fin || dd?.status === 'approved')) setTimeout(() => requestSheet({ ...r, status: 'approved' }, done), 250);   // מיד אחרי האישור הסופי: מה עכשיו
     };
+    $$('[data-pr]', s).forEach(x => x.oninput = () => { const L = $$('[data-pr]', s), t = L.reduce((a, z) => a + (Number(z.value.replace(/[^\d.]/g, '')) || 0) * Number(z.dataset.q), 0); $('#prtot', s).textContent = L.every(z => Number(z.value.replace(/[^\d.]/g, '')) > 0) ? nis(Number(d.total || 0) + t) : 'מחיר לא ידוע'; });
     const no = $('#rno', s), yes = $('#rok', s);
     if (no) no.onclick = () => { const box = $('#rj', s); if (!box.hidden) return decide(false, no);
       box.hidden = false; no.textContent = 'שליחת הדחייה'; no.classList.replace('ghost', 'danger'); $('#rjn', s).focus();
@@ -397,7 +404,7 @@ function stockSheet(c, cat, done, tab = 'in') {
   });
 }
 
-export async function newRequest(cat, preselect) {
+export async function newRequest(cat, preselect, { issue = null, sent = null } = {}) {   // issue (484): חלק לתקלה. מתקבל = התקלה חוזרת לטיפול
   if (!cat) { const { data } = await sb.from('catalog_items').select('monday_item_id,name,unit,order_unit,units_per_order,min_qty,stock,sku,supplier_name,is_material,in_app,category').eq('in_app', true).order('is_material', { ascending: false }).order('name'); cat = (data || []).map(fixUnit); }
   const { data: projects } = await sb.from('projects').select('id,name,status_label,monday_group').neq('monday_group', 'group_mm5052gw').order('name');
   // כמות מוצעת = עד פעמיים המינימום. בלי בחירה מראש — כל מה שמתחת למינימום כבר בסל
@@ -405,14 +412,18 @@ export async function newRequest(cat, preselect) {
   // (היה: עד פעמיים המינימום → Assert Lemon: 10 קרטונים = 20 גלון למינימום של 10)
   const per = c => Number(c.units_per_order || 1), Q = {}, want = c => Math.max(1, Math.ceil(Math.max(0, Number(c.min_qty || 0) - Number(c.stock || 0)) / per(c)) + 1);
   const eq = c => per(c) > 1 && c.unit ? ` = ${(Q[c.monday_item_id] || 0) * per(c)} ${c.unit}` : '';
-  for (const k of preselect ? [].concat(preselect) : cat.filter(low).map(c => c.monday_item_id)) { const c = cat.find(x => x.monday_item_id === k); if (c) Q[k] = want(c); }
+  // 484: אותו פריט כבר בבקשה פתוחה, או נשלח ביממה האחרונה (Topax נשלח 4 פעמים באותו יום)
+  const { data: RQ } = await sb.from('purchase_requests').select('id,title,status,created_at,profiles:requested_by(full_name),purchase_lines(catalog_monday_id,name)').in('status', ['submitted', 'pending', 'approved', 'sent', 'partial', 'rejected']).order('created_at', { ascending: false }).limit(60).then(r => r, () => ({}));
+  const DUP = (RQ || []).filter(r => r.status !== 'rejected' || Date.now() - new Date(r.created_at) < 864e5), dupOf = l => DUP.find(r => (r.purchase_lines || []).some(z => l.catalog_monday_id ? z.catalog_monday_id === l.catalog_monday_id : !z.catalog_monday_id && z.name.trim() === l.name.trim()));
+  const onOrd = c => DUP.find(r => r.status !== 'rejected' && (r.purchase_lines || []).some(z => z.catalog_monday_id === c.monday_item_id));   // כבר הוזמן: לא נכנס לסל לבד
+  for (const k of preselect ? [].concat(preselect) : cat.filter(c => low(c) && !onOrd(c)).map(c => c.monday_item_id)) { const c = cat.find(x => x.monday_item_id === k); if (c) Q[k] = want(c); }
   cat = [...cat].sort((a, b) => (Q[b.monday_item_id] ? 1 : 0) - (Q[a.monday_item_id] ? 1 : 0) || low(b) - low(a));
   const free = [];
-  sheet(`<h3>בקשת רכש</h3>
+  sheet(`<h3>${issue ? 'חלק לתקלה' : 'בקשת רכש'}</h3>${issue ? `<p class="muted small">${esc(String(issue.body || '').slice(0, 120))}</p>` : ''}
     ${cat.length > 8 ? '<input type="search" id="prq" placeholder="חיפוש פריט" aria-label="חיפוש פריט" autocomplete="off">' : ''}
-    <div class="list" id="ci">${cat.map(c => `<div class="lrow"><span class="grow"><b>${esc(c.name)}</b><small>${[esc(c.order_unit || ''), `במלאי ${c.stock ?? '—'}`].filter(Boolean).join(' · ')}${low(c) ? ' · <span class="issue">נמוך</span>' : ''}</small></span>
+    <div class="list" id="ci">${cat.map(c => `<div class="lrow"><span class="grow"><b>${esc(c.name)}</b><small>${[esc(c.order_unit || ''), `במלאי ${c.stock ?? '—'}`].filter(Boolean).join(' · ')}${onOrd(c) ? ' · כבר בבקשה פתוחה' : low(c) ? ' · <span class="issue">נמוך</span>' : ''}</small></span>
       <span class="qty"><button type="button" data-m="${c.monday_item_id}">−</button><b id="q-${c.monday_item_id}">${Q[c.monday_item_id] || 0}</b><button type="button" data-p="${c.monday_item_id}">+</button></span>${per(c) > 1 && c.unit ? `<small class="qeq" id="qe-${c.monday_item_id}">${eq(c)}</small>` : ''}</div>`).join('')}</div>
-    <label class="field">משהו שלא ברשימה<input id="rfree" maxlength="120" placeholder="למשל: כפפות עבודה, 10 זוגות"></label>
+    <label class="field">משהו שלא ברשימה<input id="rfree" maxlength="120" placeholder="${issue ? 'איזה חלק וכמה' : 'למשל: כפפות עבודה, 10 זוגות'}"></label>
     <label class="field">לאיזה פרויקט (לא חובה)<select id="rp"><option value="">כללי / מלאי</option>${(projects || []).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
     <label class="field">נדרש עד<input type="date" id="rd" value="${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}"></label>
     <label class="field">הערות<textarea id="rn" rows="2"></textarea></label>
@@ -427,12 +438,15 @@ export async function newRequest(cat, preselect) {
       const lines = cat.filter(c => Q[c.monday_item_id] > 0).map(c => ({ catalog_monday_id: c.monday_item_id, name: c.name, qty: Q[c.monday_item_id], unit: c.order_unit || c.unit }))   // מחיר וסכום — השרת ממלא (לא נשלח למכשיר)
         .concat(fr ? [{ catalog_monday_id: null, name: fr, qty: 1, unit: null }] : []);
       if (!lines.length) return toast('לא נבחרו פריטים');
+      const dup = lines.map(l => [l, dupOf(l)]).find(x => x[1]);
+      if (dup && !$('#rgo', s).dataset.sure) { $('#rgo', s).dataset.sure = '1'; $('#rgo', s).textContent = 'לשלוח בכל זאת';
+        return toast(`${dup[0].name}: כבר ${dup[1].status === 'rejected' ? 'נדחה היום' : 'יש בקשה פתוחה'} · ${(dup[1].profiles?.full_name || '').split(' ')[0]} ${dm(dup[1].created_at.slice(0, 10))}`, 4500, 'error'); }
       const go = $('#rgo', s); if (go.disabled) return; go.disabled = true;
       const proj = (projects || []).find(p => p.id === $('#rp', s).value);
       const id = uid(), title = `${lines.map(l => l.name).slice(0, 2).join(' + ')}${lines.length > 2 ? ` ועוד ${lines.length - 2}` : ''}${proj ? ' — ' + proj.name : ''}`;
-      await enqueue({ kind: 'insert', table: 'purchase_requests', row: { id, title, requested_by: state.user.id, project_id: proj?.id || null, needed_by: $('#rd', s).value || null, notes: $('#rn', s).value.trim() || null } });
+      await enqueue({ kind: 'insert', table: 'purchase_requests', row: { id, title, requested_by: state.user.id, project_id: proj?.id || null, needed_by: $('#rd', s).value || null, notes: $('#rn', s).value.trim() || null, ...(issue ? { issue_id: issue.id } : {}) } });
       for (const l of lines) await enqueue({ kind: 'insert', table: 'purchase_lines', row: { id: uid(), request_id: id, ...l } });
-      close(); toast('הבקשה נשלחה'); await flush(); renderPurchase($('#app'));
+      close(); toast('הבקשה נשלחה'); await flush(); if (sent) return sent(id); renderPurchase($('#app'));
     };
   });
 }

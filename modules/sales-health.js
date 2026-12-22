@@ -302,7 +302,8 @@ function bindMorning(el, after) {
   const link = async (w, opp, quote, title) => {
     const r = await call('morning_quote_link', { p_doc: w.dataset.doc, p_opp: opp, ...(quote ? { p_quote: quote } : {}) });
     if (r?.ok === false) return toast(miss(r), 2600);
-    doneRow(w, 'קושר' + (title ? ': ' + title : '') + (r?.stage === 'quote_sent' ? ' · הליד ב"הצעה נשלחה"' : r?.stage === 'blocked' ? ' · השלב לא זז: חסר אפיון' : ''));
+    const txt = 'קושר' + (title ? ': ' + title : '') + (r?.stage === 'quote_sent' ? ' · הליד ב"הצעה נשלחה"' : r?.stage === 'blocked' ? ' · השלב לא זז: חסר אפיון' : '');
+    doneRow(w, txt); if (!w.isConnected) { toast(txt, 2800, 'success'); after?.(); }   // נבחר ליד אחר מחלון שהחליף את הרשימה: האישור בהודעה
   };
   $$('[data-ml]', el).forEach(b => b.onclick = async () => { b.disabled = true; try { await link(b.closest('.mq'), b.dataset.ml, b.dataset.mq); } catch (e) { toast(errText(e, 'לא קושר'), 2600); } finally { b.disabled = false; } });
   $$('[data-mx]', el).forEach(b => b.onclick = async () => { const w = b.closest('.mq'); b.disabled = true;
@@ -315,7 +316,6 @@ function bindMorning(el, after) {
     await (await import('./sales.js')).newLead({ type: 'lead', types: ['lead'] });
     setTimeout(() => { const t = $('#lfti'); if (t && !t.value) { t.value = nm; t.dispatchEvent(new Event('input', { bubbles: true })); } }, 120);
   });
-  void after;
 }
 // 228: רענון ידני ממורנינג (שותפים, לכל היותר פעם בשתי דקות; השרת מפעיל את functions/morning-quotes). אחרי כ-12 שניות הלוח נטען מחדש
 function bindRefresh(el, box) {
@@ -330,6 +330,28 @@ function bindRefresh(el, box) {
       setTimeout(() => { if (box.isConnected) healthView(box).catch(() => {}); }, 12000);
     } catch (e) { b.disabled = false; toast(errText(e, 'לא התאפשר'), 2600); }
   };
+}
+// מהבית: ההצעה עצמה, בחלון מעל המסך. קריאה אחת, בלי לטעון את לוח הבריאות (22/12, אביחי: "במקום להעלות לי את הבעיה הנקודתית")
+// האתר של הליד מוצג ליד השם: כך רואים אם המקום שבהצעה מתאים, לפני שמקשרים
+export async function morningSheet(after) {
+  const BUSY = '<p class="hl-hint" aria-busy="true">טוען את ההצעה…</p>';
+  sheet(`<h3 class="hl-sh">הצעה ממורנינג לשיוך</h3><div class="hl" id="mqs">${BUSY}</div><button type="button" class="btn ghost block" data-close>סגירה</button>`, s => {
+    const box = $('#mqs', s);
+    // כל סגירה (כפתור, רקע, משיכה, Escape, חלון אחר) מרעננת את הבית פעם אחת
+    const ob = new MutationObserver(() => { if (!box.isConnected) { ob.disconnect(); after?.(); } }); ob.observe(s, { childList: true });
+    const load = async () => {
+      box.innerHTML = BUSY; let P;
+      try { P = await pending(); } catch (e) { box.innerHTML = `<p class="hl-hint">${esc(errText(e, 'לא נטען'))}</p><button type="button" class="btn primary block">לנסות שוב</button>`; $('button', box).onclick = load; return; }
+      if (!box.isConnected) return;
+      P.sort((a, b) => (URG[a.v] ?? 3) - (URG[b.v] ?? 3));
+      box.innerHTML = P.length ? `<div class="hl-rows">${P.map(mRow).join('')}</div>` : `<div class="empty-card ok"><span class="ei">${icon('check', 24)}</span><span class="grow"><b>אין הצעות שמחכות לשיוך</b></span></div>`;
+      $$('.btn.primary', box).slice(1).forEach(b => b.classList.remove('primary')); bindMorning(box, after);
+      const ids = P.map(p => p.opp).filter(Boolean); if (!ids.length) return;
+      const { data } = await sb.from('opportunities').select('id,sites(name)').in('id', ids).then(r => r, () => ({}));
+      (data || []).forEach(o => { const n = o.sites?.name; if (n) $$(`[data-ml="${o.id}"]`, box).forEach(b => $('.hl-rt', b.closest('.mq')).insertAdjacentHTML('beforeend', `<small class="hl-m mq-site">האתר של הליד: ${esc(n)}</small>`)); });
+    };
+    load();
+  });
 }
 // בחירת ליד פתוח (חיפוש בשם)
 async function pickLead(w, onPick) {

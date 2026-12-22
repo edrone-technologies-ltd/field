@@ -439,15 +439,8 @@ async function onClick(e) {
     const { error } = await sb.rpc('set_readiness', { p: pid, k, on_: true, days });
     if (error) { t.disabled = false; return toast(errText(error)); } toast('סומן כתואם', 1600, 'success'); reload(); }
 }
-function issueSheet(i) {
-  if (!i) return;
-  sheet(`<div class="stack tight"><h3 class="sh">${esc(i.body)}</h3><small class="muted">${esc([KIND[i.kind] || 'תקלה', first(i.by), timeAgo(i.at)].filter(Boolean).join(' · '))}</small></div>
-    <label class="field">איך טופל<textarea id="dkir" rows="2" placeholder="לא חובה"></textarea></label>
-    <div class="row-btns">${i.wd ? `<a class="btn ghost" href="#/day/${i.wd}" data-close>יום השטח</a>` : '<button class="btn ghost" data-close>ביטול</button>'}<button class="btn primary" id="dkiok">טופל</button></div>`, (s, closeS) => {
-    $('#dkiok', s).onclick = async e => { e.target.disabled = true;
-      const { error } = await sb.from('issues').update({ status: 'closed', resolution: $('#dkir', s).value.trim() || 'טופל', closed_by: state.user.id, closed_at: new Date().toISOString() }).eq('id', i.id);
-      if (error) { e.target.disabled = false; return toast(errText(error)); } closeS(); toast('התקלה נסגרה', 1800, 'success'); reload(); };
-  });
+function issueSheet(i) {   // 484: אותו חלון החלטה כמו בטלפון
+  if (i) import('../lib/issue.js').then(m => m.openIssue(i.id, { after: reload }));
 }
 
 // ---------- מקלדת: j/k שורה · Enter פאנל · Esc סגירה · / חיפוש ----------

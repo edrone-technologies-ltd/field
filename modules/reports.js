@@ -1,6 +1,7 @@
 // מערכת הדוחות: כל דוח נפתח מתוך פרויקט (או מהבית ← בחירת פרויקט).
 // יומי (מסך יום השטח במצב דוח) · תקלה / אירוע בטיחות · החתמת לקוח · סיכום פרויקט פנימי · אפיון.
 import { last, sb, state, isManager, can, cache, enqueue, signedUrls, addFieldPhoto, sheet, uid, icon, coverArt, $, $$, esc, nf, toast, zoom, isoDay, dayLabel, dm, confirmBox, goUp, thumbUrls, backBtn } from '../lib/core.js';
+import { EQ_FIELDS, eqPick, fixedPatch } from '../lib/issue.js';
 import { MONDAY_UI } from '../lib/core.js';   // rc180: קישורי / ניסוחי מאנדי כבויים
 import { errText } from '../lib/audit.js';
 
@@ -109,10 +110,15 @@ export async function issueSheet(pid, after, back, dayId = null) {
   }
   sheet(`<h3>תקלה / אירוע בטיחות</h3>${projects ? `<label class="field">פרויקט<select id="ipj"><option value="">${projects.length ? 'בחרו פרויקט' : 'אין פרויקט שאתם משובצים אליו'}</option>${projects.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}<div class="chips big" id="ikc">${Object.keys(ISSUE_KIND).map((k, i) => `<button class="chip${i || kind ? '' : ' sugg'}" data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div>
     <textarea id="ib" rows="4" placeholder="מה קרה, איפה, מה נעשה"></textarea>
+    ${EQ_FIELDS}
     <label class="tog"><span>קריטי — העבודה נעצרה / סכנה</span><span class="sw"><input type="checkbox" id="ic"><i></i></span></label>
     <label class="btn ghost block">${icon('photo', 18)} תמונות<input type="file" accept="image/*" multiple id="ip" hidden></label><div id="ipn" class="small muted"></div>
     <div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="isend">דיווח תקלה</button></div>`, (s, close) => {
-    $$('[data-k]', s).forEach(b => b.onclick = () => { kind = kind === b.dataset.k ? null : b.dataset.k; $$('[data-k]', s).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind)); });
+    $$('[data-k]', s).forEach(b => b.onclick = () => { kind = kind === b.dataset.k ? null : b.dataset.k; $$('[data-k]', s).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind)); eqShow(); });
+    // 484: תקלת ציוד בלי כלי לא מגיעה לכרטיס הכלי ולתחזוקה. הרחפן של היום מסומן מראש
+    let drone = null; const eqShow = () => eqPick(s, ISSUE_KIND[kind] === 'equipment', kind === 'רחפן' ? drone : null);
+    if (dayId) sb.from('work_days').select('drone_id').eq('id', dayId).maybeSingle().then(r => { drone = r.data?.drone_id || null; if (s.isConnected) eqShow(); }, () => {});
+    eqShow();
     $('#ic', s).onchange = e => crit = e.target.checked;
     $('#ip', s).onchange = e => { files = [...e.target.files]; $('#ipn', s).textContent = files.length ? `${files.length} תמונות יצורפו` : ''; };
     $('#isend', s).onclick = async () => {
@@ -122,10 +128,12 @@ export async function issueSheet(pid, after, back, dayId = null) {
       if ($('#isend', s).disabled) return; $('#isend', s).disabled = true;
       if (projects) try { await sb.rpc('join_project', { p: pid }); } catch { /* */ }
       const body = text ? (['רחפן', 'לקוח'].includes(kind) ? `${kind}: ${text}` : text) : files.length && kind === 'אחר' ? 'תקלה (בתמונה)' : kind;
-      const row = { id: uid(), project_id: pid, ...(dayId ? { work_day_id: dayId } : {}), kind: ISSUE_KIND[kind] || 'other', severity: crit ? 'critical' : 'normal', body, opened_by: state.user.id, created_at: new Date().toISOString() };
+      const eqId = ISSUE_KIND[kind] === 'equipment' ? $('#ieq', s).value || null : null, fixed = $('#idn', s).checked;
+      const row = { id: uid(), project_id: pid, ...(eqId ? { equipment_id: eqId } : {}), ...(dayId ? { work_day_id: dayId } : {}), kind: ISSUE_KIND[kind] || 'other', severity: crit ? 'critical' : 'normal', body, opened_by: state.user.id, created_at: new Date().toISOString() };
       last.set('ikind', kind); await enqueue({ kind: 'insert', table: 'issues', row });
+      if (fixed) { const patch = fixedPatch(); await enqueue({ kind: 'update', table: 'issues', rowId: row.id, patch }); Object.assign(row, patch); }   // תיעוד, לא משימה
       for (const f of files) await addFieldPhoto(f, { kind: 'issue', project_id: pid, issue_id: row.id, ...(dayId ? { work_day_id: dayId } : {}) });
-      close(); toast(crit ? 'דווח — המנהלים מקבלים התראה' : 'התקלה דווחה'); after && after(row);
+      close(); toast(fixed ? 'נרשם · טופל בשטח' : crit ? 'דווח — המנהלים מקבלים התראה' : 'התקלה דווחה'); after && after(row);
     };
   }, { back });
 }

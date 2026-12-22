@@ -5463,6 +5463,7 @@ body.ws .sx-v3 .sx-act2>.sx-opt{padding-inline:16px}
 .hm-f .menu .lrow.danger{border-top:1px solid var(--line)}
 /* 22/12: "מחכה לך" ו"החלטות" באותו תא ברשת: הישנה מוסתרת מרגע שהחדשה מציגה משהו (בשרת איטי עלו אחת על השנייה). כשל = החדשה מוסרת והישנה חוזרת */
 .mg-wt:not(:empty)~.mg-dec{display:none}
+.is-plan{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.pr-price{display:flex;flex-direction:column;gap:10px}
 /* 459: הלוח ברוחב מלא במחשב */
 .fl-b{scrollbar-width:thin}.fl-col{flex:1 0 172px;max-width:none}.fl-age.late{color:var(--warn);font-weight:700}
 .au-top{flex-wrap:nowrap;flex-direction:row}.au-top>.grow{flex:1 1 auto;width:auto;text-align:start}
@@ -5554,3 +5555,6 @@ body:not(.has-nav) .fm-end,body:not(.has-nav) .fm-form{padding-block-end:76px}
 .mn-n{font:600 2rem/1.1 var(--f-display)}.mn .lrow small{white-space:normal}.iv-may{border:1px solid var(--amber)}
 /* 474 */
 .nh-b{margin-block-start:8px;align-self:flex-start}
+/* הדבר הבא שלך: כרטיס אחד, כפתור אחד */
+.wt-one{display:grid;gap:4px;padding:18px}.wt-one .wt-what{font-weight:600}.wt-one .wt-ttl{font-size:20px;line-height:1.3;overflow-wrap:anywhere}.wt-btns{display:flex;gap:8px;margin-top:12px}.wt-btns .primary{flex:1;min-height:48px}.wt-btns .ghost{min-height:48px}.wt-left{margin-inline-start:auto;opacity:.7;font-size:14px}
+.hm-all>summary{list-style:none;cursor:pointer}.hm-all>summary::-webkit-details-marker{display:none}.hm-all>.hm-in{display:grid;gap:16px;margin-top:12px}

@@ -12,6 +12,8 @@ import { waitingBlock, pushRow } from '../lib/waiting.js';
 
 const CK = () => 'edrone-mg:' + (state.user?.id || '');
 const first = n => (n || '').split(' ')[0];
+// שאר המסך מקופל בטלפון, פתוח במחשב. מי שפתח / סגר: נשמר
+const allOpen = () => { let v = null; try { v = localStorage.getItem('edrone-home-all'); } catch { /* */ } return v == null ? matchMedia('(min-width:900px)').matches : v === '1'; };
 const N = n => `<bdi dir="ltr" class="num">${Number(n || 0).toLocaleString('he-IL')}</bdi>`;
 // ₪ מקוצר: 1.3M / 44K / 256. בלי הרשאה השרת מחזיר null, ואז לא מוצג כלום
 const ILS = v => { if (v == null) return ''; const x = Number(v), a = Math.abs(x);
@@ -30,7 +32,7 @@ function decText(d) {
     case 'tender': return [esc(d.t), `מכרז · ניגשים? הגשה <bdi dir="ltr" class="num">${dm(d.due)}</bdi>`];
     case 'purchase': return [`${N(d.n)} ${d.n === 1 ? 'בקשת רכש' : 'בקשות רכש'}`, Number(d.amt) > 0 ? ILS(d.amt) : 'לאישור'];
     case 'expense': return [`${N(d.n)} ${d.n === 1 ? 'הוצאה' : 'הוצאות'} לאישור`, Number(d.amt) > 0 ? ILS(d.amt) : ''];
-    case 'morning': return [`${N(d.n)} הצעות מורנינג לשיוך`, 'לחבר כל הצעה לעסקה'];
+    case 'morning': return [Q(d.n, 'הצעה אחת ממורנינג לשיוך', 'הצעות ממורנינג לשיוך'), Number(d.n) === 1 ? 'לחבר אותה לליד' : 'לחבר כל הצעה לליד'];
     default: return [esc(d.t || ''), ''];
   }
 }
@@ -40,8 +42,8 @@ function decisions(L) {
   if (!D.length) return `<section class="mg-dec" aria-label="מחכה להחלטה שלך">${head}<p class="mg-none">אין החלטות פתוחות</p></section>`;
   const row = (d, i) => { const [t, s] = decText(d);
     return i === 0
-      ? `<div class="card mg-first"><a class="oprgo" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></a>${d.k === 'pilot' && d.trial ? `<button type="button" class="btn primary sm" data-trok="${esc(d.trial)}">לאשר</button>` : `<a class="btn primary sm" href="${esc(d.href)}">לטפל</a>`}</div>`
-      : `<a class="lrow mg-d" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><span class="chev">${icon('chev', 16)}</span></a>`; };
+      ? `<div class="card mg-first"${d.k === 'morning' ? ' data-mqs' : ''}><a class="oprgo" href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></a>${d.k === 'pilot' && d.trial ? `<button type="button" class="btn primary sm" data-trok="${esc(d.trial)}">לאשר</button>` : `<a class="btn primary sm" href="${esc(d.href)}">לטפל</a>`}</div>`
+      : `<a class="lrow mg-d"${d.k === 'morning' ? ' data-mqs' : ''} href="${esc(d.href)}"><span class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><span class="chev">${icon('chev', 16)}</span></a>`; };
   const top = D.slice(0, 4), more = D.slice(4);
   return `<section class="mg-dec" aria-label="מחכה להחלטה שלך">${head}<div class="stack">${top.map(row).join('')}
     ${more.length ? `<details class="mg-more"><summary class="lrow"><span class="grow"><b>עוד ${N(more.length)}</b></span><span class="chev">${icon('chev', 16)}</span></summary><div class="stack">${more.map((d, i) => row(d, i + 1)).join('')}</div></details>` : ''}</div></section>`;
@@ -147,17 +149,23 @@ export async function renderMgmt(el) {
   const paint = (d, stale) => {
     if (!el.isConnected) return;
     state.waitN = (d.decisions || []).length; dispatchEvent(new CustomEvent('edrone:wait', { detail: state.waitN }));   // התג באפליקציה ובסרגל = מספר ההחלטות
-    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<div class="mg-cash" hidden></div><nav aria-label="ענפים">${tiles(d)}</nav><details class="hm-f"><summary>מספרים ומגמה</summary><section class="mg-br" aria-label="מספרי הענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}</details>
+    el.innerHTML = `${head}<div class="mg">${decisions(d.decisions)}<details class="hm-all"${allOpen() ? ' open' : ''}><summary class="lrow"><span class="grow"><b>שאר המסך</b><small>לוח העבודה, כסף, ענפים ומספרים</small></span><span class="chev">${icon('chev', 16)}</span></summary><div class="hm-in"><div class="mg-cash" hidden></div><nav aria-label="ענפים">${tiles(d)}</nav><details class="hm-f"><summary>מספרים ומגמה</summary><section class="mg-br" aria-label="מספרי הענפים">${rows(d)}</section>${Array.isArray(d.trend) && d.trend.length === 8 ? trend(d.trend) : week(d.week)}</details></div></details>
       ${stale ? `<p class="mg-stale">אין קליטה · נכון ל-<bdi dir="ltr" class="num">${new Date(d.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })}</bdi></p>` : ''}</div>`;
     paintCash();
     el.querySelector('.mg-br')?.addEventListener('click', e => { if (e.target.closest('a')) haptic('tap'); });
     // 456: רשימה אחת מכל השרשרת במקום "החלטות". מכרזים והצעות מורנינג (אין להם בעלים בשרשרת) נשארים כשורה אחת בסוף
     const wb = Object.assign(document.createElement('div'), { className: 'mg-wt' }), decS = el.querySelector('.mg-dec'); decS?.before(wb); pushRow(el.querySelector('.mg')).catch(() => {});
     const T = (d.decisions || []).filter(x => x.k === 'tender' && x.due && x.due >= isoDay()),   // מכרז ישן בלי מועד הגשה (19 כאלה) לא החלטה של הבוקר: נשאר במסך המכרזים
-      Q = (d.decisions || []).find(x => x.k === 'morning');
-    waitingBlock(wb, { extra: (T.length ? `<a class="lrow" href="#/sales"><span class="grow"><b>${T.length === 1 ? 'מכרז אחד להחלטה' : `${T.length} מכרזים להחלטה`}</b><small>${esc(T[0].t)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : '') + (Q ? `<a class="lrow" href="${esc(Q.href)}"><span class="grow"><b>${decText(Q)[0]}</b></span><span class="chev">${icon('chev', 16)}</span></a>` : '') })
-      .then(ok => { if (ok) decS?.remove(); else wb.remove(); });
-    const fb = document.createElement('section'); fb.className = 'fl-home'; wb.after(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {});   // 459: לוח העבודה
+      mq = (d.decisions || []).find(x => x.k === 'morning');
+    // כל שורה פותחת את הדבר עצמו: מכרז → הכרטיס שלו, הצעה ממורנינג → חלון השיוך כאן. לא מסך כללי
+    decS?.addEventListener('click', e => { if (!e.target.closest('[data-mqs]')) return; e.preventDefault(); haptic('tap');
+      import('./sales-health.js').then(m => m.morningSheet(() => { if (el.isConnected) renderMgmt(el); })).catch(() => { location.hash = '#/sales/health'; }); });
+    const more = [];
+    if (T.length) more.push({ k: 'tender', n: T.length, t: T.length === 1 ? 'מכרז להחלטה' : `${T.length} מכרזים להחלטה`, items: T.map(x => ({ t: x.t, url: x.href || '#/sales', sub: 'הגשה ' + dm(x.due) })) });
+    if (mq) more.push({ k: 'morning', n: 1, t: 'ממורנינג', items: [{ t: Number(mq.n) === 1 ? 'הצעה אחת ממורנינג' : `${mq.n} הצעות ממורנינג`, url: '#/sales/health' }] });
+    waitingBlock(wb, { more, refresh: () => { if (el.isConnected) renderMgmt(el); } }).then(ok => { if (ok) decS?.remove(); else wb.remove(); });
+    const fb = document.createElement('section'); fb.className = 'fl-home'; el.querySelector('.hm-all .hm-in')?.prepend(fb); import('./flow.js').then(m => m.flowBlock(fb)).catch(() => {});   // 459: לוח העבודה
+    const al = el.querySelector('.hm-all'); if (al) al.ontoggle = () => { try { localStorage.setItem('edrone-home-all', al.open ? '1' : '0'); } catch { /* */ } };
     // 393: בקשות אפיון שממתינות לאישור — שורה מתחת להחלטות (לא נספרת במספר שמגיע מהשרת)
     const sr = document.createElement('div'); sr.hidden = true; el.querySelector('.mg-dec')?.append(sr);
     import('./survey-req.js').then(m => m.queueRow(sr)).catch(() => {});
