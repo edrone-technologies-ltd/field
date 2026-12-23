@@ -111,7 +111,11 @@ async function fetchPlaces() {
 export async function renderSites(el) {
   el.innerHTML = `<header class="phead"><a class="back" href="#/menu" aria-label="חזרה">${icon('back', 20)}</a><h1>אפיונים</h1></header>
     <input type="search" class="search" id="sq" placeholder="חיפוש ליד, לקוח או אתר"><div id="sl" class="stack lg"><div class="skel"></div><div class="skel"></div></div>`;
-  let [sites, places] = await Promise.all([fetchSites(), fetchPlaces()]);
+  const HUB = import('../lib/hub.js');
+  let [sites, places, hub] = await Promise.all([fetchSites(), fetchPlaces(), HUB.then(m => m.loadHub()).catch(() => [])]);
+  // 496: אפיון מוכר לפי כל השמות שלו (הליד, הלקוח, איש הקשר), לא רק לפי שם האתר
+  const { hubFind, nameOf, specDone } = await HUB, HR = new Map(); (hub || []).forEach(r => { if (r.site && (!HR.has(r.site) || HR.get(r.site).stage === 'lost')) HR.set(r.site, r); });
+  const known = s => { const r = HR.get(s.id); return r ? nameOf(r) : ''; };
   let urls = await signedUrls('plans', sites.map(s => s.cover_path).filter(Boolean));
   const spec = b => b.specs?.[0] || b.specs;
   const st = s => { const n = s.buildings.length, done = s.buildings.filter(b => spec(b)?.status === 'done').length, draft = s.buildings.some(b => spec(b)?.status === 'draft'); return { n, done, draft }; };
@@ -132,27 +136,30 @@ export async function renderSites(el) {
     // בתהליך → ישר לטופס; הושלם → סיכום האתר
     // אפיון שעוד לא התחיל: לחיצה פותחת קודם "קביעת תאריך / לאפיין עכשיו" (דיווח טל 01/11)
     const plan = canPlanVisit() && k === 'survey' && notStarted(s) && s.visit_date !== today;   // ביום הסיור: ישר לטופס, בלי חלון ביניים
-    return { href: lead && n === 1 && !done ? `#/b/${s.slug}/${s.buildings[0].id}` : '#/site/' + s.slug, data: plan ? `data-sv="${esc(s.slug)}"` : '', img: coverFor(s, s.cover_path && urls[s.cover_path]), title: s.name,
-      sub: lead ? [s.contact_name, s.service].filter(Boolean).join(' · ') : `${n} מבנים`,
+    return { href: lead && n === 1 && !done ? `#/b/${s.slug}/${s.buildings[0].id}` : '#/site/' + s.slug, data: plan ? `data-sv="${esc(s.slug)}"` : '', img: coverFor(s, s.cover_path && urls[s.cover_path]), title: known(s) || s.name,
+      sub: lead ? [known(s) && known(s) !== s.name ? s.name : '', s.contact_name, s.service].filter(Boolean).join(' · ') : `${n} מבנים`,
       pill: vp ? vp[0] : n > 1 ? `${done}/${n}` : k === 'await_quote' ? 'בוצע' : draft || done ? 'בתהליך' : '',
       tone: vp ? vp[1] : k === 'await_quote' ? 'ok' : done || draft ? 'warn' : '' }; };
   // "איפה הוא?" — פריט שחיפשו ונמצא במקום אחר: המקום וקישור (מכירות: רק להנהלה). ליד חדש — אפשר לקבוע סיור מכאן
   const admin = state.salesAccess === 'partner' || state.salesAccess === 'rep';   // מכירות: שותפים ואיש מכירות (my_sales_access)
   const where = (q, shown) => {
     const all = places || sites.map(s => ({ site_id: s.id, slug: s.slug, name: s.name, place: placeOf(s), ref_slug: s.slug }));
-    const hits = all.filter(x => !shown.has(x.site_id) && (x.name || '').includes(q) && x.place && x.place !== 'merged').slice(0, 12);
+    const hid = new Set(hubFind(hub || [], q).map(r => r.site)), hits = all.filter(x => !shown.has(x.site_id) && ((x.name || '').includes(q) || hid.has(x.site_id)) && x.place && x.place !== 'merged').slice(0, 12);
     if (!hits.length) return '';
     return `<section class="stack"><div class="sh-row"><h3 class="sh">איפה הוא?</h3><span class="count">${hits.length}</span></div><div class="list">${hits.map(x => {
       const merged = x.ref_slug && x.ref_slug !== x.slug, s = sites.find(y => y.id === x.site_id);
-      const href = IN_SPECS.includes(x.place) || !SALES_PLACE.has(x.place) ? '#/site/' + (x.ref_slug || x.slug) : admin ? (x.place === 'quotes' ? '#/sales/quotes' : '#/sales/funnel') : '';
+      const href = IN_SPECS.includes(x.place) || !SALES_PLACE.has(x.place) || (s && s.buildings.some(b => spec(b)?.status === 'done')) ? '#/site/' + (x.ref_slug || x.slug) : admin ? (x.place === 'quotes' ? '#/sales/quotes' : '#/sales/funnel') : '';
       const sv = x.place === 'new' && canPlanVisit() && s && !merged;
       const sub = (merged ? 'אוחד לאתר אחר · ' : '') + (PLACE[x.place] || '');
-      return `<${href ? `a href="${esc(href)}"` : 'div'} class="item"><span class="t"><b>${esc(x.name)}</b><small>${esc(sub)}</small></span>${sv ? `<button class="chip" type="button" data-svw="${esc(s.slug)}">קביעת סיור</button>` : href ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</${href ? 'a' : 'div'}>`; }).join('')}</div></section>`;
+      return `<${href ? `a href="${esc(href)}"` : 'div'} class="item"><span class="t"><b>${esc((s && known(s)) || x.name)}</b><small>${esc([s && known(s) && known(s) !== x.name ? x.name : '', sub].filter(Boolean).join(' · '))}</small></span>${sv ? `<button class="chip" type="button" data-svw="${esc(s.slug)}">קביעת סיור</button>` : href ? `<span class="chev">${icon('chev', 18)}</span>` : ''}</${href ? 'a' : 'div'}>`; }).join('')}</div></section>`;
   };
   const draw = q => {
-    const list = sites.filter(s => !q || (s.name + ' ' + (s.contact_name || '')).includes(q));
+    const hit = q ? new Set(hubFind(hub || [], q).map(r => r.site)) : null, list = sites.filter(s => !q || hit.has(s.id) || (s.name + ' ' + (s.contact_name || '')).includes(q));
     const shown = new Set();
-    const html = GROUPS.map(([k, t]) => { const g = list.filter(s => placeOf(s) === k); g.forEach(s => shown.add(s.id)); if (!g.length) return '';
+    // 496: אפיון שהסתיים לא נעלם כשהעבודה עוברת לפיילוט / הצעה / פרויקט
+    const since = new Date(Date.now() - 14 * 864e5).toISOString(), rec = q ? [] : [...HR.values()].filter(r => specDone(r) && r.spec.at >= since).sort((a, b) => b.spec.at.localeCompare(a.spec.at)).slice(0, 8);
+    const recent = rec.length ? `<section class="stack"><div class="sh-row"><h3 class="sh">אופיינו לאחרונה</h3><span class="count">${rec.length}</span></div><div class="list">${rec.map(r => `<a class="lrow" href="${r.spec.b ? `#/b/${esc(r.slug)}/${esc(r.spec.b)}` : '#/site/' + esc(r.slug)}"><span class="grow"><b>${esc(nameOf(r))}</b><small>${esc([dm(isoDay(new Date(r.spec.at))), r.spec.days ? Math.ceil(r.spec.days - 1e-3) + ' ימי עבודה' : '', r.opp && !r.q?.at ? 'עוד בלי הצעה' : ''].filter(Boolean).join(' · '))}</small></span><span class="chev">${icon('chev', 16)}</span></a>`).join('')}</div></section>` : '';
+    const html = recent + GROUPS.map(([k, t]) => { const g = list.filter(s => placeOf(s) === k); g.forEach(s => shown.add(s.id)); if (!g.length) return '';
       // לסיור: בתהליך קודם, אחר כך לפי תאריך הסיור הקרוב (סיורים שעברו בסוף הרשימה של המתוזמנים)
       if (k === 'survey') { const key = s => draft(s) ? '0' : !s.visit_date ? '3' : s.visit_date >= today ? '1' + s.visit_date : '2' + s.visit_date; g.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0); }
       return `<section class="stack"><div class="sh-row"><h3 class="sh">${t}</h3><span class="count">${g.length}</span></div>${folderGrid(g.map(x => folder(x, k)))}</section>`; }).join('');
@@ -430,7 +437,7 @@ export async function renderSite(el, slug, tab = 'b', go = false) {
   const days = s.buildings.reduce((t, b) => t + Number(b.spec?.days_expected || 0), 0);
   const thumbs = await signedUrls('plans', s.buildings.map(b => b.plan_images[0]?.storage_path).filter(Boolean));
   const opts = siteOpts(s, days);
-  el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header>
+  el.innerHTML = `<header class="phead">${backBtn('#/specs')}<h1 class="grow">${esc(s.name)}</h1>${s.classification === 'restricted' ? '<span class="pill warn">אתר מוגבל</span>' : ''}</header><div id="shub" hidden></div>
     ${s.client_id && (seesMoney() || hasSales()) ? '<div id="sbg"></div>' : ''}${s.end_client_id ? '<div class="small muted ho-ec" id="secl" hidden></div>' : ''}<div id="sctc"></div><div id="sagr"></div><div id="sbrief"></div><div id="slph"></div>
     ${siteTools(s, { price: true, days: Math.ceil(days - 1e-3) })}
     <div class="kpis"><div class="kpi"><b>${done}/${n}</b><span>מבנים הושלמו</span></div><div class="kpi"><b>${days ? nf(Math.ceil(days - 1e-3)) : '—'}</b><span>ימי עבודה${days % 1 ? ` (${nf(days)} עוגל)` : ''}</span></div>
@@ -439,6 +446,7 @@ export async function renderSite(el, slug, tab = 'b', go = false) {
     <div class="sigline" id="sig"></div>
     <div class="tabs" role="tablist"><button role="tab" aria-selected="${tab === 'b'}" data-t="b">מבנים</button><button role="tab" aria-selected="${tab === 'c'}" data-t="c">צ׳אט אפיון</button></div>
     <div id="tabbody"></div>`;
+  import('../lib/hub.js').then(m => m.hubStrip($('#shub', el), { site: s.id }, { here: 'site' })).catch(() => {});   // 496
   bindCopy(el); bindSiteTools(s, { days: Math.ceil(days - 1e-3), opts });
   import('../lib/contacts.js').then(async m => { await m.renderContacts($('#sctc'), { siteId: s.id, clientId: s.client_id, org: s.name, empty: s.contact_name || s.contact_phone ? contactCard(s.contact_name, s.contact_phone) : '' }); const c = $('#sctc'); if (c) bindCopy(c); });
   import('../lib/audit.js').then(m => m.signature($('#sig'), { site_id: s.id }));

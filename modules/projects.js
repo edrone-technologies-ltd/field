@@ -6,6 +6,7 @@ import { facadeOrder } from '../lib/sun.js';
 import { isNight, nightRange, nightTag, nightToggleHtml, bindNight } from '../lib/night.js';
 import { dtTag, dtPickHtml, bindDtPick, isWorkDay, SHORT as DT_SHORT, cancelWhy, cancelNote } from '../lib/daytype.js';
 import { errText } from '../lib/audit.js';
+import { issCat, byCat } from '../lib/issue.js';
 import { ring } from '../lib/viz.js';   // v6: טבעת התקדמות (SVG, בלי ספרייה)
 import { sb, state, can, isManager, cache, enqueue, signedUrls, covers, coverArt, folderGrid, sheet, icon, $, $$, esc, nf, toast, zoom, contactCard, bindCopy, isoDay, dayLabel, dm, ask, confirmBox, backBtn, HE_D1, leadMark, coverFor, skeleton } from '../lib/core.js';
 
@@ -124,14 +125,14 @@ export async function renderProject(el, id, tab = 'o') {
       ADMIN() ? sb.from('project_finance').select('*').eq('project_id', id).maybeSingle() : Promise.resolve({ data: null }),   // סכומים — רק admin (שלושת השותפים). מנהל תפעול לא
       isManager() ? sb.from('sites').select('id,name,slug,kind,buildings(id,specs(status,days_expected,hydrants,power,docking))').eq('is_active', true) : Promise.resolve({ data: [] }),
       isManager() ? sb.from('profiles').select('id,full_name,role,is_pilot').eq('is_active', true) : Promise.resolve({ data: [] }),
-      sb.from('equipment').select('id,name,health').eq('kind', 'drone'),
+      sb.from('equipment').select('id,name,health,kind'),
       isManager() ? sb.rpc('project_readiness', { p: id }) : Promise.resolve({ data: null }),
       q(sb.from('missing_items').select('id,work_day_id,item,qty,reported_by,status,created_at,work_days!inner(project_id)').eq('work_days.project_id', id).order('created_at')),
       q(sb.from('photos').select('id,kind,storage_path,work_day_id,issue_id').eq('project_id', id).in('kind', ['before', 'after']).order('created_at')),
       q(sb.from('plan_days').select('day_no,body').eq('project_id', id).order('day_no')),
     ]);
     if (error) throw error;
-    D = { p, tasks: tasks || [], days: days || [], issues: issues || [], reps: reps || [], fin: fin.data, sites: sites || [], team: (team || []).filter(x => FIELD_ROLES.includes(x.role)), drones: drones || [], ready, miss, ph, pdays, names: {} };
+    D = { p, tasks: tasks || [], days: days || [], issues: issues || [], reps: reps || [], fin: fin.data, sites: sites || [], team: (team || []).filter(x => FIELD_ROLES.includes(x.role)), drones: (drones || []).filter(e => e.kind === 'drone'), eq: drones || [], ready, miss, ph, pdays, names: {} };
     // שמות המדווחים (גם לעובד, שלא טוען את הצוות) — עמודות גלויות בלבד
     const known = new Set((team || []).map(x => x.id)), want = [...new Set([...D.issues.map(i => i.opened_by), ...D.miss.map(m => m.reported_by)].filter(u => u && !known.has(u)))];
     (team || []).forEach(x => { D.names[x.id] = x.full_name; });
@@ -140,7 +141,7 @@ export async function renderProject(el, id, tab = 'o') {
     await cache.set(ck, D);
   } catch (e) { err = e; D = await cache.get(ck); }
   if (!D) { el.innerHTML = notFoundErr(err) ? `<header class="phead">${backBtn('#/projects')}<h1>פרויקט</h1></header><div class="empty-line">הפרויקט לא נמצא</div>` : loadFail('#/projects', 'פרויקט'); return; }   // בלי מבוי סתום — יש חזרה
-  D.miss ||= []; D.ph ||= []; D.pdays ||= []; D.names ||= {};   // מטמון מגרסה קודמת
+  D.miss ||= []; D.eq ||= []; D.ph ||= []; D.pdays ||= []; D.names ||= {};   // מטמון מגרסה קודמת
   const p = D.p, M = isManager(), LEAD = state.profile.role === 'crew_lead';
   const reload = t => renderProject(el, id, t);
   const T0 = isoDay(), OPENP = isOpenProject(p);
@@ -151,7 +152,7 @@ export async function renderProject(el, id, tab = 'o') {
     <header class="phead pjhead">${backBtn('#/projects')}<span class="grow"><h1>${esc(p.name)}${M || isPartner() ? ` <button type="button" class="hbtn sm" id="pjren" aria-label="שינוי שם">${icon('pen', 16)}</button>` : ''}</h1><small class="pjsub">${esc([p.client_name, p.service].filter(Boolean).join(' · '))}</small></span>
       <button type="button" class="hbtn" data-ppl="${p.id}" aria-label="אנשי קשר">${icon('users', 20)}</button><button type="button" class="hbtn" data-forms="project:${p.id}" aria-label="טופס">${icon('clipboard', 20)}</button><button type="button" class="hbtn" id="pjnew" aria-label="חדש">${icon('plus', 22)}</button></header>
     ${BG ? '<div id="pjbg"></div>' : ''}
-    <div class="pjstat" id="pjstat"></div><div id="pjfm"></div>
+    <div class="pjstat" id="pjstat"></div><div id="pjhub" hidden></div><div id="pjfm"></div>
     <div class="pjcnt" id="pjcnt"></div>
     <div class="pjgrid">
       <div class="pjcol stack" id="pjmain">
@@ -169,6 +170,11 @@ export async function renderProject(el, id, tab = 'o') {
       </div>
       <div class="pjcol stack" id="pjdays"></div>
     </div></div>`;
+  // 496: כרטיס אחד: הליד, האפיון, ההצעה והלקוח, והחלקים של הפרויקט עצמו. לחיצה אחת לכל מקום
+  { const jump = f => () => { const x = $('#' + f, el); if (!x) return; if (x.tagName === 'DETAILS') x.open = true; x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, X = (k, ic, t, f, s = '') => ({ k, ic, t, s, run: jump(f) });
+    const extra = [X('days', 'calendar', 'ימי שטח', 'pjdays', String(D.days.filter(d => d.status !== 'cancelled').length)), X('iss', 'alert', 'תקלות', 'oiss'), X('tsk', 'check', 'משימות', 'otsk'),
+      X('plan', 'map', 'תכנית עבודה', 'fplan'), X('file', 'file', 'תיק ומסמכים', 'ffile'), X('chat', 'chat', 'צ׳אט', 'fchat'), ...(M ? [X('hrs', 'clock', 'שעות', 'fhours')] : [])];
+    if (M || isPartner()) import('../lib/hub.js').then(m => m.hubStrip($('#pjhub', el), { project: id }, { here: 'proj', extra: () => { const n = hubN(); return extra.map(x => n[x.k] === undefined ? x : { ...x, s: n[x.k] ? n[x.k] + ' פתוחות' : 'אין', warn: x.k === 'iss' && n.iss > 0 }); } })).catch(() => {}); }
   import('../lib/forms.js').then(m => m.formsBox($('#pjfm', el), 'project', p.id)).catch(() => {});   // 470
   import('../lib/waiting.js').then(m => m.nowStrip($('#pjstat', el), { project: id })).catch(() => {});   // 458: איפה זה עומד
   // צ׳אט: כמה לא נקראו (צוות שטח + לפני ביצוע של האתר)
@@ -222,12 +228,14 @@ export async function renderProject(el, id, tab = 'o') {
   const issKey = i => i.kind + '|' + String(i.body || '').replace(/^[^:\n]{1,14}:\s*/, '').replace(/[^֐-׿a-zA-Z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(stem).join(' ');
   const dayOfId = wid => D.days.find(d => d.id === wid);
   const iDay = i => i.work_day_id ? dayOfId(i.work_day_id)?.day : isoDay(new Date(i.created_at));
+  const eqOf = i => i.equipment_id ? D.eq.find(e => e.id === i.equipment_id) || null : null;
+  const issT = i => String(i.body || KIND_HE[i.kind] || 'תקלה').replace(/^(רחפן|לקוח):\s*(?=\S)/, '').replace(/\s+/g, ' ');   // הקבוצה כבר אומרת רחפן / לקוח
   function openItems() {
     const out = [];
     const G = new Map();
     D.issues.filter(i => i.status === 'open').sort((a, b) => a.created_at < b.created_at ? -1 : 1).forEach(i => { const k = i.prestart && !i.decision ? 'ps|' + i.id : issKey(i); (G.get(k) || G.set(k, []).get(k)).push(i); });
     for (const [k, xs] of G) { const i = xs.at(-1);
-      out.push({ key: 'i:' + xs[0].id, type: 'issue', xs, title: String(i.body || '').replace(/\s+/g, ' '), day: iDay(xs[0]), who: first(i.opened_by), sev: xs.some(x => x.severity === 'critical') ? 'bad' : 'warn', ps: k.startsWith('ps|') ? i : null }); }
+      out.push({ key: 'i:' + xs[0].id, type: 'issue', xs, cat: issCat(i, eqOf(i)), title: issT(i), day: iDay(xs[0]), who: first(i.opened_by), sev: xs.some(x => x.severity === 'critical') ? 'bad' : 'warn', ps: k.startsWith('ps|') ? i : null }); }
     const MG = new Map(); D.miss.filter(m => m.status !== 'handled').forEach(m => (MG.get(m.work_day_id) || MG.set(m.work_day_id, []).get(m.work_day_id)).push(m));
     for (const [wid, xs] of MG) { const d = dayOfId(wid);
       out.push({ key: 'm:' + wid, type: 'miss', xs, title: xs.length === 1 ? xs[0].item : `${xs.length} חוסרים מיציאה ${dm(d?.day || '')}`, day: d?.day, who: first(xs[0].reported_by), sev: 'warn' }); }
@@ -236,38 +244,48 @@ export async function renderProject(el, id, tab = 'o') {
       out.push({ key: 't:' + t.id, type: 'task', xs, title: t.title, day: d?.day || t.due || null, who: t.assignee_id ? first(t.assignee_id) : '', sev: t.status === 'blocked' ? 'bad' : '', wd: d || null }); }
     return out;
   }
+  function hubN() { return { iss: D.issues.filter(i => i.status === 'open').length, tsk: D.tasks.filter(t => ['todo', 'in_progress', 'blocked'].includes(t.status)).length + D.miss.filter(m => m.status !== 'handled').length }; }
   const TYPE_HE = { issue: 'תקלה', miss: 'חוסר', task: 'משימה' };
   const counts = () => { const O = openItems(); return { O, issue: O.filter(x => x.type === 'issue').length, issueN: D.issues.filter(i => i.status === 'open').length, miss: D.miss.filter(m => m.status !== 'handled').length, task: O.filter(x => x.type === 'task').reduce((n, x) => n + x.xs.length, 0) }; };
-  let FIL = 'all', OPENED = null, DONE_OPEN = false, ADDING = false;
-  // מה שטופל: תקלות שנסגרו (עם הטיפול), פריטי מעקב שבוצעו, חוסרים שטופלו — מהחדש לישן
-  const doneItems = () => [
-    ...D.issues.filter(i => i.status !== 'open').map(i => ({ at: i.closed_at || i.created_at, t: String(i.body || '').replace(/\s+/g, ' '), s: ['תקלה', i.resolution || (i.decision === 'cleared' ? 'כשיר לעבוד' : '')].filter(Boolean).join(' · '), href: i.work_day_id ? '#/day/' + i.work_day_id : '' })),
-    ...D.tasks.filter(t => t.status === 'done' && t.phase === 'מעקב').map(t => ({ at: t.done_at || '', t: t.title, s: ['משימה', t.done_note || ''].filter(Boolean).join(' · '), href: '' })),
+  let OPENED = null, ADDING = false; const FOLD = {};
+  const newest = (a, b) => String(b.at).localeCompare(String(a.at));
+  // תקלות שטופלו: לפי סוג ציוד, הקשה = כרטיס התקלה (מי, מתי, מה נעשה)
+  const doneIssues = () => D.issues.filter(i => i.status !== 'open').map(i => ({ i, at: i.fixed_at || i.closed_at || i.created_at, cat: issCat(i, eqOf(i)), t: issT(i),
+    s: [dm(iDay(i)), i.resolution || (i.decision === 'cleared' ? 'כשיר לעבוד' : i.status === 'deferred' ? 'עם מגבלה' : '')].filter(Boolean).join(' · ') })).sort(newest).slice(0, 60);
+  const doneTasks = () => [
+    ...D.tasks.filter(t => t.status === 'done' && t.phase === 'מעקב').map(t => ({ at: t.done_at || '', t: t.title, s: [t.done_note || '', first(t.done_by), t.done_at ? dm(isoDay(new Date(t.done_at))) : ''].filter(Boolean).join(' · '), href: '#/task/' + t.id })),
     ...D.miss.filter(m => m.status === 'handled').map(m => ({ at: m.created_at, t: m.item, s: 'חוסר · ' + dm(dayOfId(m.work_day_id)?.day || ''), href: '#/day/' + m.work_day_id })),
-  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
+  ].sort(newest).slice(0, 60);
+  const one = x => x.type === 'issue' && x.xs.length === 1;   // תקלה אחת = ישר לכרטיס שלה. כמה דיווחים על אותה בעיה = נפתחים מתחת, כל אחד לכרטיס שלו
+  const issCard = i => import('../lib/issue.js').then(m => m.openIssue(i, { here: 'proj:' + id, after: () => refresh() }));
+  const openKey = k => { const x = openItems().find(y => y.key === k); if (!x) return; if (one(x)) return issCard(x.xs[0]); OPENED = OPENED === k ? null : k; drawOpen(); };
   function openRow(x) {
     const n = x.type === 'miss' ? 0 : x.xs.length;
     const act = x.type === 'issue' ? (M ? (x.ps ? `<button type="button" class="chip sm" data-oact="${x.key}">החלטה</button>` : `<button type="button" class="chip sm" data-oact="${x.key}">טופל</button>`) : '')
       : x.type === 'task' ? (x.xs[0].status === 'blocked' ? '<span class="pill bad">נתקע</span>' : x.wd ? `<a class="chip sm" href="#/day/${x.wd.id}">${x.wd.day === T0 ? 'היום' : 'משובץ ' + dm(x.wd.day)}</a>` : M && ['ביצוע', 'הכנה'].includes(x.xs[0].phase) && !upcoming().length ? `<button type="button" class="chip sm" data-osch>לשבץ</button>` : `<button type="button" class="chip sm" data-oact="${x.key}">בוצע</button>`) : '';
-    return `<div class="orow ${x.sev}" data-key="${x.key}"><button type="button" class="ohead" aria-expanded="${OPENED === x.key}"><span class="odot"></span><span class="grow"><b>${esc(x.title)}</b><small>${[TYPE_HE[x.type], x.day ? dm(x.day) : '', x.who].filter(Boolean).map(esc).join(' · ')}</small></span>${n > 1 ? `<span class="pill">${mono('×' + n)}</span>` : x.type === 'miss' && x.xs.length > 1 ? `<span class="pill warn">${mono('×' + x.xs.length)}</span>` : ''}</button>${act}${OPENED === x.key ? `<div class="obody" id="ob"></div>` : ''}</div>`;
+    return `<div class="orow ${x.sev}" data-key="${x.key}"><button type="button" class="ohead"${one(x) ? '' : ` aria-expanded="${OPENED === x.key}"`}><span class="odot"></span><span class="grow"><b>${esc(x.title)}</b><small>${[x.type === 'issue' ? '' : TYPE_HE[x.type], x.type === 'issue' ? eqOf(x.xs.at(-1))?.name : '', x.day ? dm(x.day) : '', x.who].filter(Boolean).map(esc).join(' · ')}</small></span>${n > 1 ? `<span class="pill">${mono('×' + n)}</span>` : x.type === 'miss' && x.xs.length > 1 ? `<span class="pill warn">${mono('×' + x.xs.length)}</span>` : ''}</button>${act}${OPENED === x.key ? `<div class="obody" id="ob"></div>` : ''}</div>`;
   }
   function drawOpen() {
     const C = counts(), box = $('#pjopen', el); if (!box) return;
-    const L = C.O.filter(x => FIL === 'all' || x.type === FIL);
-    const chip = (k, t, n) => n || k === 'all' ? `<button type="button" class="chip sm" data-of="${k}" aria-pressed="${FIL === k}">${t}${k === 'all' ? '' : ' ' + mono(String(n))}</button>` : '';
-    box.innerHTML = `<div class="sh-row"><h2 class="sh">פתוח</h2></div>
-      <div class="ohead2">${C.O.length ? `<div class="chips ofil">${chip('all', 'הכל', 0)}${chip('issue', 'תקלות', C.issueN)}${chip('miss', 'חוסרים', C.miss)}${chip('task', 'משימות', C.task)}</div>` : ''}<button type="button" class="btn ghost sm oadd" id="oadd" aria-expanded="${ADDING}">+ משימה</button></div>
+    const I = C.O.filter(x => x.type === 'issue'), T = C.O.filter(x => x.type !== 'issue'), DI = doneIssues(), DT = doneTasks();
+    const cats = (L, row, cls) => byCat(L, x => x.cat).map(([c, xs]) => `<div class="ocat"><h4>${c}<span class="count">${xs.length}</span></h4><div class="${cls}">${xs.map(row).join('')}</div></div>`).join('');
+    const fold = (k, t, n, body) => n ? `<details class="fold sub" data-fold="${k}"${FOLD[k] ? ' open' : ''}><summary><span class="sh">${t}</span><span class="count">${n}</span></summary>${body}</details>` : '';
+    // 23/12 (אביחי): תקלות לחוד, משימות לחוד. התקלות לפי סוג ציוד
+    box.innerHTML = `<div class="osec" id="oiss"><div class="sh-row"><h2 class="sh">תקלות</h2></div>
+      ${I.length ? cats(I, openRow, 'olist') : '<div class="empty-line">אין תקלות פתוחות</div>'}
+      ${fold('i', 'תקלות שטופלו', DI.length, cats(DI, x => `<button type="button" class="oline" data-di="${x.i.id}"><span class="grow"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="chev">${icon('chev', 16)}</span></button>`, 'olines'))}</div>
+      <div class="osec" id="otsk"><div class="sh-row ohead2"><h2 class="sh">משימות לביצוע</h2><button type="button" class="btn ghost sm oadd" id="oadd" aria-expanded="${ADDING}">+ משימה</button></div>
       <form class="ckadd" id="ckadd"${ADDING ? '' : ' hidden'}><input id="ckin" placeholder="משימה חדשה" autocomplete="off" aria-label="משימה חדשה"><button class="btn primary sm">הוספה</button><button type="button" class="hbtn" id="ckx" aria-label="סגירה">×</button></form>
-      ${C.O.length ? `<div class="olist">${L.map(openRow).join('') || '<div class="empty-line">אין</div>'}</div>` : `<div class="empty-line">אין פריטים פתוחים</div>`}
-      ${(() => { const H = doneItems(); return H.length ? `<details class="fold sub" id="odone"${DONE_OPEN ? ' open' : ''}><summary><span class="sh">טופלו</span><span class="count">${H.length}</span></summary><div class="olines">${H.map(x => x.href ? `<a class="oline" href="${x.href}"><span class="grow"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : `<div class="oline"><span class="grow"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></div>`).join('')}</div></details>` : ''; })()}`;
-    const od = $('#odone', box); if (od) od.ontoggle = () => { DONE_OPEN = od.open; };
-    $$('[data-of]', box).forEach(b => b.onclick = () => { FIL = b.dataset.of; OPENED = null; drawOpen(); });
-    $$('.ohead', box).forEach(b => b.onclick = () => { const k = b.closest('[data-key]').dataset.key; OPENED = OPENED === k ? null : k; drawOpen(); });
+      ${T.length ? `<div class="olist">${T.map(openRow).join('')}</div>` : '<div class="empty-line">אין משימות פתוחות</div>'}
+      ${fold('t', 'משימות שבוצעו', DT.length, `<div class="olines">${DT.map(x => x.href ? `<a class="oline" href="${x.href}"><span class="grow"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="chev">${icon('chev', 16)}</span></a>` : `<div class="oline"><span class="grow"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></div>`).join('')}</div>`)}</div>`;
+    $$('[data-fold]', box).forEach(f => f.ontoggle = () => { FOLD[f.dataset.fold] = f.open; });
+    $$('[data-di]', box).forEach(b => b.onclick = () => issCard(D.issues.find(i => i.id === b.dataset.di)));
+    $$('.ohead', box).forEach(b => b.onclick = () => openKey(b.closest('[data-key]').dataset.key));
     $$('[data-oact]', box).forEach(b => b.onclick = e => { e.stopPropagation(); doAct(C.O.find(x => x.key === b.dataset.oact), b); });
     $$('[data-osch]', box).forEach(b => b.onclick = () => openSched());
     // "+ משימה" בראש "פתוח" (אביחי לא מצא את השדה בתחתית): לחיצה פותחת שדה עם פוקוס, Enter מוסיף, Esc / × סוגר
     const shut = () => { ADDING = false; $('#ckadd', box).hidden = true; $('#oadd', box).setAttribute('aria-expanded', 'false'); };
-    $('#oadd', box).onclick = () => { ADDING = true; $('#ckadd', box).hidden = false; $('#oadd', box).setAttribute('aria-expanded', 'true'); $('#ckin', box).focus(); };
+    $('#oadd', box).onclick = M ? async () => (await import('./tasks.js')).newTask({ project: id, pname: p.name, onDone: async tid => { const { data } = await sb.from('tasks').select('*, buildings(name,code)').eq('id', tid).maybeSingle(); if (data) D.tasks.push(data); refresh(); } }) : () => { ADDING = true; $('#ckadd', box).hidden = false; $('#oadd', box).setAttribute('aria-expanded', 'true'); $('#ckin', box).focus(); };
     $('#ckx', box).onclick = shut; $('#ckin', box).onkeydown = e => { if (e.key === 'Escape') shut(); };
     const f = $('#ckadd', box); f.onsubmit = async e => { e.preventDefault(); const v = $('#ckin', box).value.trim(); if (!v) return;
       const row = { id: crypto.randomUUID(), project_id: id, title: v, phase: 'מעקב', status: 'todo', is_extra: true, created_by: state.user.id };
@@ -282,9 +300,10 @@ export async function renderProject(el, id, tab = 'o') {
       for (const i of x.xs) { Object.assign(i, { status: 'closed', resolution: r, closed_by: state.user.id, closed_at: at }); await enqueue({ kind: 'update', table: 'issues', rowId: i.id, patch: { status: 'closed', resolution: r, closed_by: state.user.id, closed_at: at } }); }
       OPENED = null; toast('התקלה נסגרה'); return refresh(); }
     if (x.type === 'task') { const t = x.xs[0];
-      if (t.project_id && (t.photos?.before?.length || !M)) return (await import('./tasks.js')).completeTask(t, refresh);   // תיעוד בשטח (תמונת אחרי)
-      for (const y of x.xs) { Object.assign(y, { status: 'done', done_by: state.user.id, done_at: new Date().toISOString() }); await enqueue({ kind: 'update', table: 'tasks', rowId: y.id, patch: { status: 'done', done_by: state.user.id, done_at: y.done_at } }); }
-      OPENED = null; toast('בוצע', 1400, 'success'); return refresh(); }
+      // 23/12: כל משימה בפרויקט נסגרת עם "מה נעשה" (ותמונה, אם צולם "לפני")
+      return (await import('./tasks.js')).completeTask(t, async () => { const { status, done_by, done_at, done_note } = t;
+        if (status === 'done') for (const y of x.xs.slice(1)) { const patch = { status, done_by, done_at, done_note }; Object.assign(y, patch); await enqueue({ kind: 'update', table: 'tasks', rowId: y.id, patch }); }
+        OPENED = null; refresh(); }, { need: true }); }
   }
   async function openBody(x, box) {
     if (!box) return;
@@ -297,25 +316,19 @@ export async function renderProject(el, id, tab = 'o') {
     if (x.type === 'task') { const t = x.xs[0];
       const meta = [t.phase, T_STATUS[t.status]?.[0], t.assignee_id ? 'אחראי: ' + first(t.assignee_id) : '', t.due ? 'עד ' + dm(t.due) : ''].filter(Boolean);
       box.innerHTML = `<small>${meta.map(esc).join(' · ')}</small>${t.status_note ? `<div class="note">${esc(t.status_note)}</div>` : ''}${t.risk ? `<small class="issue">${esc(t.risk)}</small>` : ''}${t.instructions ? `<small>${esc(noMoney$(t.instructions))}</small>` : ''}
-        <div class="row">${x.wd ? `<a class="more" href="#/day/${x.wd.id}">יום שטח · ${dm(x.wd.day)}</a>` : ''}${M ? `<button type="button" class="chip sm" data-who>${t.assignee_id ? 'החלפת אחראי' : 'שיוך'}</button>` : ''}${t.day_no ? `<a class="more" href="#/plan/${id}">תכנית עבודה · יום ${t.day_no}</a>` : ''}</div>`;
+        <div class="row"><a class="more" href="#/task/${t.id}">כרטיס המשימה</a>${x.wd ? `<a class="more" href="#/day/${x.wd.id}">יום שטח · ${dm(x.wd.day)}</a>` : ''}${M ? `<button type="button" class="chip sm" data-who>${t.assignee_id ? 'החלפת אחראי' : 'שיוך'}</button>` : ''}${t.day_no ? `<a class="more" href="#/plan/${id}">תכנית עבודה · יום ${t.day_no}</a>` : ''}</div>`;
       const w = $('[data-who]', box); if (w) w.onclick = () => sheet(`<h3>למי?</h3><div class="list">${D.team.map(u => `<button class="lrow" data-u="${u.id}"><b class="grow">${esc(u.full_name)}</b>${t.assignee_id === u.id ? `<span class="pill ok">${icon('check', 16)}</span>` : ''}</button>`).join('')}</div>
         <label class="field">עד מתי (לא חובה)<input type="date" id="ckd" value="${t.due || ''}"></label><button class="btn ghost block" data-close>סגירה</button>`, (s, close) => {
         $$('[data-u]', s).forEach(y => y.onclick = async () => { t.assignee_id = y.dataset.u; t.due = $('#ckd', s).value || null;
           await enqueue({ kind: 'update', table: 'tasks', rowId: t.id, patch: { assignee_id: t.assignee_id, due: t.due } }); close(); toast('שויך'); refresh(); }); });
       return;
     }
-    // תקלה: התמונה, היום, המדווח, וכל הדיווחים על אותה בעיה
-    box.innerHTML = `${x.xs.length > 1 ? '' : `<div>${esc(x.xs[0].body)}</div>`}<div class="photos" id="oph"></div>
-      <div class="olines">${x.xs.map(i => { const d = i.work_day_id && dayOfId(i.work_day_id), when = new Date(i.created_at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-        return d ? `<a class="oline" href="#/day/${d.id}"><span class="grow"><b>יום שטח · ${dm(d.day)}</b><small>${esc(first(i.opened_by))} · ${mono(when)}${x.xs.length > 1 ? ' · ' + esc(i.body) : ''}</small></span><span class="chev">${icon('chev', 16)}</span></a>`
-          : `<div class="oline"><span class="grow"><b>${esc(KIND_HE[i.kind] || 'תקלה')}</b><small>${esc(first(i.opened_by))} · ${mono(when)}${x.xs.length > 1 ? ' · ' + esc(i.body) : ''}</small></span></div>`; }).join('')}</div>`;
-    const ids = x.xs.map(i => i.id);
-    const { data: ip } = await sb.from('photos').select('storage_path').in('issue_id', ids).limit(8).then(r => r, () => ({ data: [] }));
-    if ((ip || []).length && box.isConnected) { const u = await thumbUrls('field', ip.map(y => y.storage_path)).catch(() => ({}));
-      const b2 = $('#oph', box); if (b2) { b2.innerHTML = ip.filter(y => u[y.storage_path]).map(y => `<button type="button" class="ph" data-z="${esc(u[y.storage_path].f)}"><img src="${esc(u[y.storage_path].t)}" alt="" loading="lazy"></button>`).join(''); $$('[data-z]', b2).forEach(z => z.onclick = () => zoom(z.dataset.z, '')); } }
+    // כמה דיווחים על אותה בעיה: כל אחד לכרטיס שלו
+    box.innerHTML = `<div class="olines">${x.xs.map(i => `<button type="button" class="oline" data-ci="${i.id}"><span class="grow"><b>${esc(issT(i))}</b><small>${[dm(iDay(i)), first(i.opened_by)].filter(Boolean).map(esc).join(' · ')}</small></span><span class="chev">${icon('chev', 16)}</span></button>`).join('')}</div>`;
+    $$('[data-ci]', box).forEach(b => b.onclick = () => issCard(x.xs.find(i => i.id === b.dataset.ci)));
   }
-  // מונה → גלילה ל"פתוח" + סינון
-  const goOpen = f => { FIL = f; OPENED = null; drawOpen(); $('#pjopen', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  // מונה → גלילה לתקלות / למשימות
+  const goOpen = f => { OPENED = null; drawOpen(); $(f === 'issue' ? '#oiss' : '#otsk', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
   // ---- צעד הבא אחד, נגזר מהמצב ----
   function nextStep() {
@@ -373,9 +386,10 @@ export async function renderProject(el, id, tab = 'o') {
     const snt = $('#pjsent', el); if (snt) snt.onclick = () => { const td = isoDay(); sheet(`<h3>החשבונית נשלחה ללקוח</h3><label class="field">תאריך השליחה<input type="date" id="snd" value="${td}" max="${td}"></label><div class="row-btns"><button class="btn ghost" data-close>ביטול</button><button class="btn primary" id="snok">נשלחה</button></div>`, (s3, c3) => {
       $('#snok', s3).onclick = async ev => { const k = ev.currentTarget; k.disabled = true; const { error: e } = await sb.rpc('invoice_mark_sent', { p_project: id, p_on: $('#snd', s3).value || td }).then(r => r, z => ({ error: z }));
         if (e) { k.disabled = false; return toast(e.message || 'לא נשמר', 3000, 'error'); } c3(); toast('נשלחה · ממתין לתשלום', 1800, 'success'); p.status_label = 'הסתיים — ממתין לתשלום'; refresh(); }; }); };
-    const C = counts(), ns = nextStep();
+    const C = counts(), ns = nextStep(), HUBON = M || isPartner();   // 496: למנהל המונים בתוך שורת הקיצורים, לא פעמיים
+    if (HUBON) { const n = hubN(); for (const k of ['iss', 'tsk']) { const x = $(`#pjhub [data-hk=${k}]`, el); if (x) { x.querySelector('small').textContent = n[k] ? n[k] + ' פתוחות' : 'אין'; if (k === 'iss') x.classList.toggle('warn', n[k] > 0); } } }
     const cnt = (k, n, t, tone) => n ? `<button type="button" class="cnt ${tone}" data-cnt="${k}"><b>${mono(String(n))}</b><span>${t}</span></button>` : `<div class="cnt zero"><b>${mono('0')}</b><span>${t}</span></div>`;   // 0 = אין מקור ללחוץ אליו → טקסט
-    $('#pjcnt', el).innerHTML = `${cnt('issue', C.issueN, C.issueN > C.issue ? `תקלות · ${mono(String(C.issue))} נושאים` : 'תקלות', 'bad')}${cnt('miss', C.miss, 'חוסרים', 'warn')}${cnt('task', C.task, 'משימות', 'blue')}
+    $('#pjcnt', el).innerHTML = `${HUBON ? '' : `${cnt('issue', C.issueN, C.issueN > C.issue ? `תקלות · ${mono(String(C.issue))} נושאים` : 'תקלות', 'bad')}${cnt('miss', C.miss, 'חוסרים', 'warn')}${cnt('task', C.task, 'משימות', 'blue')}`}
       ${ns ? (ns.href ? `<a class="btn primary nstep ${ns.tone || ''}" href="${esc(ns.href)}">${esc(ns.t)}</a>` : `<button type="button" class="btn primary nstep ${ns.tone || ''}" id="nstep">${esc(ns.t)}</button>`) : ''}`;
     $$('[data-cnt]', el).forEach(b => b.onclick = () => goOpen(b.dataset.cnt));
     const nb = $('#nstep', el); if (nb && ns?.act) nb.onclick = ns.act;
@@ -418,7 +432,7 @@ export async function renderProject(el, id, tab = 'o') {
   function bindDays(box, rows) {
     $$('[data-exp]', box).forEach(b => b.onclick = () => { const k = b.dataset.exp; EXP.has(k) ? EXP.delete(k) : EXP.add(k); const r = b.closest('.tday'); r.outerHTML = dayRow(rows.find(x => x.id === k)); bindDays(box, rows); if (EXP.has(k)) fillDay(rows.find(x => x.id === k)); });
     $$('[data-mv]', box).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); import('./dayadmin.js').then(m => m.openDayAdmin(b.dataset.mv, () => reload())); });
-    $$('[data-iss]', box).forEach(b => b.onclick = () => { FIL = 'all'; OPENED = b.dataset.iss; drawOpen(); $(`[data-key="${b.dataset.iss}"]`, el)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    $$('[data-iss]', box).forEach(b => b.onclick = () => { OPENED = null; openKey(b.dataset.iss); if (OPENED) $(`[data-key="${b.dataset.iss}"]`, el)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     $$('[data-goopen]', box).forEach(b => b.onclick = () => goOpen(b.dataset.goopen));
   }
   function dayRow(d) {

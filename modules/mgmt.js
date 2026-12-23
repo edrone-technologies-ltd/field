@@ -123,7 +123,7 @@ function trend(T) {
 export async function renderMgmt(el) {
   const now = new Date(), me = state.profile || {};
   const head = `<header class="hhead"><div class="grow"><div class="eyebrow">יום ${HE_DOW[now.getDay()]}, ${now.toLocaleDateString('he-IL', { day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' })}</div><h1>${greet(now.getHours())}, ${esc(first(me.full_name))}</h1></div>
-    <a class="avatar" href="#/menu" aria-label="החשבון שלי">${esc(initials(me.full_name))}</a></header>`;
+    <a class="avatar" href="#/menu" aria-label="החשבון שלי">${esc(initials(me.full_name))}</a></header><a class="hfind" href="#/find">${icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', 19)}<span>חיפוש לקוח, אפיון או פרויקט</span></a>`;
   let cached = null; try { cached = JSON.parse(localStorage.getItem(CK()) || 'null'); } catch { /* */ }
   // כרטיס הכסף נטען לבד: שאר המסך לא מחכה לו. עותק שמור מוצג עם "נכון ל-", כשל = "לנסות שוב". st: load / ok / fail / none
   const M = { v: cached?.cash || null, st: seesMoney() ? 'load' : 'none' }; let last = null;

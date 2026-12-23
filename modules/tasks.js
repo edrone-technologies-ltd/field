@@ -6,7 +6,7 @@ import { ilToday, ilDay, ilAt, nextWeek, addDays, dueLabel } from '../lib/quick.
 import { hideMoneyText as noMoney$ } from '../lib/core.js';
 import { errText } from '../lib/audit.js';
 
-const SEL = 'id,title,instructions,due,status,review,review_note,assignee_id,created_by,site_id,project_id,done_at,photos,snooze_until,sites(name,slug,contact_name,contact_phone),projects(name)';
+const SEL = 'id,auto_key,title,instructions,due,status,review,review_note,assignee_id,created_by,site_id,project_id,done_at,photos,snooze_until,sites(name,slug,contact_name,contact_phone),projects(name)';
 const emailIn = t => (String(t || '').match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [])[0];
 const tel = p => String(p || '').replace(/\D/g, '').replace(/^972/, '0');
 const wa = p => 'https://wa.me/972' + tel(p).replace(/^0/, '');
@@ -57,7 +57,7 @@ export async function myTasks(box) {
   $$('.fph', box).forEach(i => i.onclick = () => zoom(i.src, ''));
   $$('[data-done]', box).forEach(b => b.onclick = async () => {
     const t = mine.find(x => x.id === b.dataset.done);
-    if (t?.project_id) return completeTask(t, () => myTasks(box));   // משימת שטח: סימון עם תיעוד
+    if (t?.project_id) return completeTask(t, () => myTasks(box), { need: !t.auto_key });   // משימת שטח: סימון עם תיעוד
     const note = await ask('מה סוכם?', { multiline: true, placeholder: 'למשל: נקבעה פגישה ל-12.10 בשעה 10:00 (לא חובה)', ok: 'סימון בוצע', optional: true });
     if (note == null || b.disabled) return;
     b.disabled = true;
@@ -67,25 +67,33 @@ export async function myTasks(box) {
 }
 
 // פתיחת משימה לעובד (מנהלים). site = ליד/אתר לקישור (לא חובה)
-export async function newTask({ site, title = '', notes = '', project = null, onDone = null } = {}) {
+const QUICK = ['לחזור על אזור', 'לדבר עם הלקוח', 'לתאם כניסה', 'להביא ציוד', 'לצלם'];   // 23/12: משימות מקצועיות בפרויקט. לחיצה ממלאת, וממשיכים לכתוב
+export async function newTask({ site, title = '', notes = '', project = null, pname = '', onDone = null } = {}) {
   if (!isManager()) return;
   const { data: team } = await sb.from('profiles').select('id,full_name,role').eq('is_active', true).neq('role', 'partner').order('full_name');
   const tomorrow = (() => { const d = new Date(Date.now() + 864e5); return isoDay(d); })();
-  let who = null;
-  sheet(`<h3>משימה לצוות</h3>${site ? `<div class="small muted">מקושרת ל: <b>${esc(site.name)}</b>${site.contact_name ? ' · ' + esc(site.contact_name) : ''}</div>` : ''}
-    <label class="field">מה לעשות<input id="ntt" value="${esc(title)}" placeholder="למשל: ליצור קשר ולתאם פגישת אפיון"></label>
+  let who = null; const noPush = sb.rpc('push_missing').then(r => new Set(r.data || []), () => new Set());   // 497: מי שאין לו התראות
+  sheet(`<h3>משימה לצוות</h3>${pname ? `<div class="small muted">${esc(pname)}</div><div class="chips" id="ntq">${QUICK.map(q => `<button type="button" class="chip sm" data-q="${q}">${q}</button>`).join('')}</div>` : ''}${site ? `<div class="small muted">מקושרת ל: <b>${esc(site.name)}</b>${site.contact_name ? ' · ' + esc(site.contact_name) : ''}</div>` : ''}
+    <label class="field">מה לעשות<input id="ntt" value="${esc(title)}" placeholder="${project ? 'למשל: לחזור על חזית דרומית, קומות 3 עד 5' : 'למשל: ליצור קשר ולתאם פגישת אפיון'}"></label>
     <div class="field">למי<div class="chips">${(team || []).map(u => `<button type="button" class="chip" data-u="${u.id}" aria-pressed="false"><span class="avatar xs">${esc(initials(u.full_name))}</span> ${esc(u.full_name)}</button>`).join('')}</div></div>
     <label class="field">עד מתי<input type="date" id="ntd" value="${tomorrow}"></label>
     <label class="field">פרטים<textarea id="ntn">${esc(notes)}</textarea></label>
+    ${project ? `<label class="btn ghost block">${icon('photo', 18)} <span id="ntpn">תמונה של המקום (רשות)</span><input type="file" accept="image/*" multiple id="ntp" hidden></label>` : ''}
+    <label class="tog"><span>התראה לטלפון<small class="muted" id="ntpw" hidden></small></span><span class="sw"><input type="checkbox" id="ntal" checked><i></i></span></label>
     <div class="row"><button class="btn ghost grow" data-close>ביטול</button><button class="btn primary grow" id="nts">פתיחת משימה</button></div>`, (s, close) => {
-    $$('[data-u]', s).forEach(c => c.onclick = () => { who = c.dataset.u; $$('[data-u]', s).forEach(x => x.setAttribute('aria-pressed', x === c)); });
+    const warn = async () => { const w = $('#ntpw', s), miss = (await noPush).has(who); if (!w?.isConnected) return; w.hidden = !miss; w.textContent = miss ? ' · אין לו התראות בטלפון, צריך להגיד לו' : ''; };
+    $$('[data-u]', s).forEach(c => c.onclick = () => { who = c.dataset.u; $$('[data-u]', s).forEach(x => x.setAttribute('aria-pressed', x === c)); warn(); });
+    $$('[data-q]', s).forEach(c => c.onclick = () => { const i = $('#ntt', s); i.value = c.dataset.q + ' '; i.focus(); });
+    let shots = []; const pf = $('#ntp', s); if (pf) pf.onchange = () => { shots = [...pf.files]; $('#ntpn', s).textContent = shots.length ? (shots.length === 1 ? 'תמונה אחת תצורף' : `${shots.length} תמונות יצורפו`) : 'תמונה של המקום (רשות)'; };
     $('#nts', s).onclick = async () => {
       const t = $('#ntt', s).value.trim(); if (!t) return toast('מה המשימה?'); if (!who) return toast('למי המשימה?');
       if ($('#nts', s).disabled) return; $('#nts', s).disabled = true;
-      const { data: ins, error } = await sb.from('tasks').insert({ title: t, instructions: $('#ntn', s).value.trim() || null, due: $('#ntd', s).value || null, assignee_id: who,
+      const before = []; for (const f of shots) { try { before.push((await addFieldPhoto(f, { kind: 'fix', project_id: project, caption: t })).path); } catch (er) { $('#nts', s).disabled = false; return toast(errText(er, 'התמונה לא נשמרה — נסו שוב')); } }
+      const { data: ins, error } = await sb.from('tasks').insert({ ...($('#ntal', s).checked ? {} : { tags: ['בלי התראה'] }), ...(before.length ? { photos: { before, after: [] } } : {}), title: t, instructions: $('#ntn', s).value.trim() || null, due: $('#ntd', s).value || null, assignee_id: who,
         site_id: site?.id || null, project_id: project, phase: 'מעקב', status: 'todo', created_by: state.user.id, is_extra: true }).select('id').single();
       if (error) { $('#nts', s).disabled = false; return toast(errText(error, 'המשימה לא נפתחה — נסו שוב')); }
-      close(); toast('המשימה נפתחה — נשלחה התראה'); const h = $('#mytasks'); if (h) myTasks(h); if (onDone) onDone(ins.id);
+      const al = $('#ntal', s).checked, self = who === state.user.id, hr = +new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit' }), miss = (await noPush).has(who);   // אומרים מה באמת קרה
+      close(); toast(!al || self ? 'המשימה נפתחה' : miss ? 'המשימה נפתחה · אין לו התראות, צריך להגיד לו' : hr >= 22 || hr < 6 ? 'המשימה נפתחה · ההתראה תצא ב-06:00' : 'המשימה נפתחה · יצאה התראה', 2800, 'success'); const h = $('#mytasks'); if (h) myTasks(h); if (onDone) onDone(ins.id);
     };
   });
 }
@@ -97,7 +105,7 @@ export function completeTask(t, onDone, meta = {}) {
   sheet(`<h3>${esc(t.title)}</h3>
     ${before.length ? `<div class="small muted">לפני</div><div class="fphs" id="cb"></div>` : ''}
     <div class="small muted">אחרי</div><div class="fphs" id="ca"></div>
-    <label class="field">מה נעשה<textarea id="cn" rows="2" placeholder="לא חובה"></textarea></label>
+    <label class="field">מה נעשה<textarea id="cn" rows="${meta.need ? 3 : 2}" placeholder="${meta.need ? 'מה בוצע ומה סוכם' : 'לא חובה'}"></textarea></label>
     <div class="row"><button class="btn ghost grow" data-close>ביטול</button><button class="btn primary grow" id="cok">סימון כטופל</button></div>`, async (s, close) => {
     const img = ph => urls[ph] ? `<img class="fph" src="${esc(urls[ph])}" alt="">` : '';
     const draw = () => {
@@ -118,6 +126,7 @@ export function completeTask(t, onDone, meta = {}) {
     Object.assign(urls, await signedUrls('field', [...before, ...after]).catch(() => ({}))); draw();
     $('#cok', s).onclick = async () => {
       if (before.length && !after.length) return $('#cf', s)?.click();   // הכפתור הראשי פותח את המצלמה — אחרי התמונה הוא הופך ל"טופל"
+      if (meta.need && $('#cn', s).value.trim().length < 2) { toast('מה נעשה? משפט אחד מספיק', 2200); return $('#cn', s).focus(); }   // 23/12: משימה בפרויקט נסגרת עם תיאור
       if ($('#cok', s).disabled) return; $('#cok', s).disabled = true;
       const patch = { status: 'done', done_by: state.user.id, done_at: new Date().toISOString(), done_note: $('#cn', s).value.trim() || null, photos: { before, after } };
       await enqueue({ kind: 'update', table: 'tasks', rowId: t.id, patch });   // אחרי התמונות בתור — נשלח לפי הסדר
@@ -133,7 +142,7 @@ export function completeTask(t, onDone, meta = {}) {
 // "היום" = באיחור + להיום + נדחו עד היום + דחוף, ובנוסף שורות my_today() (ליד / חשבוניות / אישורים) — קישור למקור, לא משימה.
 // =====================================================================================================
 const OPEN = '(todo,in_progress,blocked)';
-const SEL2 = 'id,title,instructions,due,status,priority,domain,source,source_url,snooze_until,assignee_id,created_by,site_id,project_id,opp_id,client_id,tags,opened_at,created_at,done_at,review,photos,sites(name,slug),projects(name),opportunities!tasks_opp_id_fkey(title),clients!tasks_client_id_fkey(name)';
+const SEL2 = 'id,title,instructions,due,status,priority,domain,source,source_url,snooze_until,assignee_id,created_by,site_id,project_id,opp_id,client_id,tags,opened_at,created_at,done_at,done_by,done_note,auto_key,review,photos,sites(name,slug),projects(name),opportunities!tasks_opp_id_fkey(title),clients!tasks_client_id_fkey(name)';
 const SRC = { agent: 'סוכן', system: 'מערכת', monday: 'מוקד', meeting: 'פגישה', decision: 'החלטה' };   // לא "מאנדי" בממשק
 const DAYSRC = { lead_step: 'ליד', invoices: 'חשבוניות', approvals: 'אישור' };
 const DOMS = [['', 'הכל'], ['ops', 'תפעול'], ['sales', 'מכירות'], ['mgmt', 'הנהלה'], ['dev', 'פיתוח'], ['finance', 'כספים']];
@@ -306,7 +315,8 @@ function swipe(w, right, left) {
 
 async function markDone(t, node, after) {
   if (FORM_GO.test(t.source_url || '')) { location.hash = t.source_url; return; }
-  if (t.project_id && t.photos?.before?.length && !t.photos?.after?.length) return completeTask(t, after);   // תיקון בשטח: עם תמונת אחרי
+  // תיקון בשטח: עם תמונת אחרי. משימה שאדם פתח בפרויקט: עם "מה נעשה", מכל מסך (23/12)
+  if (t.project_id && (!t.auto_key || (t.photos?.before?.length && !t.photos?.after?.length))) return completeTask(t, () => { dispatchEvent(new CustomEvent('edrone:task', { detail: { id: t.id } })); after?.(); }, { need: !t.auto_key });
   if (node) node.classList.add('leaving');
   try { await enqueue({ kind: 'update', table: 'tasks', rowId: t.id, patch: { status: 'done', done_by: state.user.id, done_at: nowIso() } }); }
   catch { node?.classList.remove('leaving'); return; }
@@ -361,7 +371,8 @@ export async function renderTask(el, id) {
     const td = ilToday(), closed = ['done', 'dropped'].includes(t.status), late = !closed && t.due && t.due < td, c = ctxOf(t), su = safeUrl(t.source_url);
     $('#tkc').innerHTML = `<div class="stack tkcard">
       <button class="tkt" id="tkt" type="button"><h2>${esc(noMoney$(t.title))}</h2></button>
-      ${closed ? `<div class="row"><span class="pill ${t.status === 'done' ? 'ok' : ''}">${t.status === 'done' ? 'בוצעה' : 'בארכיון'}${t.done_at ? ` · <bdi class="tnum">${dm(ilDay(t.done_at))}</bdi>` : ''}</span></div>` : ''}
+      ${closed ? `<div class="row"><span class="pill ${t.status === 'done' ? 'ok' : ''}">${t.status === 'done' ? 'בוצעה' : 'בארכיון'}${t.done_at ? ` · <bdi class="tnum">${dm(ilDay(t.done_at))}</bdi>` : ''}${t.done_by && names.get(t.done_by) ? ' · ' + esc(fn(names.get(t.done_by))) : ''}</span></div>${t.done_note ? `<div class="note"><b>מה נעשה:</b> ${esc(noMoney$(t.done_note))}</div>` : ''}` : ''}
+      <div class="photos" id="tkph" hidden></div>
       <div class="list tkmeta">
         <button class="lrow" id="tkwho" type="button"><span class="tkk">אחראי</span><b class="grow">${t.assignee_id ? esc(names.get(t.assignee_id) || '') : '<span class="muted">ללא</span>'}</b><span class="chev">${icon('chev', 16)}</span></button>
         <button class="lrow" id="tkdue" type="button"><span class="tkk">מועד</span><b class="grow">${t.due ? (late ? `<span class="err">באיחור · <bdi class="tnum">${dm(t.due)}</bdi></span>` : esc(dueLabel(t.due, td))) : '<span class="muted">ללא</span>'}${snoozed(t) ? ` <small class="muted">${icon('clock', 12)} ${esc(dueLabel(ilDay(t.snooze_until), td))}</small>` : ''}</b><span class="chev">${icon('chev', 16)}</span></button>
@@ -386,7 +397,9 @@ export async function renderTask(el, id) {
     const re = $('#tkre'); if (re) re.onclick = () => save({ status: 'todo', done_at: null, done_by: null }, 'הוחזרה');
     const ar = $('#tkarch'); if (ar) ar.onclick = async () => { if (await confirmBox('לארכב את המשימה?', { ok: 'ארכוב' })) { await save({ status: 'dropped' }, 'הועבר לארכיון'); goBack('#/tasks'); } };
   };
-  draw();
+  const shots = async () => { const P2 = [...(t.photos?.before || []).map(x => [x, 'לפני']), ...(t.photos?.after || []).map(x => [x, 'אחרי'])]; if (!P2.length) return;
+    const u = await signedUrls('field', P2.map(x => x[0])).catch(() => ({})), b = $('#tkph'); if (!b) return; b.innerHTML = P2.filter(x => u[x[0]]).map(([x, l]) => `<button type="button" class="ph" data-z="${esc(u[x])}" aria-label="${l}"><img src="${esc(u[x])}" alt="${l}" loading="lazy"></button>`).join(''); b.hidden = !b.children.length; $$('[data-z]', b).forEach(z => z.onclick = () => zoom(z.dataset.z, '')); };
+  draw(); shots();
   // השרשור: שיחה מסוג task (db/231 task_thread). הודעות סוכן / מערכת = source 'system' עם author_label
   if (t._local) return;
   try {

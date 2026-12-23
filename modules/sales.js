@@ -2689,11 +2689,11 @@ const stageKind = o => { const s = norm(o);
   if (isOpen(o) && (!o.owner_id || !o.next_action || !o.next_action_at)) return o.owner_id || o.type === 'lead' ? 'no_next' : 'assign';   // 440: ליד תמיד עם אחראי
   return { new: 'new_untouched', spec_done: 'spec_await_quote', sub_quote: 'spec_await_quote', pilot_done: 'spec_await_quote', pilot_wait: 'pilot_await', quote_sent: 'quote_followup', discuss: 'quote_followup', hold: 'hold_due', lost: 'revival' }[s] || 'overdue'; };
 
-export async function renderOpp(el, id) {
+export async function renderOpp(el, id, { sec = '' } = {}) {
   if (!isAdmin()) return deny(el);
-  return oppCard(el, id, {});
+  return oppCard(el, id, { sec });
 }
-async function oppCard(el, id, { embedded = false, row: R = null, onDone = null } = {}) {
+async function oppCard(el, id, { embedded = false, row: R = null, onDone = null, sec = '' } = {}) {
   let back = '#/sales';
   el.innerHTML = `${embedded ? '' : `<header class="phead">${backBtn(back)}<h1>הזדמנות</h1></header>`}<div class="skel tall"></div><div class="skel"></div>`;
   // 22/12: מה שתלוי רק במזהה הליד יוצא יחד עם הליד, לא אחריו (היו 11 סבבים בזה אחר זה). אותן שאילתות, אותה RLS
@@ -2962,7 +2962,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${im?.sent ? `<label class="sx-ln"><span class="grow">תאריך השליחה</span><input type="date" id="oinvd" value="${esc(im.sent_on || '')}" max="${today()}"></label>
       <div class="sx-ln"><span class="grow">${im.paid_on ? tag('שולם ' + dm(im.paid_on), 'ok') : tag('ממתין לתשלום', 'warn')}</span><button type="button" class="chip sm" id="oinvp">${im.paid_on ? 'לא שולם' : 'שולם'}</button></div>` : ''}</section>`;
     // שורה 3 (שותפים): הצעות וכסף. נציג: ההצעות שלו בתוך "אתר ואפיון" (393), הערכת מחיר ב-⋯
-    const z5 = isRep() ? ((qs || []).length && lead && !ro && o.owner_id === me() ? '<button type="button" class="chip sm nh-b" data-nh>יש כאן הצעה לא של הליד הזה?</button>' : '') : `<details class="fold sx-z"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
+    const z5 = isRep() ? ((qs || []).length && lead && !ro && o.owner_id === me() ? '<button type="button" class="chip sm nh-b" data-nh>יש כאן הצעה לא של הליד הזה?</button>' : '') : `<details class="fold sx-z" id="oqz"><summary><span class="sh">הצעות וכסף</span><span class="fmeta">${sent?.amount_net != null ? amt(sent.amount_net) : o.est_value != null ? amt(o.est_value) : ''}</span></summary><div class="stack">${money}${quotesB}</div></details>`;
     // שיחה פנימית: שורה רק כשיש הודעות. כתיבה: ⋯ ← "הודעה לצוות"
     const chatF = `<details class="fold sx-z sx-chatf" id="ochatf" hidden><summary><span class="sh">שיחה פנימית</span><span class="fmeta" id="ochatn"></span></summary><div id="ochat"></div></details>`;
     const srcLn = [o.lead_source ? LSRC_LBL[o.lead_source] || o.lead_source : '', o.origin && ORIGIN_LBL[o.origin] ? ORIGIN_LBL[o.origin] : ''].filter(Boolean).join(' · ');
@@ -2976,7 +2976,7 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       ${o.evidence ? `<div class="small pre"><b>ראיה:</b> ${esc(o.evidence)}</div>` : ''}${isRep() ? '' : srcRows.map(([k, l]) => `<div class="small pre"><b>${l}:</b> ${esc(sval(SRC[k]))}</div>`).join('')}</details>`;
     const top = embedded ? `<div class="sx-ph"><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a>${moreB}</div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span>${lead ? `<button type="button" class="hbtn" data-forms="lead:${id}" aria-label="טופס">${icon('clipboard', 20)}</button>` : ''}${moreB}</header>${nextB}`;
     return `<div class="sx sx-card sx-v2 sx-v3">${top}
-      ${head1}${boxOpp ? famB : ''}${nbox}${acts}${lead && !boxOpp ? '<div id="oplace"></div><div id="ophotos"></div>' : ''}${invB}<div id="omq"></div><div id="ofm"></div>${bgB}${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
+      ${head1}${boxOpp ? famB : ''}${nbox}${acts}${lead && !embedded ? '<div id="ohub" hidden></div>' : ''}${lead && !boxOpp ? '<div id="oplace"></div><div id="ophotos"></div>' : ''}${invB}<div id="omq"></div><div id="ofm"></div>${bgB}${tl}<div id="otrial"></div>${boxOpp ? '' : famB}${zC}${zS}${z5}<div id="ofiles"></div><div id="oinfo"></div>${chatF}${z6}</div>`;
   };
   if (lead) el.innerHTML = cardV2(); else el.innerHTML = `<div class="sx sx-card">${embedded ? `<div class="sx-ph"><span class="pill ${stTone(o)}">${esc(stName(o))}</span><span class="grow"></span><a class="btn ghost sm" href="#/opp/${id}">מסך מלא</a></div>` : `<header class="phead">${backBtn(back)}<span class="grow"></span><span class="pill ${stTone(o)}">${esc(stName(o))}</span></header>`}
     <div class="sx-ttl"><span class="grow"><h1>${esc(short(o.title))}${isPartner() || o.owner_id === state.user?.id ? ` <button type="button" class="hbtn sm" id="oren" aria-label="שינוי שם">${icon('pen', 16)}</button>` : ''}</h1><div class="sx-meta">${typeTag(o.type)}${dnc ? DNC_CHIP() : ''}${sub.map(x => `<span>${esc(x)}</span>`).join('')}</div></span>${av(o.owner?.full_name, 'lg')}</div>
@@ -3056,6 +3056,10 @@ async function oppCard(el, id, { embedded = false, row: R = null, onDone = null 
       f.hidden = false; f.open = true; f.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => ta.focus(), 250); },
   }[k] || (() => {}))();
   $$('[data-run]', el).forEach(b => b.onclick = () => RUN(b.dataset.run));
+  // 496: אותה שורת קיצורים כמו באפיון ובפרויקט. "הצעת מחיר" פותחת את ההצעות; אחרי אפיון גם הערכת מחיר
+  const toQuote = () => { const z = $('#oqz', el) || $('#oquotes', el); if (!z) return; if (z.tagName === 'DETAILS') z.open = true; z.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  if ($('#ohub', el)) import('../lib/hub.js').then(m => m.hubStrip($('#ohub', el), { opp: id }, { here: 'opp', onTo: toQuote, extra: r => r && m.specDone(r) && o.site_id && !ro ? [{ k: 'calc', ic: 'cash', t: 'הערכת מחיר', s: 'לפי האפיון', run: () => RUN('calc') }] : [] })).catch(() => {});
+  if (sec === 'quote' && !embedded) setTimeout(toQuote, 350);
   // סבב הפישוט: "סגור ללא עסקה" לא ליד כפתור היציאה מהגיליון (שהיה "סגור"): היציאה = "ביטול", וסגירת הליד בקבוצה נפרדת עם קו, אחרי שאר הפעולות
   const isLoss = k => /close_lost|:lost$/.test(k), mrow = ([k, l], i) => `<button type="button" class="lrow${isLoss(k) ? ' sx-bad' : ''}" data-mi="${i}"><span class="grow"><b>${esc(l)}</b></span><span class="chev">${icon('chev', 18)}</span></button>`;
   $('#omore', el) && ($('#omore', el).onclick = () => sheet(`<h3>עוד</h3><div class="sx-subh">${esc(c.title)}</div><div class="sx-stlist">${MORE.map((x, i) => isLoss(x[0]) ? '' : mrow(x, i)).join('')}</div>

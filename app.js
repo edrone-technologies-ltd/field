@@ -26,10 +26,10 @@ const TABS = [
 ];
 // איש מכירות: רק התחום שלו (כמו המסך הרזה של עובד שטח). כל נתיב אחר → #/sales
 const REP_TABS = [{ k: 'sales', t: 'מכירות', ic: 'activity', ok: () => true }, { k: 'decks', t: 'מצגות', ic: 'send', ok: () => true }, { k: 'menu', t: 'עוד', ic: 'menu', ok: () => true }];
-const REP_OK = new Set(['forms', 'form', 'flow', 'sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
+const REP_OK = new Set(['find', 'forms', 'form', 'flow', 'sales', 'opp', 'decks', 'menu', 'me', 'tasks', 'task', 'clients', 'client', 'fill']);   // משימות: גם התראה #/task/<id> נפתחת. 402: תיק הלקוח של הלידים שלו (RLS rep_client_ok, בלי כסף)
 const tabs = () => isLeanRep() ? REP_TABS : TABS;
 // מסכים עם ניווט תחתון (השאר = מסכי עבודה עם כפתור חזרה ופעולות משלהם)
-const WITH_NAV = new Set(['forms', 'money', 'invoice', 'air', 'issues', 'flow', 'auto', 'logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
+const WITH_NAV = new Set(['find', 'forms', 'money', 'invoice', 'air', 'issues', 'flow', 'auto', 'logs', 'mgmt', 'sreq', 'cash', 'branches', 'live', 'kb', 'news', 'requests', 'weather', '', 'ops', 'schedule', 'projects', 'p', 'client', 'clients', 'inbox', 'menu', 'alerts', 'reports', 'equipment', 'specs', 'admin', 'hours', 'attendance', 'myfile', 'staff', 'compliance', 'purchase', 'expenses', 'dispatch', 'tasks', 'costs', 'pcost', 'my', 'myreports', 'sales', 'bids', 'opp', 'fill', 'lists']);
 
 // ---------- כניסה ----------
 function renderLogin(msg = '') {
@@ -463,7 +463,8 @@ async function routeInner() {
     case 'sales': if (['tenders', 'grants'].includes(h[1]) && isPartner()) { replaceHash('#/bids/' + h[1], false); return (await import('./modules/sales.js')).renderBids(app, h[1]); }   // קישורים ישנים
       return (await import('./modules/sales.js')).renderSales(app, h[1] || null, h[2] || null);   // 20/12: בלי לשונית = ברירת המחדל לפי תפקיד (שותף: תמונת מצב)   // #/sales/team/<משתמש>
     case 'bids': return (await import('./modules/sales.js')).renderBids(app, h[1] || 'today');
-    case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1]);
+    case 'find': return (await import('./lib/hub.js')).renderFind(app);   // 496: חיפוש אחד לכל עבודה
+    case 'opp': return (await import('./modules/sales.js')).renderOpp(app, h[1], { sec: h[2] || '' });
     case 'fill': if (!hasSales()) return deny(); return (await import('./modules/datafill.js')).renderFill(app, h[1] || '');   // 410: שותף — הכל; נציג — הלידים שלו
     case 'lists': if (!isPartner()) return deny(); return (await import('./modules/lists.js')).renderLists(app, h[1] || '');
     case 'clients': return (await import('./modules/clients.js')).renderClients(app);

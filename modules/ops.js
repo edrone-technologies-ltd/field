@@ -28,7 +28,7 @@ export async function renderOps(el) {
   const now = new Date(), hr = now.getHours(), me = state.profile;
   const greet = hr < 5 ? 'לילה טוב' : hr < 12 ? 'בוקר טוב' : hr < 17 ? 'צהריים טובים' : hr < 21 ? 'ערב טוב' : 'לילה טוב';
   const head = `<header class="hhead"><div class="grow"><div class="eyebrow">יום ${HE_DOW[now.getDay()]}, ${now.toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}</div><h1>${greet}, ${esc(first(me.full_name))}</h1></div>
-    <a class="dkgo" href="#/desk">שולחן ניהול</a><a class="lvgo" href="#/live" aria-label="מגדל פיקוח"><i></i>שטח חי</a><a class="avatar" href="#/menu" aria-label="החשבון שלי">${esc(initials(me.full_name))}</a></header>`;
+    <a class="dkgo" href="#/desk">שולחן ניהול</a><a class="lvgo" href="#/live" aria-label="מגדל פיקוח"><i></i>שטח חי</a><a class="avatar" href="#/menu" aria-label="החשבון שלי">${esc(initials(me.full_name))}</a></header>${`<a class="hfind" href="#/find">${icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', 19)}<span>חיפוש לקוח, אפיון או פרויקט</span></a>`}`;
   if (!el.querySelector('#hm')) el.innerHTML = `${head}<div id="hm" class="stack lg"><div class="skel"></div><div class="skel tall"></div></div>`;
   const home = await import('./home.js');
   home.warmExtras?.();
